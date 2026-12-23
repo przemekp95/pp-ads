@@ -12,3 +12,4 @@ export { migrateAds } from "./ads.js";
 @Module({ controllers: [Campaign, Ads, HouseApi, Decisions, Federation] })
 export class AdsModule {}
 export { expireReservations, startExpiry } from "./expiry.js";
+export { startReporting } from "./reporting.js";

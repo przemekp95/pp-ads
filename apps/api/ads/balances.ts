@@ -1,0 +1,126 @@
+import type db from "oracledb";
+import { dirtySql } from "./reporting.js";
+
+// A hold contributes its expected amount to budget, while a settlement
+// contributes the actual debit. Keep their discrepancies visible separately.
+const holdTrigger = `create trigger if not exists ad_hold_delta
+after insert or update or delete on ad_hold for each row
+declare
+ p_campaign varchar2(36):=nvl(:new.campaign_id,:old.campaign_id);
+ p_day varchar2(10):=nvl(:new.day_key,:old.day_key);
+ delta number:=0;
+ cost number:=0;
+ bad number:=0;
+ result varchar2(10);
+ debit number;
+ function mismatch(st varchar2,price number) return number is
+ begin
+  if st is null or (st='held' and result is null)
+   or (st=result and debit=case when st='spent' then price else 0 end) then return 0; end if;
+  return 1;
+ end;
+begin
+ if updating and (:old.campaign_id<>:new.campaign_id or :old.occurrence<>:new.occurrence
+    or :old.day_key<>:new.day_key) then raise_application_error(-20051,'Immutable hold identity'); end if;
+ select id into p_campaign from house_campaign where id=p_campaign for update wait 2;
+ if not inserting then
+   select max(result_state),max(debit_micros) into result,debit from ad_settlement where occurrence=:old.occurrence;
+ end if;
+ if :new.state='spent' then delta:=1; cost:=:new.micros; end if;
+ if :old.state='spent' then delta:=delta-1; cost:=cost-:old.micros; end if;
+ bad:=mismatch(:new.state,:new.micros)-mismatch(:old.state,:old.micros);
+ update ad_balance set spent_count=spent_count+delta,spent_micros=spent_micros+cost,
+   mismatches=mismatches+bad where campaign_id=p_campaign;
+ if sql%rowcount=0 then
+   insert into ad_balance(campaign_id,spent_count,spent_micros,mismatches)
+    values(p_campaign,delta,cost,bad);
+ end if;
+ if cost<>0 then
+   update ad_daily set spent_micros=spent_micros+cost where campaign_id=p_campaign and day_key=p_day;
+   if sql%rowcount=0 then insert into ad_daily values(p_campaign,p_day,cost); end if;
+ end if;
+ ${dirtySql}
+end;`;
+
+const settlementTrigger = `create trigger if not exists ad_settlement_delta
+after insert or update or delete on ad_settlement for each row
+declare
+ p_campaign varchar2(36);
+ st varchar2(10);
+ cost number;
+ bad number;
+ function mismatch(result varchar2, debit number) return number is
+ begin
+  if (st='held' and result is null)
+    or (st=result and debit=case when st='spent' then cost else 0 end) then return 0; end if;
+  return 1;
+ end;
+begin
+ if updating and :old.occurrence<>:new.occurrence then raise_application_error(-20052,'Immutable settlement identity'); end if;
+ select campaign_id into p_campaign from ad_hold where occurrence=nvl(:new.occurrence,:old.occurrence);
+ select id into p_campaign from house_campaign where id=p_campaign for update wait 2;
+ select state,micros into st,cost from ad_hold
+ where occurrence=nvl(:new.occurrence,:old.occurrence);
+ bad:=mismatch(:new.result_state,:new.debit_micros)-mismatch(:old.result_state,:old.debit_micros);
+ update ad_balance set debit_micros=debit_micros+nvl(:new.debit_micros,0)-nvl(:old.debit_micros,0),
+   mismatches=mismatches+bad where campaign_id=p_campaign;
+ if sql%rowcount<>1 then raise_application_error(-20053,'Missing balance'); end if;
+ ${dirtySql}
+end;`;
+
+export async function migrateBalances(c: db.Connection) {
+  await c.execute(`create table if not exists ad_balance(
+ campaign_id varchar2(36) primary key references house_campaign(id),
+ spent_count number default 0 not null, spent_micros number default 0 not null,
+ debit_micros number default 0 not null, mismatches number default 0 not null)`);
+  await c.execute(`create table if not exists ad_daily(
+ campaign_id varchar2(36) references house_campaign(id),day_key varchar2(10),
+ spent_micros number not null,primary key(campaign_id,day_key))`);
+
+  await c.execute(holdTrigger);
+  await c.execute(settlementTrigger);
+  const valid = await c.execute<
+    [number]
+  >(`select count(*) from user_triggers t join user_objects o on o.object_name=t.trigger_name
+ where t.trigger_name in ('AD_HOLD_DELTA','AD_SETTLEMENT_DELTA') and o.object_type='TRIGGER' and o.status='VALID' and t.status='ENABLED'`);
+  if (valid.rows?.[0][0] !== 2) {
+    const errors = await c.execute(
+      "select name,line,text from user_errors where name in ('AD_HOLD_DELTA','AD_SETTLEMENT_DELTA')",
+    );
+    throw Error("Balance triggers unavailable " + JSON.stringify(errors.rows));
+  }
+  // Detect incomplete restores in a single consistent snapshot. Normal pod
+  // restarts never take the rebuild lock when the projections match.
+  const totals = `select h.campaign_id,count(case when h.state='spent' then 1 end) spent_count,
+       sum(case when h.state='spent' then h.micros else 0 end) spent_micros,nvl(sum(s.debit_micros),0) debit_micros,
+       count(case when (h.state='held' and s.occurrence is null)
+       or (h.state=s.result_state and s.debit_micros=case when h.state='spent' then h.micros else 0 end)
+       then null else 1 end) mismatches
+     from ad_hold h left join ad_settlement s on s.occurrence=h.occurrence group by h.campaign_id`;
+  const days = `select campaign_id,day_key,sum(micros) spent_micros from ad_hold
+      where state='spent' group by campaign_id,day_key`;
+  const diff = await c.execute(`with expected as (
+    select campaign_id,'*' day_key,spent_count,spent_micros,debit_micros,mismatches from (${totals})
+    union all select campaign_id,day_key,0,spent_micros,0,0 from (${days})
+  ), actual as (
+    select campaign_id,'*' day_key,spent_count,spent_micros,debit_micros,mismatches from ad_balance
+    union all select campaign_id,day_key,0,spent_micros,0,0 from ad_daily where spent_micros<>0
+  )
+  select 1 from (
+    select * from (select * from expected minus select * from actual)
+    union all select * from (select * from actual minus select * from expected)
+  ) where rownum=1`);
+  if (!diff.rows?.length) return;
+  await c.execute(`declare p_campaign varchar2(36);
+  begin
+    lock table ad_hold,ad_settlement in exclusive mode wait 10;
+    delete from ad_balance;
+    delete from ad_daily;
+    insert into ad_balance(campaign_id,spent_count,spent_micros,debit_micros,mismatches) ${totals};
+    insert into ad_daily ${days};
+    for item in (select campaign_id from ad_balance) loop
+      p_campaign:=item.campaign_id;
+      ${dirtySql}
+    end loop;
+  end;`);
+}

@@ -1,3 +1,5 @@
+import { migrateBalances } from "./balances.js";
+import { migrateReporting } from "./reporting.js";
 import { migrateLedger, receipt, recordSettlement } from "./ledger.js";
 import type { FinalState } from "./reservations.js";
 import {
@@ -25,6 +27,8 @@ export function migrateDecisions() {
  created_at timestamp with time zone default systimestamp not null)`);
     await migrateHolds(c);
     await migrateLedger(c);
+    await migrateReporting(c);
+    await migrateBalances(c);
   });
 }
 

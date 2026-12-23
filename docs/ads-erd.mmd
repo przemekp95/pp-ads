@@ -93,3 +93,34 @@ erDiagram
     SCHEMA_VERSION {
         number version PK
     }
+    HOUSE_CAMPAIGN ||--o| AD_BALANCE : campaign_id
+    HOUSE_CAMPAIGN ||--o{ AD_DAILY : campaign_id
+    AD_BALANCE {
+        varchar2 campaign_id PK, FK
+        number spent_count
+        number spent_micros
+        number debit_micros
+        number mismatches
+    }
+    AD_DAILY {
+        varchar2 campaign_id PK, FK
+        varchar2 day_key PK
+        number spent_micros
+    }
+    AD_REPORT_SIGNAL {
+        varchar2 campaign_id PK
+        number revision
+    }
+    AD_REPORT {
+        varchar2 campaign_id PK
+        number revision
+        timestamp generated_at
+        number holds
+        number finalized
+        number settlements
+        number matched
+        number spent_count
+        number debit
+        number expected
+        number mismatches
+    }

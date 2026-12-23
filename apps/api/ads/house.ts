@@ -1,7 +1,10 @@
+import { withConnection } from "./db.js";
+import { readReport } from "./reporting.js";
 import { federationPrincipal } from "./federation.js";
 import { principal } from "./principal.js";
 import {
   BadRequestException,
+  NotFoundException,
   Controller,
   Get,
   Post,
@@ -119,6 +122,18 @@ export class HouseApi {
   }
   @Get(":id") get(@Req() req: Session, @Param("id", ParseUUIDPipe) id: string) {
     return getHouse(id, req.tenant);
+  }
+  @Get(":id/audit")
+  audit(@Req() req: Session, @Param("id", ParseUUIDPipe) id: string) {
+    if (req.actor !== "reviewer") throw new ForbiddenException();
+    return withConnection(async (c) => {
+      const owned = await c.execute(
+        "select 1 from house_campaign where id=:id and tenant_id=:tenant",
+        { id, tenant: req.tenant },
+      );
+      if (!owned.rows?.length) throw new NotFoundException();
+      return readReport(c, id);
+    });
   }
   @Get(":id/history") history(
     @Req() req: Session,

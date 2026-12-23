@@ -1,5 +1,7 @@
 # PP Ads i PP Stream • ponowne próby k6, 23.12.2026
 
+Późniejsze próby z przyrostowym saldem opisano w [wynikach HPA i Oracle](hpa-balances.md).
+
 Lokalne Oracle Free, po jednym procesie Ads i Stream, 24 wirtualnych klientów. 30 sekund na stopień. Każdy cykl to trzy POST (kontekst, decyzja i zwolnienie). Bez automatycznego skalowania, rzeczywistych płatności i kosztów infrastruktury. Dane syntetyczne. Kryterium dotyczy czasu decyzji, nie czasu całego cyklu. Obowiązują p95 ≤ 150 ms, p99 ≤ 300 ms, maksimum ≤ 400 ms, brak błędów i pominięć. Wysokie stopnie trwają krótko. Nie potwierdzają trwałej pojemności ani liczby widzów. Test nie zastępuje kryteriów #62 ani poprzedniej próby 2 h.
 
 ## Interpretacja

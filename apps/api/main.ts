@@ -1,5 +1,5 @@
 import type { Server } from "node:http";
-import { SessionController } from "./stream/index.js";
+import { SessionController, closeStreamPool } from "./stream/index.js";
 import { closeMediaPool, MediaModule } from "./media/module.js";
 import { resolve } from "node:path";
 import { telemetry } from "../../packages/contracts/telemetry.js";
@@ -7,6 +7,7 @@ import { AdClient, StreamModule, streamHealth } from "./stream/index.js";
 import {
   AdsModule,
   startExpiry,
+  startReporting,
   closeAdsPool,
   migrateAds,
   migrateHouse,
@@ -50,12 +51,16 @@ async function start() {
     await migrateHouse();
     await migrateDecisions();
   }
-  let stopExpiry: (() => Promise<void>) | undefined;
-  const app = await createHttp(mode, process.env, () => stopExpiry?.());
+  let stopBackground: (() => Promise<void>) | undefined;
+  const app = await createHttp(mode, process.env, () => stopBackground?.());
   await app.listen(port, listenHost(mode, process.env));
   if (mode !== "stream") {
-    stopExpiry = startExpiry();
-    (app.getHttpServer() as Server).once("close", stopExpiry);
+    const stopHolds = startExpiry(),
+      stopReports = startReporting();
+    stopBackground = async () => {
+      await Promise.all([stopHolds(), stopReports()]);
+    };
+    (app.getHttpServer() as Server).once("close", stopBackground);
   }
 }
 type Profile = "demo" | "ads" | "stream";
@@ -199,7 +204,10 @@ export async function createHttp(
       }, 20_000);
       deadline.unref();
       void Promise.all([stopJobs?.(), app.close()])
-        .then(() => (mode === "ads" ? closeAdsPool() : closeMediaPool()))
+        .then(async () => {
+          if (mode === "ads") await closeAdsPool();
+          else await Promise.all([closeStreamPool(), closeMediaPool()]);
+        })
         .catch(() => {
           console.error("Pod shutdown failed");
           process.exitCode = 1;

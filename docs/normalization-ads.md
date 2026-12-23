@@ -1,6 +1,6 @@
 # Oracle PP Ads • przegląd normalizacji schematu PP_DEMO
 
-**Najważniejsze ryzyka** dotyczą niespójnego wyboru spotu, kwot i uprawnień. W kodzie rozpoznano 13 tabel, 13 PK, 2 dodatkowe klucze kandydujące, 8 FK i 3 jawne polecenia tworzenia indeksów. To analiza definicji, bez połączenia z bazą. Nie potwierdza stanu fizycznego instancji, jakości danych ani użycia indeksów. Obejmuje migracje federacji w drzewie roboczym z 23 grudnia 2026. Pomija PP_STREAM, klony odtworzeniowe i tabele tworzone tylko na potrzeby testów.
+**Najważniejsze ryzyka** dotyczą niespójnego wyboru spotu, kwot i uprawnień. W pierwotnej wersji przed wdrożeniem sald rozpoznano 13 tabel, 13 PK, 2 dodatkowe klucze kandydujące, 8 FK i 3 jawne polecenia tworzenia indeksów. To analiza definicji, bez połączenia z bazą. Nie potwierdza stanu fizycznego instancji, jakości danych ani użycia indeksów. Obejmuje migracje federacji w drzewie roboczym z 23 grudnia 2026. Pomija PP_STREAM, klony odtworzeniowe i tabele tworzone tylko na potrzeby testów.
 
 ## Priorytety przed zmianą modelu
 
@@ -45,3 +45,7 @@ W tabeli pierwszy klucz to PK. Każdy podany klucz wyznacza wszystkie pozostałe
 PK i UNIQUE podano jako ograniczenia. Nie liczono indeksów fizycznych, LOB ani automatycznie tworzonych struktur. Dwa FK nie mają pełnego pokrycia początkowymi kolumnami kluczy lub jawnych indeksów. To HOUSE_REVISION(spot_id) i AD_HOLD(campaign_id,version). Drugi ma jedynie prefiks campaign_id w indeksie salda. Przed dodaniem obu porównać plany, blokady przy zmianie rodzica, odczyty logiczne i koszt zapisu na reprezentatywnej liczbie rewizji. Nie ma podstaw do twierdzenia, że indeksy poprawią czas odpowiedzi.
 
 Oddzielnie sprawdzić globalny wybór pierwszych 501 uruchomionych kampanii w [reservations.ts](../apps/api/ads/reservations.ts). Zapytanie kwalifikuje przez JSON_VALUE bez filtra tenant_id, podczas gdy panel filtruje według firmy. Uzgodnić, czy wspólna pula dla wydawcy jest wymagana. Przetestować przekroczenie limitu przez jedną firmę i wpływ na pozostałe. Odbiór zmian wymaga zerowej liczby niespójnych rewizji, osieroconych aktywnych wskazań i niezgodnych rozliczeń, testu odwołania uprawnień oraz porównania planów przed i po. Żadnej z tych prób na bazie nie wykonywano w tym przeglądzie.
+
+## Rozszerzenie o salda i raporty
+
+AD_BALANCE zależy od kampanii, AD_DAILY od pary kampania i dzień. Obie projekcje celowo powielają agregaty księgi dla szybkiej kontroli limitów. AD_REPORT_SIGNAL i AD_REPORT mają osobne klucze kampanii bez FK, aby odświeżanie nie blokowało zapisu sygnału na tym samym wierszu. Spójność między projekcjami sprawdzamy przez porównanie rewizji i niezależne przeliczenie historii. Ich danych nie należy edytować ręcznie. Zobacz [procedurę odbudowy](ledger.md) i [ERD](ads-erd.mmd).

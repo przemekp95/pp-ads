@@ -54,20 +54,14 @@ export async function receipt(
   // Oracle statement consistency keeps the occurrence and totals at one SCN.
   const summary = (
     await c.execute<[number, number, number, number, string]>(
-      `select totals.*,
+      `select b.spent_count,b.debit_micros,
+ (select nvl(sum(a.micros),0) from ad_hold a where a.campaign_id=:campaign
+  and a.state='held' and a.expires_ms>(select ${oracleMillis} from dual)),
+ b.mismatches,
  case when h.state='held' and h.expires_ms<=(select ${oracleMillis} from dual)
  then 'expired' else h.state end
- from ad_hold h cross join (
- select count(case when a.state='spent' then 1 end) spent_count,
- nvl(sum(s.debit_micros),0) debit,
- nvl(sum(case when a.state='held' then
-   case when a.expires_ms>(select ${oracleMillis} from dual) then a.micros end end),0) reserved,
- count(case when (a.state='held' and s.occurrence is null)
- or (a.state=s.result_state and s.debit_micros=case when a.state='spent' then a.micros else 0 end)
- then null else 1 end) mismatches
- from ad_hold a left join ad_settlement s on s.occurrence=a.occurrence
- where a.campaign_id=:campaign
- ) totals where h.occurrence=:occ and h.campaign_id=:campaign`,
+ from ad_hold h join ad_balance b on b.campaign_id=h.campaign_id
+ where h.occurrence=:occ and h.campaign_id=:campaign`,
       { campaign, occ },
     )
   ).rows?.[0];
