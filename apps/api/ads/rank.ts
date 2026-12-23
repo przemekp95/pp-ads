@@ -1,5 +1,6 @@
+import { pacing } from "./pacing.js";
 import { createHash } from "node:crypto";
-import { quote } from "./quote.js";
+import { priceForDecision } from "./quote.js";
 import type {
   BreakContext,
   Outcome,
@@ -10,6 +11,8 @@ export type Candidate = {
   spent: number;
   dailySpent: number;
   contacts: number;
+  resumedAtMs?: number;
+  spentAtResumeMicros?: number;
 };
 export function rank(
   context: BreakContext,
@@ -28,47 +31,58 @@ export function rank(
   // House upload accepts only ten-second VP9 spots.
   if (!(context.maxSeconds >= 10) || !context.codecs.includes("vp9"))
     return { result: { fill: false }, reason: "incompatible_media" };
+  let reason = "no_eligible_campaign";
+  function reject(code: string) {
+    reason = code;
+    return false;
+  }
   const eligible = candidates.filter(
     ({ house: h, spent, dailySpent, contacts }) => {
-      if (
-        h.status !== "running" ||
-        !h.spot ||
-        !(Date.parse(h.start) <= now && now < Date.parse(h.end))
-      )
-        return false;
-      if (
-        h.publisher !== context.publisher ||
-        h.content !== context.content ||
-        h.category !== context.category ||
-        h.placement !== context.placement
-      )
-        return false;
+      if (h.status !== "running" || !h.spot) return reject("inactive");
+      if (h.publisher !== context.publisher || h.content !== context.content)
+        return reject("content");
+      if (h.category !== context.category) return reject("category");
+      if (h.placement !== context.placement) return reject("placement");
+      if (!(Date.parse(h.start) <= now && now < Date.parse(h.end)))
+        return reject("window");
       if (
         ![spent, dailySpent, contacts].every(
           (n) => Number.isSafeInteger(n) && n >= 0,
         )
       )
         return false;
-      const { cost } = quote(h, spent, contacts);
-      return cost !== undefined && dailySpent + cost <= h.daily;
+      const price = priceForDecision(h, spent, contacts, dailySpent);
+      if (price.cost !== undefined) return true;
+      return reject(price.code ?? "invalid_balance");
     },
   );
-  const ranked = eligible.map(({ house, spent }) => {
-    const start = Date.parse(house.start);
-    // Round down once, in micro-PLN. The product can exceed MAX_SAFE_INTEGER.
-    const planned =
-      house.pace === "fast"
-        ? house.budget
-        : Number(
-            (BigInt(house.budget) * BigInt(now - start)) /
-              BigInt(Date.parse(house.end) - start),
-          );
-    const tie = createHash("sha256")
-      .update(context.occurrence)
-      .update(house.id)
-      .digest();
-    return { house, gap: planned - spent, tie };
-  });
+  const ranked = eligible.flatMap(
+    ({ house, spent, resumedAtMs, spentAtResumeMicros }) => {
+      let planned = house.budget;
+      if (house.pace === "even") {
+        const curve = pacing({
+          startMs: Date.parse(house.start),
+          endMs: Date.parse(house.end),
+          nowMs: now,
+          budgetMicros: house.budget,
+          spentMicros: spent,
+          costMicros: house.cpm * 10,
+          resumedAtMs,
+          spentAtResumeMicros,
+        });
+        if (!curve.allowed) {
+          reason = "pacing";
+          return [];
+        }
+        planned = curve.targetMicros;
+      }
+      const tie = createHash("sha256")
+        .update(context.occurrence)
+        .update(house.id)
+        .digest();
+      return [{ house, gap: planned - spent, tie }];
+    },
+  );
   ranked.sort(
     (a, b) =>
       b.house.priority - a.house.priority ||
@@ -76,8 +90,7 @@ export function rank(
       a.tie.compare(b.tie),
   );
   const house = ranked[0]?.house;
-  if (!house?.spot)
-    return { result: { fill: false }, reason: "no_eligible_campaign" };
+  if (!house?.spot) return { result: { fill: false }, reason };
   return {
     result: {
       fill: true,
