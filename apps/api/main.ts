@@ -23,6 +23,11 @@ class Api {
 @Module({ controllers: [Api], imports: [AdsModule, StreamModule] })
 class App {}
 async function start() {
+  const port =
+    process.env.PP_PROFILE === "local" && process.env.PP_PROOF === "1"
+      ? 4318
+      : 4317;
+  const host = `127.0.0.1:${port}`;
   await connect();
   await migrate();
   await migrateAds();
@@ -35,9 +40,9 @@ async function start() {
       res: express.Response,
       next: express.NextFunction,
     ) => {
-      const origin = "http://127.0.0.1:4317";
+      const origin = `http://${host}`;
       if (
-        req.headers.host !== "127.0.0.1:4317" ||
+        req.headers.host !== host ||
         (req.method === "POST" && req.headers.origin !== origin)
       )
         return res.sendStatus(403);
@@ -66,6 +71,6 @@ async function start() {
   );
   app.use("/media", express.static(".local/media"));
   app.use(express.static("dist/web"));
-  await app.listen(4317, "127.0.0.1");
+  await app.listen(port, "127.0.0.1");
 }
 void start();
