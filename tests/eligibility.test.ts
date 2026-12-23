@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { quote } from "../apps/api/quote.js";
+import { quote } from "../apps/api/ads/quote.js";
 const options = { budget: 40000, cpm: 2000, cap: 1 };
 test("CPM in grosze converts to micro-PLN without floating rounding", () => {
   assert.deepEqual(quote(options, 20000, 0), { cost: 20000 });
