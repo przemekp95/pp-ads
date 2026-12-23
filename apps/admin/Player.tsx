@@ -1,5 +1,6 @@
+import { Play, MonitorPlay, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
-export function Player() {
+export function Player({ stream }: { stream: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const [viewer, choose] = useState("A");
   const [xml, show] = useState("");
@@ -82,16 +83,32 @@ export function Player() {
     }
   }
   return (
-    <section>
-      <p>02 / PP STREAM · CSAI</p>
-      <video
-        controls
-        muted
-        playsInline
-        ref={video}
-        preload="metadata"
-        poster="/media/cover.jpg"
-      />
+    <section className="player">
+      <h2>
+        <MonitorPlay />
+        Podgląd emisji <span>CSAI · Pre-roll 10 s</span>
+      </h2>
+      <div className="screen">
+        <video
+          controls={state !== "Gotowy"}
+          muted
+          playsInline
+          ref={video}
+          preload="metadata"
+          poster="/orbita.svg"
+          aria-label="Orbita"
+        />
+        {state === "Gotowy" && (
+          <button
+            type="button"
+            aria-label="Rozpocznij seans"
+            className="center"
+            onClick={start}
+          >
+            <Play fill="currentColor" />
+          </button>
+        )}
+      </div>
       <div className="bar">
         <select
           aria-label="Sesja"
@@ -111,10 +128,12 @@ export function Player() {
           disabled={busy}
           onClick={start}
         >
+          <Play fill="currentColor" />
           Odtwórz
         </button>
         <span aria-live="polite">
-          {state} · {reason}
+          {state}
+          {!stream && reason ? ` · ${reason}` : ""}
         </span>
       </div>
       <div className="bar extras">
@@ -129,14 +148,22 @@ export function Player() {
         </label>
         <button
           type="button"
+          className="retry"
           disabled={!last || busy}
           onClick={() => confirm(last)}
         >
+          <RefreshCw />
           Ponów potwierdzenie
         </button>
       </div>
+      {stream && (
+        <div className="info">
+          <strong>O filmie</strong>Trzy planety krążą wokół wspólnej gwiazdy.
+          Krótka animacja PP Solutions o rytmie ruchu orbitalnego.
+        </div>
+      )}
       {xml && (
-        <details>
+        <details className="xml">
           <summary>VAST 4.3</summary>
           <pre>{xml}</pre>
         </details>

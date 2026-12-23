@@ -27,3 +27,13 @@ FFmpeg musi obsługiwać drawtext i libvpx-vp9. Zainstaluj font DejaVu Sans. Pie
 Przy uruchomionym demo wykonaj w drugim terminalu `npx playwright install chromium`, `bash tests/media.sh` oraz `npm run e2e`. Testy E2E resetują lokalną kampanię. Nie używaj panelu równolegle. Nagrania są w .local/form, .local/play i .local/proof. Pliki .local/ad.xml, .local/trace.json i .local/media/SHA256SUMS służą do kontroli przebiegu. Pełny test Oracle i Chromium działa lokalnie. Podstawowa bramka CI uruchamia testy jednostkowe bez instancji Oracle.
 
 Profil lokalny używa sesji A, B i C, jednego spotu i lokalnego adresu VAST. Kwoty to symulacja rozliczenia kampanii własnej. Brak płatności, SSAI i funkcji produkcyjnych opisanych w dalszych etapach. Zobacz [ADR 0001](docs/adr/0001-local-demo.md).
+
+## Dwa widoki demo
+
+[PP Ads](http://127.0.0.1:4317/#ads) pokazuje podgląd, formularz, rozliczenie i narzędzia testowe. [PP Stream](http://127.0.0.1:4317/#stream) udostępnia film w ciemnym widoku. Użyj nawigacji na górze, aby zmienić widok bez restartu odtwarzacza. Odświeżenie strony pobiera zapisane ustawienia. Wersja demonstracyjna ma jeden film i trzy sesje. Test `node tests/views.mjs` sprawdza widoki bez zmiany salda.
+
+### Projekt i licencje
+
+- [Number Ticker w 21st.dev](https://21st.dev/@dillionverma/components/number-ticker) Dilliona Vermy. Wersja lokalna na podstawie [kodu Magic UI](https://github.com/magicuidesign/magicui/blob/9a682744230f85cda16d61bce15ba7c4d99248ec/apps/www/registry/magicui/number-ticker.tsx), [MIT](apps/admin/public/MagicUI-LICENSE.txt). Adaptacja dla polskich liczników, ograniczenia ruchu i czytników ekranu. Kwoty pochodzą bezpośrednio z API i pozostają statyczne.
+- Instrument Sans, plik dostarczony z Taste Skill, [SIL Open Font License](apps/admin/public/OFL.txt). Ikony lucide-react i animacje Motion z pakietów npm. Okładka Orbity to własna grafika SVG. Brak zdalnych fontów i skryptów w czasie odtwarzania.
+- Wskazówki projektowe z Impeccable, Frontend Design i Taste Skill. W repozytorium pozostają implementacja i opis produktu, bez zależności wykonawczej od skilli.

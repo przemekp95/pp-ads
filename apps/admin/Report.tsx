@@ -1,3 +1,5 @@
+import { NumberTicker } from "./NumberTicker.js";
+import { Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 type Totals = {
   count: number;
@@ -27,7 +29,7 @@ export function Report({ budget }: { budget: number }) {
       clearTimeout(timer);
     };
   }, []);
-  if (!report) return <p>Oczekiwanie na raport z Oracle…</p>;
+  if (!report) return <p className="report">Oczekiwanie na raport z Oracle…</p>;
   const money = (n: number) =>
     `${(n / 1e6).toLocaleString("pl-PL", {
       minimumFractionDigits: 2,
@@ -39,25 +41,37 @@ export function Report({ budget }: { budget: number }) {
       data-spent={report.spent}
       data-retries={report.retries}
     >
-      <div>
-        <p>WYDANO</p>
-        <b>{money(report.spent)}</b>
+      <h2>
+        <Wallet />
+        Wykorzystanie budżetu
+      </h2>
+      <div className="amount">
+        <b>{money(report.spent)}</b> z {money(budget)}
       </div>
-      <div>
-        <p>REZERWACJE</p>
-        <b>{money(report.reserved)}</b>
+      <div aria-hidden="true" className="meter">
+        <div style={{ width: `${(report.spent / budget) * 100}%` }} />
+        <div style={{ width: `${(report.reserved / budget) * 100}%` }} />
       </div>
-      <div>
-        <p>DOSTĘPNE</p>
-        <b>{money(budget - report.spent - report.reserved)}</b>
-      </div>
-      <div>
-        <p>EMISJE</p>
-        <b>{report.count}</b>
-      </div>
-      <div>
-        <p>DUPLIKATY</p>
-        <b>{report.retries}</b>
+      <div className="figures">
+        <div>
+          Rezerwacje <strong>{money(report.reserved)}</strong>
+        </div>
+        <div>
+          Dostępne{" "}
+          <strong>{money(budget - report.spent - report.reserved)}</strong>
+        </div>
+        <div>
+          Emisje{" "}
+          <strong>
+            <NumberTicker value={report.count} />
+          </strong>
+        </div>
+        <div>
+          Duplikaty{" "}
+          <strong>
+            <NumberTicker value={report.retries} />
+          </strong>
+        </div>
       </div>
     </section>
   );
