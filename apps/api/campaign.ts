@@ -21,11 +21,13 @@ export async function migrate() {
   });
 }
 export async function current(c: Connection) {
-  const [budget, cpm, cap] = (
+  const row = (
     await c.execute<[number, number, number]>(
       "select budget,cpm,cap from campaign where id=1 for update",
     )
-  ).rows![0];
+  ).rows?.[0];
+  if (!row) throw Error("Missing campaign");
+  const [budget, cpm, cap] = row;
   return { budget, cpm, cap };
 }
 @Controller("api")

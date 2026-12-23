@@ -1,6 +1,6 @@
 # PP Ads i PP Stream
 
-Prywatne monorepo PP Solutions P.S.A. dla platformy reklamowej, VOD i kanału OTT 24/7. Obecny etap obejmuje plan i backlog. Aplikacja czeka na implementację.
+Prywatne monorepo PP Solutions P.S.A. dla platformy reklamowej, VOD i kanału OTT 24/7. Działa lokalne demo CSAI z księgowaniem w Oracle. Obowiązuje [rejestr D0](docs/D0.md). Sprzedaż pozostaje zablokowana.
 
 [Plan i warunki wydania](PLAN.md) · [Projekt](https://github.com/users/przemekp95/projects/3/views/1) · [Zadania](https://github.com/przemekp95/pp-ads/issues) · [Kamienie milowe](https://github.com/przemekp95/pp-ads/milestones)
 
@@ -11,3 +11,11 @@ Zacznij od [lokalnego środowiska](https://github.com/przemekp95/pp-ads/issues/1
 Wymagane Node 24.22.3, npm 11.19.1, Docker Compose v2 i FFmpeg. Uruchom `npm ci`, potem `npm run demo`. Otwórz http://127.0.0.1:4317. Test po uruchomieniu wykonuje `node tests/health.mjs`. Zatrzymaj API przez Ctrl+C i bazę przez `docker compose --env-file .local/db.env stop`. Zachowaj plik .local/db.env razem z wolumenem Oracle. Przy konflikcie sieci ustaw wolną podsieć w PP_ADS_SUBNET.
 
 Szablony base i npm z przemekp95/pipeline-templates, rewizja 658b1f6. Pełna kontrola `./.codex/verify` wymaga Python 3 i actionlint.
+
+FFmpeg musi obsługiwać drawtext i libvpx-vp9. Zainstaluj font DejaVu Sans. Pierwsze uruchomienie pobiera obraz Oracle Free, generuje losowe dane użytkownika lokalnego, tworzy tabele i renderuje dwa nieme materiały syntetyczne. Kolejne uruchomienia używają lokalnych plików. Używaj dokładnie adresu 127.0.0.1, bez proxy. Nie wystawiaj portów publicznie.
+
+## Testy
+
+Przy uruchomionym demo wykonaj w drugim terminalu `npx playwright install chromium`, `bash tests/media.sh` oraz `npm run e2e`. Testy E2E resetują lokalną kampanię. Nie używaj panelu równolegle. Nagrania są w .local/form, .local/play i .local/proof. Pliki .local/ad.xml, .local/trace.json i .local/media/SHA256SUMS służą do kontroli przebiegu. Pełny test Oracle i Chromium działa lokalnie. Podstawowa bramka CI uruchamia testy jednostkowe bez instancji Oracle.
+
+Profil lokalny używa sesji A, B i C, jednego spotu i lokalnego adresu VAST. Kwoty to symulacja rozliczenia kampanii własnej. Brak płatności, SSAI i funkcji produkcyjnych opisanych w dalszych etapach. Zobacz [ADR 0001](docs/adr/0001-local-demo.md).

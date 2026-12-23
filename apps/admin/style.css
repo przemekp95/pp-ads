@@ -91,6 +91,9 @@ button {
   font-size: 14px;
   font-weight: 600;
 }
+form button {
+  width: 100%;
+}
 button:hover {
   border-color: #205fc8;
 }
@@ -98,9 +101,6 @@ button:hover {
   background: #134fc1;
   color: white;
   border: 0;
-}
-form button {
-  width: 100%;
 }
 [role="status"] {
   color: #145279;
@@ -146,4 +146,38 @@ pre {
   background: #102039;
   color: white;
   padding: 12px;
+}
+.report {
+  display: grid;
+  grid-column: 1/-1;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 14px;
+}
+.report p {
+  margin: 0 0 4px;
+}
+.report b {
+  font-size: 23px;
+}
+.report div:first-child b {
+  color: #134fc1;
+}
+.extras {
+  justify-content: space-between;
+  margin-top: 12px;
+  border-top: 1px solid #e6ebf0;
+}
+.extras input {
+  width: auto;
+}
+.extras button {
+  padding: 7px;
+}
+.layout {
+  align-items: start;
+}
+@media (max-width: 780px) {
+  .report {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
