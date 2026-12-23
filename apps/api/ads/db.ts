@@ -1,9 +1,10 @@
+import { localOracle } from "../../../packages/contracts/local-oracle.js";
 import db from "oracledb";
 export async function connect() {
   await db.createPool({
     user: "PP_DEMO",
     password: process.env.DB_PASS,
-    connectString: "127.0.0.1:15317/FREEPDB1",
+    connectString: localOracle(process.env.PP_DB_CONNECT),
     poolMin: 1,
     poolMax: 6,
   });

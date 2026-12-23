@@ -57,3 +57,7 @@ Po uruchomieniu demo przejdź do [Kampanii](http://127.0.0.1:4317/#campaigns). P
 ## D0 Development • praca bez AWS
 
 Wersjonowane założenia lokalne i ograniczenia produkcyjne opisuje [D0](docs/D0.md). Próbę eksportu i importu na dwóch pustych instancjach opisuje [Oracle Free](docs/oracle-rehearsal.md). Do testowego logowania uruchom `bash scripts/sso.sh start`, a w zakładce Kampanie wybierz Keycloak. Szczegóły, testy i ograniczenia w [instrukcji OIDC](docs/keycloak.md). Używaj tylko syntetycznych kont. Nie przesyłaj plików z .local.
+
+## Lokalne próby D0 Development
+
+[Oracle](docs/oracle-rehearsal.md) · [Keycloak](docs/keycloak.md) · [Kubernetes i k6](docs/kubernetes.md)

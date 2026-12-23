@@ -1,0 +1,114 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pp-demo
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+    - name: bootstrap
+      configMap:
+        name: pp-bootstrap
+        defaultMode: 0555
+    - name: scratch
+      emptyDir:
+        sizeLimit: 64Mi
+  containers:
+    - name: oracle
+      image: gvenzl/oracle-free:23-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268
+      imagePullPolicy: Never
+      securityContext:
+        allowPrivilegeEscalation: false
+      resources:
+        requests: {cpu: "1", memory: 2Gi}
+        limits: {cpu: "2", memory: 4Gi}
+      volumeMounts:
+        - name: bootstrap
+          mountPath: /container-entrypoint-initdb.d
+          readOnly: true
+      env:
+        - name: ORACLE_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: pp-local, key: ORACLE_PASSWORD}
+        - name: APP_USER
+          value: PP_DEMO
+        - name: APP_USER_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: pp-local, key: DB_PASS}
+        - name: STREAM_PASS
+          valueFrom:
+            secretKeyRef: {name: pp-local, key: STREAM_PASS}
+      readinessProbe:
+        exec:
+          command: ["healthcheck.sh"]
+        timeoutSeconds: 5
+    - name: api
+      image: pp-ads:local
+      command:
+        - /bin/sh
+        - -ec
+        - |
+          node --input-type=module <<'JS'
+          import db from "oracledb";
+          import {setTimeout as wait} from "node:timers/promises";
+          for (let attempt=0;;attempt++) {
+            let connection;
+            try {
+              connection=await db.getConnection({user:"PP_STREAM",password:process.env.STREAM_PASS,connectString:"127.0.0.1:1521/FREEPDB1"});
+              const result=await connection.execute("select 1 from STREAM_CATALOG where film_id='orbita'");
+              if (result.rows.length) break;
+            } catch {
+              if (attempt===0) console.log("Waiting for local catalog");
+            } finally {await connection?.close()}
+            if (attempt>=120) throw Error("Catalog readiness timeout");
+            await wait(3000);
+          }
+          JS
+          exec node dist/apps/api/main.js
+      imagePullPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - name: scratch
+          mountPath: /tmp
+      resources:
+        requests: {cpu: 100m, memory: 128Mi}
+        limits: {cpu: "1", memory: 512Mi}
+      env:
+        - {name: PP_PROFILE, value: local}
+        - {name: PP_DB_CONNECT, value: "127.0.0.1:1521/FREEPDB1"}
+        - name: DB_PASS
+          valueFrom:
+            secretKeyRef: {name: pp-local, key: DB_PASS}
+        - name: STREAM_PASS
+          valueFrom:
+            secretKeyRef: {name: pp-local, key: STREAM_PASS}
+        - name: ISSUER_KEY
+          valueFrom:
+            secretKeyRef: {name: pp-local, key: ISSUER_KEY}
+        - name: AUTHOR_TOKEN
+          valueFrom:
+            secretKeyRef: {name: pp-local, key: AUTHOR_TOKEN}
+        - name: REVIEWER_TOKEN
+          valueFrom:
+            secretKeyRef: {name: pp-local, key: REVIEWER_TOKEN}
+      readinessProbe:
+        exec:
+          command: ["node", "tests/health.mjs"]
+        timeoutSeconds: 5
