@@ -1,0 +1,84 @@
+import { chromium } from "playwright";
+import { createServer } from "node:http";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { setTimeout as wait } from "node:timers/promises";
+import { idp } from "./idp.mjs";
+import { provider, member } from "./sp.mjs";
+test("Keycloak signed SAML POST proof", async (t) => {
+  let message;
+  const server = createServer(async (req, res) => {
+    if (req.url !== "/acs" || req.method !== "POST") {
+      res.writeHead(404).end();
+      return;
+    }
+    let raw = "";
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > 65536) {
+        res.writeHead(413).end();
+        return;
+      }
+    }
+    message = new URLSearchParams(raw).get("SAMLResponse");
+    res.writeHead(200, { "content-type": "text/plain" }).end("received");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const callbackUrl = "http://127.0.0.1:" + server.address().port + "/acs";
+  const info = await idp(t, callbackUrl);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  async function login(username, opts = {}) {
+    const sp = provider({ ...info, callbackUrl, ...opts });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    message = null;
+    try {
+      await page.goto(await sp.getAuthorizeUrlAsync("proof", undefined, {}));
+      await page.locator("#username").fill(username);
+      await page.locator("#password").fill(info.password);
+      await page.locator("#kc-login").click();
+      await page.waitForURL(callbackUrl);
+      if (!message) throw Error("missing POST");
+      const signed = message;
+      return async (tamper = false) => {
+        const SAMLResponse = tamper
+          ? Buffer.from(
+              Buffer.from(signed, "base64").toString().replace("alice", "eve"),
+            ).toString("base64")
+          : signed;
+        return (await sp.validatePostResponseAsync({ SAMLResponse })).profile;
+      };
+    } finally {
+      await page.close();
+    }
+  }
+  for (const [user, tenant, role] of [
+    ["alice", "a", "author"],
+    ["bob", "b", "reviewer"],
+  ]) {
+    const verify = await login(user);
+    const profile = await verify();
+    assert.equal(member(profile, callbackUrl, tenant), role);
+    assert.throws(() =>
+      member(profile, callbackUrl, tenant === "a" ? "b" : "a"),
+    );
+    await assert.rejects(verify(), /InResponseTo|replay/i);
+    t.diagnostic(
+      "signed " + role + " accepted, replay and other tenant denied",
+    );
+  }
+  await assert.rejects((await login("alice"))(true), /signature/i);
+  await assert.rejects(
+    (await login("alice", { audience: "wrong" }))(),
+    /audience mismatch/i,
+  );
+  await assert.rejects(
+    (await login("alice", { expectedIssuer: "https://other.invalid" }))(),
+    /Unknown SAML issuer/i,
+  );
+  const stale = await login("alice", { maxAssertionAgeMs: 1 });
+  await wait(50);
+  await assert.rejects(stale(), /expired|too old|not valid yet|confirmation/i);
+});

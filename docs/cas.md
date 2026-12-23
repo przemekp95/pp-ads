@@ -1,0 +1,11 @@
+# #88 · próba z serwerem Apereo CAS
+
+W katalogu `infra/federation` uruchom `npm test` po instalacji pakietu opisanej w [próbie SAML](saml.md). Następnie wykonaj `npm run cas`. Test CAS wymaga Node zgodnego z repozytorium, Bash, curl, OpenSSL, unzip, sha512sum i JDK 21. Zmienna `CAS_JAVA_HOME` zastępuje domyślne `/usr/lib/jvm/java-21-openjdk-amd64`. Port 19443 na 127.0.0.1 musi być wolny. Adresy usługi z portem 19444 służą wyłącznie do dopasowania biletu. Test nie otwiera tego portu i nie podąża za przekierowaniami.
+
+Skrypt pobiera do ignorowanego katalogu `.cas` dwa artefakty 7.3.10 z Maven Central, [serwer Tomcat](https://repo.maven.apache.org/maven2/org/apereo/cas/cas-server-webapp-tomcat/7.3.10/) i [rejestr JSON](https://repo.maven.apache.org/maven2/org/apereo/cas/cas-server-support-json-service-registry/7.3.10/). Przed każdym startem porównuje pliki z przypiętymi sumami SHA-512. Kolejne uruchomienia z poprawną pamięcią lokalną nie wymagają pobierania. Test startuje własną JVM oraz jednorazowe konta syntetyczne. Klient ufa tymczasowemu certyfikatowi dla 127.0.0.1 bez zmiany systemowego magazynu zaufania. Po zakończeniu skrypt zatrzymuje własną JVM i usuwa katalog próby z kluczem i dziennikami. Po przerwaniu przez SIGKILL sprawdź ewentualne pozostałości `.cas/proof.*` i procesu przed kolejną próbą.
+
+## Zakres dowodu
+
+- Klient HTTPS odczytuje formularz z CAS, wysyła dane konta i odczytuje bilet z odpowiedzi przekierowującej do zarejestrowanej usługi. Weryfikuje odpowiedź JSON z [CAS 3.0, p3/serviceValidate](https://github.com/apereo/cas/blob/master/docs/cas-server-documentation/protocol/CAS-Protocol-Specification.md) dla ustalonego adresu aplikacji.
+- Serwer przyjmuje bilety użytkowników alice i bob po jednym razie. Odrzuca powtórzenie, nieznany bilet, bilet dla innego zarejestrowanego adresu i bilet sprawdzony po 4,2 s przy ważności 3 s. Osobny test jednostkowy odrzuca m.in. odpowiedź zawierającą jednocześnie sukces i błąd.
+- To rzeczywista próba protokołu, poza sesją panelu. Dwa konta nie dowodzą izolacji firm. Pozostają integracja logowania w przeglądarce, mapowanie firmy i roli, kontrola danych, SLO i unieważnienie sesji, test regresji OIDC oraz ocena konfiguracji produkcyjnej. Nie używać statycznego mechanizmu kont z próby poza lokalnym testem.
