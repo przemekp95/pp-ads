@@ -105,6 +105,8 @@ export function advance(
     version: current.version + 1,
     updated: new Date().toISOString(),
   };
+  if (status === "paused" && action === "edit")
+    return { ...next, ...fields(input), status: "draft" };
   if (status === "draft") {
     if (action === "edit") return { ...next, ...fields(input) };
     if (action === "spot") return { ...next, spot: randomUUID() };

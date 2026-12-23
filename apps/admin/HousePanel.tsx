@@ -84,7 +84,7 @@ function Settings({
   dirty: boolean;
   onChange: () => void;
 }) {
-  const locked = item && item.status !== "draft";
+  const locked = item && item.status !== "draft" && item.status !== "paused";
   const now = Date.now();
   const text = (name: keyof Fields, label: string, fallback: string) => (
     <label>

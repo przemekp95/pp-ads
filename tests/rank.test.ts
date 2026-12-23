@@ -36,7 +36,7 @@ const house: House = {
   cpm: 100,
   budget: 10000,
   daily: 5000,
-  pace: "even",
+  pace: "fast",
   cap: 2,
   url: "https://pp.example/",
 };
@@ -88,19 +88,35 @@ test("checks total, daily and session limits separately", () => {
   for (const patch of [{ spent: 9001 }, { dailySpent: 4001 }, { contacts: 2 }])
     reject(context, { ...candidate, ...patch });
 });
+test("even delivery rejects an advance and reanchors on resume", () => {
+  const even = { ...candidate, house: { ...house, pace: "even" as const } };
+  reject(context, even, 1500);
+  assert.deepEqual(
+    rank(
+      context,
+      [{ ...even, resumedAtMs: 1499, spentAtResumeMicros: 9000 }],
+      1500,
+    ).result,
+    fill,
+  );
+});
 const other = { ...candidate, house: { ...house, id: "campaign-two" } };
 test("priority precedes absolute pacing deficit and skips exhausted campaigns", () => {
   for (const loser of [
     { ...other, spent: 4000, house: { ...other.house, priority: 2 } },
-    { ...other, house: { ...other.house, budget: 12000 }, spent: 10001 },
+    {
+      ...other,
+      house: { ...other.house, budget: 12000, pace: "even" as const },
+      spent: 10001,
+    },
     { ...other, house: { ...other.house, priority: 100 }, contacts: 2 },
   ])
-    assert.deepEqual(rank(context, [loser, candidate], 1500).result, fill);
+    assert.deepEqual(rank(context, [loser, candidate], 1800).result, fill);
   assert.deepEqual(
     rank(
       context,
       [
-        { ...other, spent: 6000 },
+        { ...other, spent: 6000, house: { ...other.house, pace: "even" } },
         { ...candidate, house: { ...house, pace: "fast" } },
       ],
       1500,
@@ -118,4 +134,25 @@ test("ties are stable per occurrence regardless of storage order", () => {
     winners.add(a.result.campaign);
   }
   assert.equal(winners.size, 2);
+});
+test("internal rejection reasons isolate one eligibility condition", () => {
+  for (const [patch, why] of [
+    [{ category: "news" }, "category"],
+    [{ placement: "mid-roll" }, "placement"],
+  ] as const) {
+    assert.equal(rank({ ...context, ...patch }, [candidate], 1500).reason, why);
+  }
+  assert.equal(rank(context, [candidate], 999).reason, "window");
+  assert.equal(
+    rank(context, [{ ...candidate, spent: 9001 }], 1500).reason,
+    "budget",
+  );
+  assert.equal(
+    rank(context, [{ ...candidate, contacts: 2 }], 1500).reason,
+    "cap",
+  );
+  assert.equal(
+    rank(context, [{ ...candidate, dailySpent: 4001 }], 1500).reason,
+    "daily",
+  );
 });

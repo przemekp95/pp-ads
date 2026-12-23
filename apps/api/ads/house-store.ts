@@ -1,3 +1,4 @@
+import { checkLimits, beginCurve } from "./reservations.js";
 import { randomUUID } from "node:crypto";
 import { ConflictException, NotFoundException } from "@nestjs/common";
 import db from "oracledb";
@@ -126,12 +127,16 @@ export async function updateHouse(
       (video ? !next.spot : next.spot !== previous.spot)
     )
       throw new ConflictException();
+    if (previous.budget !== next.budget || previous.daily !== next.daily)
+      await checkLimits(c, next);
     if (video)
       await c.execute("insert into house_spot(id,video) values (:id,:video)", {
         id: next.spot,
         video: { type: db.BLOB, val: video },
       });
     await append(c, next);
+    if (next.status === "running" && next.pace === "even")
+      await beginCurve(c, next);
     await c.execute("update house_campaign set version=:v where id=:id", {
       id,
       v: next.version,
