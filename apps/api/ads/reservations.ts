@@ -190,3 +190,15 @@ export async function forecast(c: db.Connection, id: string, now = Date.now()) {
   });
   return { targetMicros, spentMicros, forecastMicros, underdelivery };
 }
+
+export type FinalState = "spent" | "released";
+export function finalizeHold(
+  state: "held" | FinalState,
+  target: FinalState,
+  expires: number,
+  now: number,
+) {
+  if (state === target) return "duplicate";
+  if (state !== "held" || expires <= now) throw new ConflictException();
+  return "apply";
+}

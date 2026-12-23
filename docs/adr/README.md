@@ -21,3 +21,5 @@ Co wybieramy i dlaczego?
 
 Jakie są skutki decyzji i jakie dalsze działania z niej wynikają?
 ```
+
+[0003. Niezależne wydania usług](0003-hybrid.md)

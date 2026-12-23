@@ -1,3 +1,5 @@
+import { migrateLedger, receipt } from "./ledger.js";
+import type { FinalState } from "./reservations.js";
 import {
   Body,
   ConflictException,
@@ -22,6 +24,7 @@ export function migrateDecisions() {
  reason varchar2(80) not null,
  created_at timestamp with time zone default systimestamp not null)`);
     await migrateHolds(c);
+    await migrateLedger(c);
   });
 }
 
@@ -48,6 +51,23 @@ async function replay(
 }
 @Controller("api/v1/decisions")
 export class Decisions {
+  private settle(signed: Signed, target?: FinalState) {
+    const { occurrence } = authenticate(signed);
+    return transaction(async (c) => {
+      const saved = await replay(c, signed);
+      if (!saved?.fill) throw new NotFoundException();
+      return receipt(c, saved.campaign, occurrence, target);
+    });
+  }
+  @Post("confirm") confirm(@Body() signed: Signed) {
+    return this.settle(signed, "spent");
+  }
+  @Post("release") release(@Body() signed: Signed) {
+    return this.settle(signed, "released");
+  }
+  @Post("report") report(@Body() signed: Signed) {
+    return this.settle(signed);
+  }
   @Post() async select(@Body() signed: Signed) {
     const context = authenticate(signed);
     const outcome = await transaction(async (c) => {

@@ -20,7 +20,10 @@ export function migrateAds() {
   });
 }
 function vast(token: string) {
-  const base = "http://127.0.0.1:4317";
+  const base =
+    process.env.PP_SERVICE === "ads"
+      ? "http://127.0.0.1:4321"
+      : "http://127.0.0.1:4317";
   return `<VAST version="4.3">
 <Ad id="1"><InLine>
 <AdSystem version="1">PP Ads</AdSystem><AdTitle>PP Solutions</AdTitle>

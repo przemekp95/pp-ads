@@ -1,16 +1,29 @@
+export { AdClient } from "./ads-client.js";
 import { localOracle } from "../../../packages/contracts/local-oracle.js";
 import { BreakIssuer } from "./break.js";
 import { Controller, Get, Module, NotFoundException } from "@nestjs/common";
 import db from "oracledb";
 import { film } from "../../../packages/contracts/index.js";
+function connection() {
+  return db.getConnection({
+    user: "PP_STREAM",
+    password: process.env.STREAM_PASS,
+    connectString: localOracle(process.env.PP_DB_CONNECT),
+  });
+}
+export async function streamHealth() {
+  const c = await connection();
+  try {
+    await c.execute("select film_id from stream_catalog where 1=0");
+    return { database: "Oracle", service: "stream" };
+  } finally {
+    await c.close();
+  }
+}
 @Controller("api/stream")
 class Catalog {
   @Get("film") async current() {
-    const c = await db.getConnection({
-      user: "PP_STREAM",
-      password: process.env.STREAM_PASS,
-      connectString: localOracle(process.env.PP_DB_CONNECT),
-    });
+    const c = await connection();
     try {
       const row = (
         await c.execute<[string, string]>(
@@ -27,3 +40,4 @@ class Catalog {
 }
 @Module({ controllers: [Catalog, BreakIssuer] })
 export class StreamModule {}
+export { SessionController } from "./session.js";

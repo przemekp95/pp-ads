@@ -1,0 +1,5 @@
+ARG LOCAL_JRE
+FROM ${LOCAL_JRE}
+COPY media-hub-0.1.0.jar /hub.jar
+USER 1000
+ENTRYPOINT ["java", "-jar", "/hub.jar"]

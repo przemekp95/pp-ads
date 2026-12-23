@@ -1,7 +1,7 @@
 import { decision, impressionUrl } from "../../../packages/contracts/index.js";
 import { Play, MonitorPlay, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Result, Signed } from "../../../packages/contracts/break.js";
+import { isFill, type Signed } from "../../../packages/contracts/break.js";
 
 async function avodSpot(video: HTMLVideoElement) {
   const signal = AbortSignal.timeout(3000);
@@ -20,8 +20,8 @@ async function avodSpot(video: HTMLVideoElement) {
       vp9: Boolean(video.canPlayType('video/webm; codecs="vp9"')),
     })
   ).json();
-  const result: Result = await (await post("decisions", signed)).json();
-  if (result.fill !== true) return;
+  const result: unknown = await (await post("decisions", signed)).json();
+  if (!isFill(result)) return;
   return (await post("decisions/media", signed)).blob();
 }
 
