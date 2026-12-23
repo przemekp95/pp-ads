@@ -29,3 +29,9 @@ Profil lokalny używa sesji A, B i C, jednego spotu i lokalnego adresu VAST. Kwo
 - [Number Ticker w 21st.dev](https://21st.dev/@dillionverma/components/number-ticker) Dilliona Vermy. Wersja lokalna na podstawie [kodu Magic UI](https://github.com/magicuidesign/magicui/blob/9a682744230f85cda16d61bce15ba7c4d99248ec/apps/www/registry/magicui/number-ticker.tsx), [MIT](apps/admin/public/MagicUI-LICENSE.txt). Adaptacja dla polskich liczników, ograniczenia ruchu i czytników ekranu. Kwoty pochodzą bezpośrednio z API i pozostają statyczne.
 - Instrument Sans, plik dostarczony z Taste Skill, [SIL Open Font License](apps/admin/public/OFL.txt). Ikony lucide-react i animacje Motion z pakietów npm. Okładka Orbity to własna grafika SVG. Brak zdalnych fontów i skryptów w czasie odtwarzania.
 - Wskazówki projektowe z Impeccable, Frontend Design i Taste Skill. W repozytorium pozostają implementacja i opis produktu, bez zależności wykonawczej od skilli.
+
+## Kontrola modułów F.2
+
+Użyj Gitleaks 8.30.1 z oficjalnego wydania. Weryfikacja obejmuje historię HEAD, indeks Git, kontrakty obu klientów i negatywne przykłady importów. Przed zatwierdzeniem dodaj sprawdzone pliki do indeksu i wykonaj `./.codex/verify`. CI korzysta z szablonu base + npm i dodatkowej próby izolacji na nowej bazie.
+
+Po aktualizacji wykonaj `npm run db && npm run build && npm run isolation` przed `npm start`. Pełne `npm run demo` uwzględnia te kroki. Zachowaj również prywatny plik .local/stream.env razem z wolumenem. Próba izolacji wymaga dwóch odczytów właścicieli i dwóch odmów ORA-00942. Szczegóły w [ADR 0002](docs/adr/0002-module-boundaries.md).

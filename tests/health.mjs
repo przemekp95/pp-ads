@@ -5,3 +5,7 @@ assert.deepEqual(await fetch(`${root}/api/health`).then((r) => r.json()), {
   version: 1,
 });
 assert.match(await fetch(root).then((r) => r.text()), /PP Ads/);
+assert.deepEqual(await fetch(root + "/api/stream/film").then((r) => r.json()), {
+  id: "orbita",
+  title: "Orbita",
+});
