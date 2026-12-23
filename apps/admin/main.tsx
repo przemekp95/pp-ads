@@ -1,3 +1,11 @@
+import {
+  Radio,
+  Clapperboard,
+  RotateCcw,
+  SlidersHorizontal,
+  Save,
+  Orbit,
+} from "lucide-react";
 import { Report } from "./Report.js";
 import { Player } from "./Player.js";
 import { createRoot } from "react-dom/client";
@@ -15,6 +23,10 @@ export async function api(path: string, data?: unknown) {
           body: JSON.stringify(data),
         },
   );
+  if (r.status === 400)
+    throw Error(
+      "Sprawdź kwoty. Po rozpoczęciu emisji zmiana warunków wymaga resetu demo.",
+    );
   if (!r.ok)
     throw Error(
       "Nie udało się wykonać operacji. Sprawdź ustawienia i połączenie.",
@@ -22,11 +34,23 @@ export async function api(path: string, data?: unknown) {
   return r.json();
 }
 function App() {
+  const [stream, view] = useState(location.hash === "#stream");
+  useEffect(() => {
+    document.title = stream ? "Orbita · PP Stream" : "Studio kampanii · PP Ads";
+  }, [stream]);
+  const [saving, save] = useState(false);
+  useEffect(() => {
+    const change = () => view(location.hash === "#stream");
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
+
   const [settings, set] = useState<Settings>();
   const [message, msg] = useState("");
   const [confirm, ask] = useState(false);
   const [revision, bump] = useState(0);
   const load = useCallback(async (path: string, data?: unknown, label = "") => {
+    save(true);
     try {
       set(await api(path, data));
       bump((n) => n + 1);
@@ -34,50 +58,84 @@ function App() {
       ask(false);
     } catch (e) {
       msg(String(e));
+    } finally {
+      save(false);
     }
   }, []);
   useEffect(() => {
     void load("campaign");
   }, [load]);
   return (
-    <>
+    <div className={stream ? "app cinema" : "app"}>
       <header>
-        <strong>
-          <i>▶</i> PP Ads
-        </strong>
-        <span>Studio kampanii</span>
-        <small>LOKALNIE · ORACLE</small>
+        <nav aria-label="Widok">
+          <div className="brand">
+            <Orbit size={30} />
+            PP Solutions
+          </div>
+          <button
+            type="button"
+            aria-pressed={!stream}
+            onClick={() => {
+              location.hash = "ads";
+            }}
+          >
+            <Radio />
+            <span>PP Ads</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={stream}
+            onClick={() => {
+              location.hash = "stream";
+            }}
+          >
+            <Clapperboard />
+            <span>PP Stream</span>
+          </button>
+          <span className="local">Demo lokalne</span>
+        </nav>
       </header>
       <main>
         <div className="top">
           <div>
-            <p>PP SOLUTIONS / KAMPANIA 01</p>
-            <h1>Orbita</h1>
+            <h1>{stream ? "Orbita" : "Studio kampanii"}</h1>
+            <p>
+              {stream
+                ? "Animacja · 1 min 30 s · Bez dźwięku"
+                : "Orbita / PP Solutions · Reklama przed filmem"}
+            </p>
           </div>
-          {confirm ? (
-            <div>
-              <button type="button" onClick={() => ask(false)}>
-                Anuluj
-              </button>{" "}
-              <button
-                type="button"
-                onClick={() => load("reset", {}, "Przywrócono ustawienia")}
-              >
-                Wyczyść dane
+          <div className="reset">
+            {confirm ? (
+              <div>
+                <button type="button" onClick={() => ask(false)}>
+                  Anuluj
+                </button>{" "}
+                <button
+                  type="button"
+                  onClick={() => load("reset", {}, "Przywrócono ustawienia")}
+                >
+                  Wyczyść dane
+                </button>
+              </div>
+            ) : (
+              <button type="button" disabled={saving} onClick={() => ask(true)}>
+                <RotateCcw />
+                Reset demo
               </button>
-            </div>
-          ) : (
-            <button type="button" onClick={() => ask(true)}>
-              Reset demo
-            </button>
-          )}
+            )}
+          </div>
         </div>
         <div role="status">{message}</div>
         {settings && (
           <div data-ready className="layout">
             <Report key={`report-${revision}`} budget={settings.budget} />
-            <section>
-              <p>01 / WARUNKI EMISJI</p>
+            <section className="editor">
+              <h2>
+                <SlidersHorizontal />
+                Warunki emisji
+              </h2>
               <form
                 key={revision}
                 onSubmit={(e) => {
@@ -116,7 +174,7 @@ function App() {
                     defaultValue={settings.cpm / 100}
                   />
                 </label>
-                <label>
+                <label className="capField">
                   Limit na sesję
                   <input
                     required
@@ -127,16 +185,17 @@ function App() {
                     defaultValue={settings.cap}
                   />
                 </label>
-                <button className="primary" type="submit">
+                <button className="primary" type="submit" disabled={saving}>
+                  <Save />
                   Zapisz kampanię
                 </button>
               </form>
             </section>
-            <Player key={revision} />
+            <Player key={revision} stream={stream} />
           </div>
         )}
       </main>
-    </>
+    </div>
   );
 }
 const root = document.getElementById("root");
