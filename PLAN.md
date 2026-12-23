@@ -2,7 +2,11 @@
 
 **Cel zatwierdzony — produkt do codziennego użytkowania.** Demo jest pierwszym przyrostem tej samej aplikacji. Od początku rozwijamy wspólny kod panelu, odtwarzacza, własnego adserwera, migracji Oracle i raportów. Do pilota promujemy wersjonowane artefakty po testach, bez osobnej implementacji pokazowej. Już pierwsze wydanie produkcyjne musi obsłużyć własne kampanie PP Solutions i płacące firmy zewnętrzne, od rejestracji po uzgodnioną wypłatę i fakturę. SaaS dla kolejnych wydawców i white-label pozostają opcjami późniejszymi.
 
-**Stan prac.** Powstał plan. Nie ma jeszcze dowodów działania systemu, akceptacji wydawcy ani zgody na wydatki lub start. Najpierw warto zademonstrować jedno poprawnie rozliczone odtworzenie i jego powtórzenie po utracie odpowiedzi. Największą niewiadomą produkcyjną jest wiarygodność pomiaru przy SSAI i przewijaniu.
+**Stan 23 grudnia 2026.** D0 Development zatwierdzone, D0 Production otwarte, sprzedaż NO-GO. [Rejestr 17 decyzji](docs/D0.md) określa zakres i ograniczenia. Lokalne demo obejmuje kampanie, podpisany wybór oraz osobny test pomiaru. Pełny zakres pierwszego wydania i wszystkie kryteria §§6–9 pozostają wymagane.
+
+**Limit 0 zł nowych wydatków.** Lokalny Docker i profil Kubernetes, Oracle Free z próbą odtworzenia, testowe Keycloak OIDC, k6 i syntetyczne dane. Development działa bez AWS. Wyłącznie bezkosztowe sandboxy z uprawnieniami. Skala, cennik, retencja i dostawcy są konfigurowalnymi hipotezami. Test AWS do 300 zł i pilot do 300 zł/mies. pozostają propozycjami do sprawdzenia. Żadna kwota nie jest autoryzowana. Obowiązują dotychczasowe templates. PR-y i merge po odnowieniu limitu Actions, review i wszystkich kontrolach.
+
+**Zależności.** #5 zamyka decyzje techniczne. #7 i #8 prowadzą lokalne próby Oracle i SSO. #9 obejmuje dwa odtwarzalne profile lokalne. #81–83 zachowują pełne kryteria docelowe i blokują #80, które blokuje #68 i sprzedaż. Zakupy, umowy, publikacja, start produkcji oraz realne płatności zawsze wymagają osobnej zgody.
 
 **Pełny zakres obowiązkowy** — PP Stream jako pierwszy klient niezależnego PP Ads, biblioteka i rzeczywiste integracje dostawców, AVOD oraz broadcasting OTT 24/7 z odtwarzaniem wstecz. Sekcje 2–4 opisują ścieżkę reklamową. Sekcje 5–9 rozszerzają ją do dwóch regionów i pełnej obsługi mediów. Żaden moduł nie jest opcjonalny.
 
@@ -14,7 +18,7 @@
 
 **Hipotezy zakresu demo** — jeden wydawca, web VOD, sprzedaż bezpośrednia CPM, PLN, jeden linearny spot na przerwę, własny odtwarzacz lub kontrolowana integracja z telemetrią. Polska/EOG, jeden region UE, dwie strefy. Na etapie demo bez aukcji RTB, live, DRM, aplikacji TV, zewnętrznych skryptów i automatycznego wystawiania faktur. Zmiana któregokolwiek założenia wymaga ponownej estymacji. Pilot wewnętrzny poprzedza ograniczoną sprzedaż zewnętrzną. Oba etapy są obowiązkowe przed pełnym otwarciem.
 
-**D0, właściciel produktu i lider techniczny** — podpisać profil urządzeń, prawa do treści i dystrybucji, definicję emisji i korekt, dopuszczalne identyfikatory, godzinę zamknięcia, kalendarz kampanii, dopuszczalny koszt i obsadę dyżuru. Zmierzyć długość sesji, bitrate i szczyty na próbie syntetycznej. Brak uzgodnienia pomiaru blokuje płatne emisje. Demo może działać na fikcyjnej stawce.
+**D0 Production, właściciel produktu i lider techniczny** — podpisać profil urządzeń, prawa do treści i dystrybucji, definicję emisji i korekt, dopuszczalne identyfikatory, godzinę zamknięcia, kalendarz kampanii, dopuszczalny koszt i obsadę dyżuru. Zmierzyć długość sesji, bitrate i szczyty na próbie syntetycznej. Brak uzgodnienia pomiaru blokuje płatne emisje. Demo może działać na fikcyjnej stawce.
 
 ## 2. Najkrótsza droga do rozmowy technicznej
 
@@ -261,11 +265,15 @@ Każdy identyfikator prowadzi do zadania z zakresem, kryteriami i dowodem. Kolum
 
 | ID | Zadanie | Wymaga |
 |---|---|---|
-| [F.1](https://github.com/przemekp95/pp-ads/issues/5) | Zamknij decyzje wejściowe D0 i odpowiedzialności | — |
+| [F.1](https://github.com/przemekp95/pp-ads/issues/5) | Zatwierdź D0 Development | — |
 | [F.2](https://github.com/przemekp95/pp-ads/issues/6) | Rozdziel moduły monolitu i wprowadź kontrole CI | [D.1](https://github.com/przemekp95/pp-ads/issues/1) |
-| [F.3](https://github.com/przemekp95/pp-ads/issues/7) | Potwierdź docelową edycję i trwałość Oracle | [F.1](https://github.com/przemekp95/pp-ads/issues/5), [D.1](https://github.com/przemekp95/pp-ads/issues/1) |
-| [F.4](https://github.com/przemekp95/pp-ads/issues/8) | Zaprojektuj ochronę danych, kont i treści | [F.1](https://github.com/przemekp95/pp-ads/issues/5), [F.2](https://github.com/przemekp95/pp-ads/issues/6) |
-| [F.5](https://github.com/przemekp95/pp-ads/issues/9) | Odtwórz środowiska z CDK i sprawdź koszt platformy | [F.3](https://github.com/przemekp95/pp-ads/issues/7), [F.4](https://github.com/przemekp95/pp-ads/issues/8) |
+| [F.3](https://github.com/przemekp95/pp-ads/issues/7) | Sprawdź trwałość i odtworzenie Oracle Free lokalnie | [F.1](https://github.com/przemekp95/pp-ads/issues/5), [D.1](https://github.com/przemekp95/pp-ads/issues/1) |
+| [F.4](https://github.com/przemekp95/pp-ads/issues/8) | Sprawdź lokalne SSO i granice dostępu | [F.1](https://github.com/przemekp95/pp-ads/issues/5), [F.2](https://github.com/przemekp95/pp-ads/issues/6) |
+| [F.5](https://github.com/przemekp95/pp-ads/issues/9) | Odtwórz lokalne profile Docker i Kubernetes bez AWS | [F.3](https://github.com/przemekp95/pp-ads/issues/7), [F.4](https://github.com/przemekp95/pp-ads/issues/8) |
+| [F.3.P](https://github.com/przemekp95/pp-ads/issues/81) | Docelowa edycja i trwałość Oracle | #7, #5, #1 |
+| [F.4.P](https://github.com/przemekp95/pp-ads/issues/82) | Ochrona, IAM i decyzje prawne | #8, #5, #6 |
+| [F.5.P](https://github.com/przemekp95/pp-ads/issues/83) | CDK, dwa środowiska i koszty po zgodzie | #9, #7, #8 |
+| [D0.P](https://github.com/przemekp95/pp-ads/issues/80) | Odbiór formalny przed pilotem i sprzedażą | #5, #81, #82, #83 |
 
 ### [A1 decyzja i panel, backend](https://github.com/przemekp95/pp-ads/milestone/3)
 
@@ -389,7 +397,7 @@ Każdy identyfikator prowadzi do zadania z zakresem, kryteriami i dowodem. Kolum
 
 | ID | Zadanie | Wymaga |
 |---|---|---|
-| [P.1](https://github.com/przemekp95/pp-ads/issues/68) | Wdróż ograniczony pilot PP po autoryzacji | [R.7](https://github.com/przemekp95/pp-ads/issues/67), [C3.6](https://github.com/przemekp95/pp-ads/issues/60) |
+| [P.1](https://github.com/przemekp95/pp-ads/issues/68) | Wdróż ograniczony pilot PP po autoryzacji | [R.7](https://github.com/przemekp95/pp-ads/issues/67), [C3.6](https://github.com/przemekp95/pp-ads/issues/60), [D0.P](https://github.com/przemekp95/pp-ads/issues/80) |
 | [P.2](https://github.com/przemekp95/pp-ads/issues/69) | Odbierz produkt z użytkownikami podczas 30 dni emisji | [P.1](https://github.com/przemekp95/pp-ads/issues/68) |
 | [P.3](https://github.com/przemekp95/pp-ads/issues/70) | Zdecyduj o dopuszczeniu ograniczonej sprzedaży | [P.2](https://github.com/przemekp95/pp-ads/issues/69) |
 
