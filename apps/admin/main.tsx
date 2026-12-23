@@ -40,7 +40,8 @@ export async function api(path: string, data?: unknown) {
 }
 function App() {
   const [hash, view] = useState(location.hash);
-  const stream = hash === "#stream";
+  const avod = hash === "#avod";
+  const stream = hash === "#stream" || avod;
   const campaigns = hash === "#campaigns";
   useEffect(() => {
     document.title = campaigns
@@ -132,9 +133,22 @@ function App() {
               <div>
                 <h1>{stream ? title : "Studio kampanii"}</h1>
                 <p>
-                  {stream
-                    ? "Animacja · 1 min 30 s · Bez dźwięku"
-                    : "Orbita / PP Solutions · Reklama przed filmem"}
+                  {stream ? (
+                    <>
+                      {avod
+                        ? "Podgląd kampanii własnych · Bez naliczeń"
+                        : "Animacja · 1 min 30 s · Bez dźwięku"}{" "}
+                      ·{" "}
+                      <a
+                        style={{ color: "inherit" }}
+                        href={avod ? "#stream" : "#avod"}
+                      >
+                        {avod ? "Wróć do demo" : "Oglądaj z kampaniami"}
+                      </a>
+                    </>
+                  ) : (
+                    "Orbita / PP Solutions · Reklama przed filmem"
+                  )}
                 </p>
               </div>
               <div className="reset">
@@ -236,7 +250,11 @@ function App() {
                   </section>
                 </>
               )}
-              <Player key={revision} stream={stream} />
+              <Player
+                key={avod ? "avod" : revision}
+                stream={stream}
+                avod={avod}
+              />
             </div>
           </>
         )}
