@@ -10,3 +10,5 @@ for check in lint format:check typecheck test build; do
     "$@" "$check"
 done
 bash scripts/verify-hub.sh
+npm --prefix infra/cdk ci --ignore-scripts --no-audit --no-fund
+bash scripts/verify-aws.sh

@@ -24,6 +24,21 @@ Powstają ignorowane pliki `cdk.out/PP-eu-central-1.template.json` i `cdk.out/PP
 
 ## Granice dowodu
 
-Synteza sprawdza strukturę regionalnych szablonów. Nie potwierdza dostępności usług, przepustowości, cen, migracji ani skuteczności alarmów. Nie przeprowadzono audytu aktualnych podatności zależności przez sieć. Testy tego pakietu uruchamia się oddzielnie od głównej bramki repozytorium.
+Synteza sprawdza strukturę regionalnych szablonów. Nie potwierdza dostępności usług, przepustowości, cen, migracji ani skuteczności alarmów.  Bramka repozytorium wykonuje instalację z lockfile i oba lokalne zestawy testów.
 
 Przed dalszą oceną #83 potrzebne są projekt komunikacji i ograniczeń egress, prywatne punkty dostępu, role wykonawcze do obrazów, bezpieczna konfiguracja procesów i kont bazodanowych, równoważenie ruchu, CDN, logi i test alarmów. Dwie definicje regionalne nie zapewniają replikacji ani failover. Oddzielnej zgody i prób wymagają kopie między regionami, przywracanie danych, pomiar RTO/RPO, test utraty regionu i szacunek kosztów.
+
+## Lokalna próba S3 dla Ness
+
+Oracle Free nadal obsługuje trwałe transakcje. SDK JavaScript v3 w wersji przypiętej w tym pakiecie służy wyłącznie do testów. Wysyła zserializowane polecenia do własnego transportu w pamięci, z fikcyjnymi danymi uwierzytelniającymi. Kod nie ładuje profilu AWS. Rejestracja próby otwarcia gniazda TCP oblewa test. Dodatkowy profil Linux odcina sieć osobną przestrzenią nazw. Żadne z tych poleceń nie wywołuje deploy.
+
+Z katalogu repozytorium, po przygotowaniu lokalnej pamięci npm:
+
+```bash
+npm --prefix infra/cdk ci --offline --ignore-scripts --no-audit --no-fund
+bash scripts/verify-aws.sh --isolated
+```
+
+Dla obu regionów próba odczytuje z szablonu ściśle określone reguły Allow. Hub zapisuje do incoming, Stream czyta z published, Ads nie ma uprawnień. Testy obejmują nieistniejący klucz, odmowę, zły prefiks, usunięcie polityki, warunkowy zapis i utratę odpowiedzi po zapisie. Dane w published umieszcza jawna fikstura. Dopasowanie treści po błędzie 412 weryfikuje wyłącznie kod testowy mający dostęp do obu buforów. Nie daje to Hubowi uprawnień do odczytu. Przed prawdziwym wdrożeniem wymagane jest uzgodnienie operacji z trwałym rejestrem i właściwym identyfikatorem wersji.
+
+To model wybranych operacji S3. Nie emuluje całego IAM, wersjonowania, szyfrowania, CDN, RDS, ECS ani zachowania AWS podczas awarii. Pozostałe zasoby sprawdzamy strukturalnie w testach CDK. Nie wykonano testów na koncie AWS.

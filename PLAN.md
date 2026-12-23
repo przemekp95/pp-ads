@@ -4,7 +4,7 @@
 
 **Stan 23 grudnia 2026.** D0 Development zatwierdzone, D0 Production otwarte, sprzedaż NO-GO. [Rejestr 17 decyzji](docs/D0.md) określa zakres i ograniczenia. Lokalne demo obejmuje kampanie, podpisany wybór oraz osobny test pomiaru. Pełny zakres pierwszego wydania i wszystkie kryteria §§6–9 pozostają wymagane.
 
-**Limit 0 zł nowych wydatków.** Lokalny Docker i profil Kubernetes, Oracle Free z próbą odtworzenia, testowe Keycloak OIDC, k6 i syntetyczne dane. Development działa bez AWS. Wyłącznie bezkosztowe sandboxy z uprawnieniami. Skala, cennik, retencja i dostawcy są konfigurowalnymi hipotezami. Test AWS do 300 zł i pilot do 300 zł/mies. pozostają propozycjami do sprawdzenia. Żadna kwota nie jest autoryzowana. Obowiązują dotychczasowe templates. PR-y i merge po odnowieniu limitu Actions, review i wszystkich kontrolach.
+**Limit 0 zł nowych wydatków.** Lokalny Docker i profil Kubernetes, Oracle Free z próbą odtworzenia, testowe Keycloak OIDC, k6 i syntetyczne dane. Development działa bez AWS. Decyzja właściciela dla Ness utrzymuje lokalny Oracle Free oraz lokalne mocki AWS. Nie korzystamy z konta AWS ani z usług chmurowych w testach. Wyłącznie bezkosztowe sandboxy z uprawnieniami. Skala, cennik, retencja i dostawcy są konfigurowalnymi hipotezami. Test AWS do 300 zł i pilot do 300 zł/mies. pozostają propozycjami do sprawdzenia. Żadna kwota nie jest autoryzowana. Obowiązują dotychczasowe templates. PR-y i merge po odnowieniu limitu Actions, review i wszystkich kontrolach.
 
 **Zależności.** #5 zamyka decyzje techniczne. #7 i #8 prowadzą lokalne próby Oracle i SSO. #9 obejmuje dwa odtwarzalne profile lokalne. #81–83 zachowują pełne kryteria docelowe i blokują #80, które blokuje #68 i sprzedaż. Zakupy, umowy, publikacja, start produkcji oraz realne płatności zawsze wymagają osobnej zgody.
 
@@ -67,7 +67,7 @@ Najpierw #84–86 oraz równolegle wycinek #28–36. Na odizolowanych danych odt
 7. #87 rzeczywiste przebiegi Jenkins i GitLab CI na tym samym SHA z bramką wspólnych templates, pozytywny i celowo błędny test w obu.
 8. #88 Apereo CAS i SAML 2.0. Dwie firmy, wylogowanie, role, odrzucenie replay, złego odbiorcy, nieważnego podpisu i przekroczenia czasu. Regresja OIDC.
 9. #89 → #61 ślady Stream → Ads i Hub → Stream dla 100 prób przy pełnym próbkowaniu. Powiązać retry i błędy bez PII, przetestować brak kolektora. Prometheus i Grafana mają pokazać decyzje, opóźnienie i awarię wraz z alarmem i ustąpieniem.
-10. #90 lokalny synth CDK i testy dwóch regionów bez poświadczeń i deploy. Prywatność, IAM, szyfrowanie, alarmy i kopie. Celowo publiczny zasobnik ma oblać test.
+10. #90 testy lokalne SDK S3 obejmują ograniczenia ról i prefiksów, zaginione ACK, idempotencję i błędy przy odciętej sieci. Lokalny synth CDK i testy dwóch regionów bez poświadczeń i deploy. Prywatność, IAM, szyfrowanie, alarmy i kopie. Celowo publiczny zasobnik ma oblać test.
 
 **P2**
 11. #91 Okta wymaga potwierdzenia dostępności i uprawnień do bezpłatnego środowiska. Do tego czasu odbiór zablokowany. Dowodem są rzeczywiste próby MFA, odmowy roli, wylogowania i odwołania konta.
