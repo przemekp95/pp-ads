@@ -22,12 +22,28 @@ export function identify(header?: string): MediaActor {
   if (matches.length !== 1) throw new UnauthorizedException();
   return matches[0];
 }
+let mediaPool: Promise<db.Pool> | undefined;
+export async function acquireMedia() {
+  mediaPool ??= db
+    .createPool({
+      user: "PP_STREAM",
+      password: process.env.STREAM_PASS,
+      connectString: localOracle(process.env.PP_DB_CONNECT),
+      poolAlias: "media_local",
+      poolMin: 0,
+      poolMax: 4,
+      queueMax: 32,
+      queueTimeout: 2000,
+      poolTimeout: 5,
+    })
+    .catch((error) => {
+      mediaPool = undefined;
+      throw error;
+    });
+  return (await mediaPool).getConnection();
+}
 export async function mediaTx<T>(fn: (c: db.Connection) => Promise<T>) {
-  const c = await db.getConnection({
-    user: "PP_STREAM",
-    password: process.env.STREAM_PASS,
-    connectString: localOracle(process.env.PP_DB_CONNECT),
-  });
+  const c = await acquireMedia();
   try {
     const result = await fn(c);
     await c.commit();

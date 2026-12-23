@@ -65,3 +65,5 @@ Wersjonowane założenia lokalne i ograniczenia produkcyjne opisuje [D0](docs/D0
 ## Lokalne media i wymiana
 
 [Panel mediów](http://127.0.0.1:4317/#media) · [Ingest](docs/probe.md) · [Kontrole redakcyjne](docs/editorial.md) · [Webhooki](docs/webhook.md) · [Ponowienia i porównania](docs/delivery.md)
+
+[Publikowanie i wycofywanie całych wersji](docs/publication.md)

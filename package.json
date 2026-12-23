@@ -10,6 +10,7 @@
     "build": "tsc && vite build apps/admin --outDir ../../dist/web --emptyOutDir",
     "start": "bash scripts/roles.sh && PP_PROFILE=local node --env-file=.local/db.env --env-file=.local/stream.env --env-file=.local/roles.env --env-file=.local/issuer.env --env-file=.local/media.env dist/apps/api/main.js",
     "isolation": "bash scripts/isolation.sh",
+    "prehouse:store": "node --env-file=.local/stream.env tests/editorial-cost.mjs",
     "house:store": "node --env-file=.local/db.env tests/house-store.mjs",
     "house:http": "node --env-file=.local/roles.env tests/house-http.mjs",
     "predecision:test": "node --env-file=.local/db.env --env-file=.local/issuer.env tests/reservations.mjs",
