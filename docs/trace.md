@@ -32,3 +32,9 @@ W odizolowanej sesji Ness można uruchomić dodatkową serię poleceniem `clean_
 W profilu pomiarowym uruchom `bash infra/observability/check-alerts.sh` i następnie `PP_MEASURE=1 bash scripts/ness.sh`. Reguła PPAdsUnavailable weryfikuje brak odpowiedzi z lokalnego portu Ads. Interwał i próg jednej sekundy służą do krótkiej próby awarii. Brak próbek może też wynikać z błędu transportu metryk. Skrypt nie wysyła powiadomień.
 
 Prometheus odczytuje co sekundę nowe wartości przez pośrednika z ograniczeniem do pięciu liczników HTTP na usługę. Test wymaga dwóch odrębnych odczytów dla każdego stanu oraz zgodności alarmu z oczekiwanym stanem Ads. W próbie z 23 grudnia 2026 przez API Grafany odczytano kolejno 15, 10 i 15 liczników oraz 0, 1 i 0 aktywnych alarmów. Pomiar obejmuje trzy punkty kontrolne i nie dowodzi spełnienia produkcyjnego SLO. Próba śladów objęła 100 identyfikatorów, 200 gałęzi i 600 powiązanych odcinków HTTP. Pozostaje obsługa śladów zadań asynchronicznych i rozproszony magazyn śladów.
+
+## Zlecenia asynchroniczne
+
+Przy PP_PROOF=1 wywołujący processDelivery może przekazać piąty argument, zaufany traceparent wspólny dla kolejnych prób. Każda wysyłka ma osobny span consumer. Status opisuje wywołanie odbiorcy, nie zatwierdzenie transakcji. Wyłączenie próbkowania pomija zapis. Identyfikatory klientów i treść zdarzenia nie trafiają do spanów.
+
+W tests/trace-delivery.test.ts 100 syntetycznych zleceń wykonuje timeout oraz ponowienie z wynikiem 200. Łącznie 400 odcinków konsumenta i klienta. Osobny test wywołuje błąd zapisu diagnostyki. W tests/delivery-oracle.mjs na jednorazowym profilu Ness z PP_PROOF=1 zaobserwowano jeden ślad i osiem prób po ponownym połączeniu z bazą. Symulator zwrócił timeout i siedem razy 503. Kontekst utrzymuje wywołujący w pamięci. Przeniesienie go przez trwałą kolejkę po restarcie procesu i niezależny kolektor nadal wymagają odbioru.

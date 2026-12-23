@@ -1,3 +1,4 @@
+import { provePanel } from "./panel-proof.mjs";
 import { setTimeout as wait } from "node:timers/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -6,6 +7,7 @@ import { localCas, service, validate } from "./cas.mjs";
 
 test("Apereo CAS issues and consumes service-bound tickets once", async (t) => {
   const ca = readFileSync("ca.pem");
+  const panel = await provePanel(t);
   async function login(username, target = service) {
     const password = process.env.CAS_AUTHN_ACCEPT_USERS.split(",")
       .find((s) => s.startsWith(username + "::"))
@@ -36,9 +38,20 @@ test("Apereo CAS issues and consumes service-bound tickets once", async (t) => {
     return ticket;
   }
   for (const user of ["alice", "bob"]) {
+    const issued = performance.now();
     const ticket = await login(user);
-    assert.equal(await validate(ca, ticket), user);
+    const verified = await validate(ca, ticket);
+    assert.equal(verified, user);
     assert.equal(await validate(ca, ticket), null);
+    assert.ok(
+      performance.now() - issued < 3000,
+      "replay check outside ticket TTL",
+    );
+    await panel({
+      user: verified,
+      tenant: user === "alice" ? "a" : "b",
+      role: user === "alice" ? "author" : "reviewer",
+    });
     t.diagnostic(user + " accepted once");
   }
   const expired = await login("bob");

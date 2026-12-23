@@ -35,6 +35,8 @@ try {
   await c.commit();
   let now = 1000;
   const effects = new Set();
+  const parent =
+    "00-" + randomUUID().replaceAll("-", "") + "-0123456789abcdef-01";
   const receiver = async (event) => {
     assert.deepEqual(event, { ...key, resource: eventId, version: 1 });
     effects.add(event.eventId);
@@ -60,6 +62,7 @@ try {
       return receiver(event);
     },
     () => now,
+    parent,
   );
   assert.equal(first.attempt, 1);
   assert.ok(first.nextAt > 8000);
@@ -73,6 +76,7 @@ try {
       key,
       async () => ({ result: 503 }),
       now,
+      parent,
     );
     assert.equal(step.attempt, attempt);
     assert.equal(step.state, attempt === 8 ? "dlq" : "retry");

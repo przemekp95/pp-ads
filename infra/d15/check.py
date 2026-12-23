@@ -47,6 +47,10 @@ for name, port in ports.items():
     env = {item["name"]: item for item in container["env"]}
     ready = container["readinessProbe"]
     if name == "pp-hub":
+        assert spec.get("minReadySeconds", 0) >= 4, "Hub must remain ready before retiring old pods"
+        stop = container.get("lifecycle", {}).get("preStop", {})
+        drain = stop.get("sleep", {}).get("seconds", 0)
+        assert 5 <= drain < pod.get("terminationGracePeriodSeconds", 30), "Hub needs time to drain and stop"
         assert ready["tcpSocket"]["port"] == "http"
         assert env["SERVER_ADDRESS"]["value"] == "0.0.0.0"
         assert len(env) == 1
