@@ -1,3 +1,4 @@
+import { MediaModule } from "./media/module.js";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { StreamModule } from "./stream/index.js";
@@ -20,7 +21,7 @@ class Api {
     return health();
   }
 }
-@Module({ controllers: [Api], imports: [AdsModule, StreamModule] })
+@Module({ controllers: [Api], imports: [AdsModule, StreamModule, MediaModule] })
 class App {}
 async function start() {
   const port =
@@ -33,7 +34,7 @@ async function start() {
   await migrateAds();
   await migrateHouse();
   await migrateDecisions();
-  const app = await NestFactory.create(App);
+  const app = await NestFactory.create(App, { rawBody: true });
   app.use(
     (
       req: express.Request,
@@ -41,9 +42,12 @@ async function start() {
       next: express.NextFunction,
     ) => {
       const origin = `http://${host}`;
+      const hook =
+        /^\/api\/v1\/hooks\/[AB]$/.test(req.path) &&
+        req.headers.origin === undefined;
       if (
         req.headers.host !== host ||
-        (req.method === "POST" && req.headers.origin !== origin)
+        (req.method === "POST" && !hook && req.headers.origin !== origin)
       )
         return res.sendStatus(403);
       next();
@@ -59,6 +63,37 @@ async function start() {
       res.set({ "X-Request-Id": randomUUID(), "Cache-Control": "no-store" });
       next();
     },
+  );
+  app.use(
+    "/api/v1/hooks",
+    (
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      if (req.method !== "POST") return next();
+      if (
+        !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(
+          req.headers["content-type"] ?? "",
+        ) ||
+        req.headers["content-encoding"] !== undefined
+      )
+        return res.sendStatus(415);
+      next();
+    },
+    express.raw({ type: "application/json", limit: 4096, inflate: false }),
+    (
+      req: express.Request & { rawBody?: Buffer },
+      _res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      if (Buffer.isBuffer(req.body)) req.rawBody = req.body;
+      next();
+    },
+  );
+  app.use(
+    "/api/v1/media/ingest",
+    express.raw({ type: "video/webm", limit: "16mb", inflate: false }),
   );
   app.use(
     "/api/v1/campaigns/:id/spot",

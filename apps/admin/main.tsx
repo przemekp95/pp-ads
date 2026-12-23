@@ -1,4 +1,5 @@
 import { finish } from "./sso.js";
+import { MediaPanel } from "./MediaPanel.js";
 import { HousePanel } from "./HousePanel.js";
 import {
   Radio,
@@ -43,14 +44,17 @@ function App() {
   const [hash, view] = useState(location.hash);
   const avod = hash === "#avod";
   const stream = hash === "#stream" || avod;
+  const media = hash === "#media";
   const campaigns = hash === "#campaigns";
   useEffect(() => {
-    document.title = campaigns
-      ? "Kampanie · PP Ads"
-      : stream
-        ? "Orbita · PP Stream"
-        : "Studio kampanii · PP Ads";
-  }, [stream, campaigns]);
+    document.title = media
+      ? "Media · PP Stream"
+      : campaigns
+        ? "Kampanie · PP Ads"
+        : stream
+          ? "Orbita · PP Stream"
+          : "Studio kampanii · PP Ads";
+  }, [stream, campaigns, media]);
   const [title, setTitle] = useState("Orbita");
   useEffect(() => {
     void api("stream/film")
@@ -95,7 +99,7 @@ function App() {
           </div>
           <button
             type="button"
-            aria-pressed={!stream && !campaigns}
+            aria-pressed={!stream && !campaigns && !media}
             onClick={() => {
               location.hash = "ads";
             }}
@@ -122,11 +126,22 @@ function App() {
           >
             Kampanie
           </button>
+          <button
+            type="button"
+            aria-pressed={media}
+            onClick={() => {
+              location.hash = "media";
+            }}
+          >
+            Media
+          </button>
           <span className="local">Demo lokalne</span>
         </nav>
       </header>
       <main>
-        {campaigns ? (
+        {media ? (
+          <MediaPanel />
+        ) : campaigns ? (
           <HousePanel />
         ) : (
           <>
