@@ -23,4 +23,4 @@ Każde narzędzie wykonuje pięć par POST na 4321 jednym użytkownikiem. Decyzj
 
 Raporty w katalogu wypisanym przez skrypt obejmują k6.json (decision_release), results.jtl, report/index.html i oracle.txt. Limit kontrolny pary to 2 s. JMeter uwzględnia w czasie próbki narzut skryptu Groovy i inicjalizacji klienta. Rozkłady pięciu próbek nie stanowią dowodu SLO.
 
-W przebiegu z 23.12.2026 k6 zaliczył 5/5 par (średnia 16 ms, maksimum 21 ms), JMeter 5/5 (średnia 144 ms, maksimum 645 ms). Oracle potwierdził 10 zwolnień i 0 obciążenia dla wskazanych wystąpień.
+W przebiegu z 23.12.2026 k6 zaliczył 5/5 par (średnia 16 ms, maksimum 21 ms), JMeter 5/5 (średnia 144,6 ms, maksimum 645 ms). Oracle potwierdził 10 zwolnień i 0 obciążenia dla wskazanych wystąpień.

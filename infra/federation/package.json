@@ -1,0 +1,14 @@
+{
+  "name": "pp-saml-proof",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.19.1",
+  "scripts": {
+    "test": "node --test saml.test.mjs cas.test.mjs",
+    "proof": "node --test login.test.mjs",
+    "cas": "bash cas-proof.sh"
+  },
+  "dependencies": {
+    "@node-saml/node-saml": "5.2.0"
+  }
+}

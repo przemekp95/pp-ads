@@ -12,3 +12,5 @@ done
 bash scripts/verify-hub.sh
 npm --prefix infra/cdk ci --ignore-scripts --no-audit --no-fund
 bash scripts/verify-aws.sh
+npm --prefix infra/federation ci --ignore-scripts --no-audit --no-fund
+npm --prefix infra/federation test

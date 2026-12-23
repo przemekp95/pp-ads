@@ -1,6 +1,6 @@
 # Federacja D15 · stan lokalny
 
-**#88 pozostaje otwarte. #91 pozostaje zablokowane.** Kontrola konfiguracji repozytorium i lokalnego Dockera wykazała działający kontener Keycloak oraz definicję panelu OIDC z jedną firmą w `infra/keycloak/realm.mjs`. W sprawdzonym środowisku PP Ads nie znaleziono uruchomionego Apereo CAS, konfiguracji klienta SAML ani potwierdzenia autoryzowanego bezpłatnego środowiska Okta. Nie sprawdzano kont zewnętrznych. Nie zmieniano realm, klientów ani logowania.
+**#88 pozostaje otwarte. #91 wymaga dostępu.** Przeszły izolowane próby [Apereo CAS](cas.md) i [SAML z Keycloak](saml.md). Do odbioru pozostaje integracja z sesją panelu, zmianą uprawnień i wylogowaniem. Nie potwierdzono dostępu do zatwierdzonego środowiska Okta.
 
 ## Zakres lokalnego testu
 
