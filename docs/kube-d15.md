@@ -174,3 +174,5 @@ Po dodaniu puli połączeń Stream wdrożono lokalny build roboczy na tagach pp-
 W próbkach logów wszystkich czterech podów aplikacji nie znaleziono ORA-, NJS-, ERROR ani komunikatu Report refresh failed. Końcowe pody miały po zero restartów. Te obserwacje nie potwierdzają poprawności rozliczeń ani pracy z kolejką zadań raportowych pod obciążeniem. Hub nie uczestniczył w próbie.
 
 Po poprawce odbudowy projekcji wykonano rolling update Ads do pp-ads:hpa-03dbf52a3b. Sprawdzono skrót pliku reporting.js w podzie. Powtórzenie zakończyło się PASS. Obie usługi miały dwie dostępne repliki po 49 s i jedną po 78 s od końca ruchu. Poprawne odpowiedzi obejmowały 4889 sond Ads, 4890 zakresów filmu i 4890 sond Stream.
+
+[Test decyzji k6 przez obie usługi przy aktywnym HPA](kube-steps.md)

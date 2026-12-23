@@ -5,8 +5,8 @@ actionlint
 gitleaks git --redact --no-banner --log-opts="HEAD" .
 gitleaks git --redact --no-banner --staged .
 python3 -B ./.codex/check-adrs.py
-(cd tests/load/d15 && python3 -B -m unittest test_endurance)
-node --test tests/load/d15/confirm.test.mjs
+(cd tests/load/d15 && python3 -B -m unittest test_endurance test_kube_steps)
+node --test tests/load/d15/confirm.test.mjs tests/load/d15/oracle-probe.test.mjs
 ./.codex/audit-dependencies
 for check in lint format:check typecheck test build; do
     "$@" "$check"

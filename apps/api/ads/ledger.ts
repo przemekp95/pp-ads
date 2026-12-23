@@ -1,15 +1,17 @@
+import { missingObjects } from "./bootstrap.js";
 import { lockedTime, oracleMillis } from "./clock.js";
 import { NotFoundException } from "@nestjs/common";
 import type db from "oracledb";
 import { finalizeHold, type FinalState } from "./reservations.js";
 
 export async function migrateLedger(c: db.Connection) {
-  await c.execute(`create table if not exists ad_settlement (
+  const create = await missingObjects(c);
+  await create(`create table if not exists ad_settlement (
  occurrence varchar2(36) primary key references ad_hold(occurrence),
  result_state varchar2(10) not null check(result_state in ('spent','released')),
  debit_micros number(15) not null check(debit_micros>=0),
  recorded_ms number(16) not null)`);
-  await c.execute(
+  await create(
     "create index if not exists ad_hold_due on ad_hold(case when state='held' then expires_ms end)",
   );
 }

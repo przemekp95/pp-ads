@@ -1,3 +1,4 @@
+import { missingObjects } from "./bootstrap.js";
 import type db from "oracledb";
 import { dirtySql } from "./reporting.js";
 
@@ -69,16 +70,17 @@ begin
 end;`;
 
 export async function migrateBalances(c: db.Connection) {
-  await c.execute(`create table if not exists ad_balance(
+  const create = await missingObjects(c);
+  await create(`create table if not exists ad_balance(
  campaign_id varchar2(36) primary key references house_campaign(id),
  spent_count number default 0 not null, spent_micros number default 0 not null,
  debit_micros number default 0 not null, mismatches number default 0 not null)`);
-  await c.execute(`create table if not exists ad_daily(
+  await create(`create table if not exists ad_daily(
  campaign_id varchar2(36) references house_campaign(id),day_key varchar2(10),
  spent_micros number not null,primary key(campaign_id,day_key))`);
 
-  await c.execute(holdTrigger);
-  await c.execute(settlementTrigger);
+  await create(holdTrigger);
+  await create(settlementTrigger);
   const valid = await c.execute<
     [number]
   >(`select count(*) from user_triggers t join user_objects o on o.object_name=t.trigger_name

@@ -1,3 +1,4 @@
+import { missingObjects } from "./bootstrap.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   Controller,
@@ -14,21 +15,22 @@ import { transaction } from "./db.js";
 
 export async function migrateFederation() {
   await transaction(async (c) => {
-    await c.execute(`create table if not exists pp_member (
+    const create = await missingObjects(c);
+    await create(`create table if not exists pp_member (
 principal_id varchar2(64) primary key,
 issuer varchar2(256) not null, subject_id varchar2(128) not null,
 tenant_id varchar2(64) not null, actor_role varchar2(16) not null check(actor_role in ('author','reviewer')),
 enabled number(1) default 1 not null check(enabled in (0,1)),
 unique(issuer,subject_id))`);
-    await c.execute(`create table if not exists pp_login (
+    await create(`create table if not exists pp_login (
 digest varchar2(64) primary key, principal_id varchar2(64) references pp_member(principal_id) not null,
 tenant_id varchar2(64) not null, actor_role varchar2(16) not null,
 stage varchar2(8) not null check(stage in ('code','session')), expires timestamp with time zone not null)`);
-    await c.execute(
+    await create(
       "create index if not exists pp_login_owner on pp_login(principal_id)",
     );
     // Reverting a directory change must not restore old grants or sessions.
-    await c.execute(`create trigger if not exists pp_login_invalidate
+    await create(`create trigger if not exists pp_login_invalidate
 after update of actor_role, tenant_id, enabled, issuer, subject_id on pp_member
 for each row
 when (old.actor_role <> new.actor_role or old.tenant_id <> new.tenant_id

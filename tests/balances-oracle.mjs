@@ -44,6 +44,29 @@ test("backfill, deltas, expiry, retry and historical corrections", async (t) => 
     });
     await migrateDecisions();
     await migrateDecisions();
+    await t.test(
+      "replica can start during hold and account transactions",
+      async () => {
+        const writer = await db.getConnection();
+        try {
+          await writer.execute(
+            "select id from house_campaign where id='p' for update",
+          );
+          const update = await writer.execute(
+            "update ad_hold set expires_ms=expires_ms+1 where occurrence='live'",
+          );
+          assert.equal(update.rowsAffected, 1);
+          await writer.execute(
+            "insert into pp_member values ('test-lock','demo','sample','tenant','author',1)",
+          );
+          await migrateHouse();
+          await migrateDecisions();
+        } finally {
+          await writer.rollback();
+          await writer.close();
+        }
+      },
+    );
     async function check(amount, daily, count, mismatch) {
       await transaction(async (c) => {
         assert.deepEqual(

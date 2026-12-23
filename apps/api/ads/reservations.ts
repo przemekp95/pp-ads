@@ -1,3 +1,4 @@
+import { missingObjects } from "./bootstrap.js";
 import { lockedTime, oracleMillis } from "./clock.js";
 import { pacing } from "./pacing.js";
 import { ConflictException } from "@nestjs/common";
@@ -17,23 +18,24 @@ const calendar = new Intl.DateTimeFormat("sv-SE", {
 });
 export const businessDay = (ms: number) => calendar.format(ms);
 export async function migrateHolds(c: db.Connection) {
-  await c.execute(`create table if not exists ad_curve(
+  const create = await missingObjects(c);
+  await create(`create table if not exists ad_curve(
 campaign_id varchar2(36),version number not null,origin_ms number(16) not null,baseline number(15) not null,
 primary key(campaign_id,version),foreign key(campaign_id,version) references house_revision(campaign_id,version))`);
-  await c.execute(`create table if not exists ad_hold(
+  await create(`create table if not exists ad_hold(
 occurrence varchar2(36) primary key references ad_choice(occurrence),
 campaign_id varchar2(36) not null,version number not null,
 foreign key(campaign_id,version) references house_revision(campaign_id,version),
 micros number(15) not null check(micros>0),day_key varchar2(10) not null,
 session_id varchar2(36),created_ms number(16) not null,expires_ms number(16) not null,
 state varchar2(10) default 'held' not null check(state in ('held','spent','released')))`);
-  await c.execute(
+  await create(
     "create index if not exists ad_hold_balance on ad_hold(campaign_id,state,expires_ms)",
   );
-  await c.execute(
+  await create(
     "create index if not exists ad_hold_contacts on ad_hold(session_id,campaign_id,created_ms)",
   );
-  await c.execute(
+  await create(
     `create table if not exists ad_outbox(occurrence varchar2(36) primary key references ad_hold(occurrence),event_type varchar2(32) not null,created_ms number(16) not null)`,
   );
 }
