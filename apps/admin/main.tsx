@@ -1,3 +1,4 @@
+import { HousePanel } from "./HousePanel.js";
 import {
   Radio,
   Clapperboard,
@@ -38,10 +39,16 @@ export async function api(path: string, data?: unknown) {
   return r.json();
 }
 function App() {
-  const [stream, view] = useState(location.hash === "#stream");
+  const [hash, view] = useState(location.hash);
+  const stream = hash === "#stream";
+  const campaigns = hash === "#campaigns";
   useEffect(() => {
-    document.title = stream ? "Orbita · PP Stream" : "Studio kampanii · PP Ads";
-  }, [stream]);
+    document.title = campaigns
+      ? "Kampanie · PP Ads"
+      : stream
+        ? "Orbita · PP Stream"
+        : "Studio kampanii · PP Ads";
+  }, [stream, campaigns]);
   const [title, setTitle] = useState("Orbita");
   useEffect(() => {
     void api("stream/film")
@@ -51,7 +58,7 @@ function App() {
   }, []);
   const [saving, save] = useState(false);
   useEffect(() => {
-    const change = () => view(location.hash === "#stream");
+    const change = () => view(location.hash);
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);
@@ -86,7 +93,7 @@ function App() {
           </div>
           <button
             type="button"
-            aria-pressed={!stream}
+            aria-pressed={!stream && !campaigns}
             onClick={() => {
               location.hash = "ads";
             }}
@@ -104,110 +111,135 @@ function App() {
             <Clapperboard />
             <span>PP Stream</span>
           </button>
+          <button
+            type="button"
+            aria-pressed={campaigns}
+            onClick={() => {
+              location.hash = "campaigns";
+            }}
+          >
+            Kampanie
+          </button>
           <span className="local">Demo lokalne</span>
         </nav>
       </header>
       <main>
-        <div className="top">
-          <div>
-            <h1>{stream ? title : "Studio kampanii"}</h1>
-            <p>
-              {stream
-                ? "Animacja · 1 min 30 s · Bez dźwięku"
-                : "Orbita / PP Solutions · Reklama przed filmem"}
-            </p>
-          </div>
-          <div className="reset">
-            {confirm ? (
+        {campaigns ? (
+          <HousePanel />
+        ) : (
+          <>
+            <div className="top">
               <div>
-                <button type="button" onClick={() => ask(false)}>
-                  Anuluj
-                </button>{" "}
-                <button
-                  type="button"
-                  onClick={() => load("reset", {}, "Przywrócono ustawienia")}
-                >
-                  Wyczyść dane
-                </button>
+                <h1>{stream ? title : "Studio kampanii"}</h1>
+                <p>
+                  {stream
+                    ? "Animacja · 1 min 30 s · Bez dźwięku"
+                    : "Orbita / PP Solutions · Reklama przed filmem"}
+                </p>
               </div>
-            ) : (
-              <button type="button" disabled={saving} onClick={() => ask(true)}>
-                <RotateCcw />
-                Reset demo
-              </button>
-            )}
-          </div>
-        </div>
-        <div role="status">{message}</div>
-        <div data-ready={settings ? true : undefined} className="layout">
-          {settings && (
-            <>
-              <Report key={`report-${revision}`} budget={settings.budget} />
-              <section className="editor">
-                <h2>
-                  <SlidersHorizontal />
-                  Warunki emisji
-                </h2>
-                <form
-                  key={revision}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const f = new FormData(e.currentTarget);
-                    void load(
-                      "campaign",
-                      {
-                        budget:
-                          Math.round(Number(f.get("budget")) * 100) * 10000,
-                        cpm: Math.round(Number(f.get("cpm")) * 100),
-                        cap: Number(f.get("cap")),
-                      },
-                      "Zapisano w Oracle",
-                    );
-                  }}
-                >
-                  <label>
-                    Budżet (zł)
-                    <input
-                      required
-                      type="number"
-                      step=".01"
-                      min=".01"
-                      name="budget"
-                      defaultValue={settings.budget / 1e6}
-                    />
-                  </label>
-                  <label>
-                    CPM (zł)
-                    <input
-                      required
-                      type="number"
-                      step=".01"
-                      min=".01"
-                      name="cpm"
-                      defaultValue={settings.cpm / 100}
-                    />
-                  </label>
-                  <label className="capField">
-                    Limit na sesję
-                    <input
-                      required
-                      type="number"
-                      min="1"
-                      max="100"
-                      name="cap"
-                      defaultValue={settings.cap}
-                    />
-                  </label>
-                  <button className="primary" type="submit" disabled={saving}>
-                    <Save />
-                    Zapisz kampanię
+              <div className="reset">
+                {confirm ? (
+                  <div>
+                    <button type="button" onClick={() => ask(false)}>
+                      Anuluj
+                    </button>{" "}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        load("reset", {}, "Przywrócono ustawienia")
+                      }
+                    >
+                      Wyczyść dane
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => ask(true)}
+                  >
+                    <RotateCcw />
+                    Reset demo
                   </button>
-                </form>
-              </section>
-            </>
-          )}
-          <Player key={revision} stream={stream} />
-        </div>
+                )}
+              </div>
+            </div>
+            <div role="status">{message}</div>
+            <div data-ready={settings ? true : undefined} className="layout">
+              {settings && (
+                <>
+                  <Report key={`report-${revision}`} budget={settings.budget} />
+                  <section className="editor">
+                    <h2>
+                      <SlidersHorizontal />
+                      Warunki emisji
+                    </h2>
+                    <form
+                      key={revision}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const f = new FormData(e.currentTarget);
+                        void load(
+                          "campaign",
+                          {
+                            budget:
+                              Math.round(Number(f.get("budget")) * 100) * 10000,
+                            cpm: Math.round(Number(f.get("cpm")) * 100),
+                            cap: Number(f.get("cap")),
+                          },
+                          "Zapisano w Oracle",
+                        );
+                      }}
+                    >
+                      <label>
+                        Budżet (zł)
+                        <input
+                          required
+                          type="number"
+                          step=".01"
+                          min=".01"
+                          name="budget"
+                          defaultValue={settings.budget / 1e6}
+                        />
+                      </label>
+                      <label>
+                        CPM (zł)
+                        <input
+                          required
+                          type="number"
+                          step=".01"
+                          min=".01"
+                          name="cpm"
+                          defaultValue={settings.cpm / 100}
+                        />
+                      </label>
+                      <label className="capField">
+                        Limit na sesję
+                        <input
+                          required
+                          type="number"
+                          min="1"
+                          max="100"
+                          name="cap"
+                          defaultValue={settings.cap}
+                        />
+                      </label>
+                      <button
+                        className="primary"
+                        type="submit"
+                        disabled={saving}
+                      >
+                        <Save />
+                        Zapisz kampanię
+                      </button>
+                    </form>
+                  </section>
+                </>
+              )}
+              <Player key={revision} stream={stream} />
+            </div>
+          </>
+        )}
       </main>
     </div>
   );

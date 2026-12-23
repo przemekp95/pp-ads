@@ -43,3 +43,9 @@ Profil lokalny używa sesji A, B i C, jednego spotu i lokalnego adresu VAST. Kwo
 Użyj Gitleaks 8.30.1 z oficjalnego wydania. Weryfikacja obejmuje historię HEAD, indeks Git, kontrakty obu klientów i negatywne przykłady importów. Przed zatwierdzeniem dodaj sprawdzone pliki do indeksu i wykonaj `./.codex/verify`. CI korzysta z szablonu base + npm i dodatkowej próby izolacji na nowej bazie.
 
 Po aktualizacji wykonaj `npm run db && npm run build && npm run isolation` przed `npm start`. Pełne `npm run demo` uwzględnia te kroki. Zachowaj również prywatny plik .local/stream.env razem z wolumenem. Próba izolacji wymaga dwóch odczytów właścicieli i dwóch odmów ORA-00942. Szczegóły w [ADR 0002](docs/adr/0002-module-boundaries.md).
+
+## Kampanie własne
+
+Po uruchomieniu demo przejdź do [Kampanii](http://127.0.0.1:4317/#campaigns). Pierwszy start generuje prywatny plik `.local/roles.env` z wartościami AUTHOR_TOKEN i REVIEWER_TOKEN. Wklej w panelu samą wartość odpowiedniej roli. Po zapisaniu szkicu prześlij syntetyczny plik `.local/media/spot.webm`, rozłącz sesję i użyj roli recenzenta. Po akceptacji wróć do roli autora. Dwa lokalne tokeny umożliwiają test rozdzielenia ról. To samo konto systemowe może odczytać oba, więc nie jest to dowód autoryzacji przez dwie osoby na produkcji.
+
+[REST v1](docs/house.md) ma osobne tabele. Reset starego demo nie usuwa kampanii v1. Testy `npm run house:http` i `npm run house:ui` wymagają działającej aplikacji i zachowują syntetyczne kampanie z historią. Test `npm run house:store` wymaga buildu i Oracle, usuwa tylko własne rekordy. Przy cofnięciu buildu zachowaj schemat i prywatne pliki.
