@@ -1,3 +1,4 @@
+import { Ads, migrateAds } from "./ads.js";
 import { Campaign, migrate } from "./campaign.js";
 import "reflect-metadata";
 import { Module, Controller, Get } from "@nestjs/common";
@@ -10,11 +11,12 @@ class Api {
     return health();
   }
 }
-@Module({ controllers: [Api, Campaign] })
+@Module({ controllers: [Api, Campaign, Ads] })
 class App {}
 async function start() {
   await connect();
   await migrate();
+  await migrateAds();
   const app = await NestFactory.create(App);
   app.use(
     (
@@ -31,6 +33,7 @@ async function start() {
       next();
     },
   );
+  app.use("/media", express.static(".local/media"));
   app.use(express.static("dist/web"));
   await app.listen(4317, "127.0.0.1");
 }

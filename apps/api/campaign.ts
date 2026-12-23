@@ -46,6 +46,14 @@ export class Campaign {
       throw new BadRequestException();
     return transaction(async (c) => {
       await current(c);
+      if (
+        (
+          await c.execute(
+            "select 1 from impressions where charged is not null or expires>systimestamp fetch first 1 row only",
+          )
+        ).rows?.length
+      )
+        throw new BadRequestException("Zresetuj demo przed zmianą ustawień");
       await c.execute(
         "update campaign set budget=:budget,cpm=:cpm,cap=:cap where id=1",
         { budget, cpm, cap },
@@ -55,6 +63,14 @@ export class Campaign {
   }
   @Post("reset") reset() {
     if (process.env.PP_PROFILE !== "local") throw new NotFoundException();
-    return this.save(defaults);
+    return transaction(async (c) => {
+      await current(c);
+      await c.execute("delete from impressions");
+      await c.execute(
+        "update campaign set budget=:budget,cpm=:cpm,cap=:cap where id=1",
+        defaults,
+      );
+      return current(c);
+    });
   }
 }
