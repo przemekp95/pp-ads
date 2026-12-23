@@ -50,3 +50,24 @@ Oracle i trzy osobne pody aplikacji uzyskały Ready. Obie sondy HTTP zwróciły 
 Wszystkie trzy usługi przeszły kolejno rollout restart i rollout undo z udanym rollout status. Cofnięcie dotyczyło rewizji konfiguracji przy tym samym obrazie. W pierwszej próbie wyłączenia Ads po dwóch sekundach wciąż były dostępne kończące pracę pody. Dlatego po skalowaniu do zera zaczekaj na `kubectl wait --for=delete pod -l app=pp-ads --timeout=90s` w zweryfikowanym kontekście i przestrzeni tej próby. Sprawdź pusty EndpointSlice przed wysłaniem żądania.
 
 Po potwierdzeniu braku podów Ads decyzja przez Stream zwróciła 503. Pobranie syntetycznego filmu nadal zwracało 200 i 1 553 734 bajty. Po przywróceniu Ads ponowna decyzja zwróciła 201 z fill=false, a film miał ten sam rozmiar. Nie mierzono ciągłości obrazu w przeglądarce ani księgowania płatnej emisji. Pozostają próby zmiany wersji obrazu pod obciążeniem, weryfikacja odpowiedzi każdej repliki, testy odmów sieciowych i odtworzenie z docelowego procesu budowania obrazów.
+
+## #92 • zmiana obrazu i Chromium, 23 grudnia 2026
+
+W nowej izolowanej VM o parametrach jak wyżej uruchomiono build Node z 5d81e80 i dwa wydania Huba. Każde zbudowano z git archive i Maven offline (11/11 testów na każdej rewizji). Różnica kodu dotyczy telemetrii Javy. Użyto lokalnych warstw testowych jak w poprzedniej próbie. Poniżej podano identyfikatory imageID odczytane z podów, bez prefiksu sha256.
+
+| Rewizja | imageID |
+|---|---|
+| 13c2a94 | `7a76be8eb3bb1e41d10005c7c9cf120a6c90ea35d301a7cae2e9ec523b99e5fe` |
+| 5d81e80 | `1cc30455777519db1f4d83db4541ea79c87635b4eb6d314e03351a7bccd0513a` |
+
+Przebieg dla pp-hub obejmował start na 13c2a94, set image na 5d81e80 i rollout undo do 13c2a94. Na każdym etapie rollout status zakończył się sukcesem. Po cofnięciu zweryfikowano powrót jedynego aktywnego poda do poprzedniego imageID. Próba dotyczy wyłącznie zmiany obrazu Huba.
+
+Równolegle wykonywano naprzemienne POST dla A i B przez Stream z przerwą 250 ms między odpowiedzią i następnym żądaniem. Początkowo 125/125 żądań odrzucono kodem 403 ze względu na Host z portem przekierowania. Po ustawieniu Host i Origin zgodnie z kontraktem Stream i powtórzeniu pełnego cyklu zmiany wersji **124/125** odpowiedzi miało status 201 i oczekiwany tytuł, jedna miała 400. To nie spełnia warunku pracy bez błędów. Sam kod 400 nie rozstrzyga przyczyny.
+
+W osobnym teście Playwright i Chromium korzystały z rzeczywistego Stream przez lokalny tunel oraz proxy dostosowujące Host i Origin, bez podmiany odpowiedzi. Każdy z trzech nowych seansów na /#avod osiągnął ponad 2 s odtwarzania film.webm i 53 klatki według totalVideoFrames. Decyzja zwracała odpowiednio 201, 503 po usunięciu wszystkich podów Ads i sprawdzeniu pustego EndpointSlice oraz 201 po powrocie Ads. Wynik potwierdza rozpoczęcie odtwarzania podczas awarii. Nie obejmuje nieprzerwanej długiej sesji, emisji płatnej ani kontroli księgi.
+
+Wariant naprawczy w VM uzyskał 180/180 poprawnych odpowiedzi podczas kolejnej zmiany wersji i cofnięcia. Deployment Huba wymaga teraz 4 s ciągłej gotowości (minReadySeconds) przed uznaniem nowej repliki za dostępną oraz 5 s oczekiwania w preStop.sleep, żeby dać sieci czas na odłączenie starego poda przed zatrzymaniem serwera. Klaster musi obsługiwać akcję sleep. Sonda TCP nadal bada wyłącznie nasłuch. Weryfikuj rezultat funkcjonalnie przez Stream.
+
+Aby odtworzyć próbę, przygotuj dwa lokalne obrazy o zweryfikowanych różnych imageID. Pierwszy oznacz pp-hub:d15 przed utworzeniem Deploymentu. Przed zmianą rozpocznij serię co najmniej 180 naprzemiennych autoryzowanych żądań A i B zgodnie z sekcją odbioru. Przy niestandardowym przekierowaniu ustaw Host na 127.0.0.1:4322 oraz Origin na http://127.0.0.1:4322. Utrzymuj serię aż do zakończenia cofania. Wymagaj wyłącznie 201 i odpowiedniego tytułu A_film albo B_film, bez powtarzania nieudanych żądań. Przy każdej zmianie zapisz wynik rollout status, identyfikatory kontenerów i gotowość. Po wygaśnięciu starych podów sprawdź, czy pozostał dokładnie jeden gotowy pod z pierwotnym imageID.
+
+Powtórka po wczytaniu Deploymentu wyrenderowanego bezpośrednio z poprawionego manifestu przeszła cały cykl 13c2a94 → 5d81e80 → 13c2a94. Otrzymano 180/180 odpowiedzi 201 z odpowiednim tytułem. Po zakończeniu starych podów pozostał jeden gotowy pod Huba z pierwotnym imageID. To wynik lokalnej próby na pojedynczym węźle.

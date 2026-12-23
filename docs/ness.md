@@ -20,9 +20,9 @@ Osobne uruchomienie `PP_MEASURE=1 bash scripts/ness.sh` po zatrzymaniu pokazu do
 
 ## Granice pokazu
 
-- Zgoda D0 Development obejmuje tylko lokalny pokaz. K3s przeszedł skalowanie trzech usług i cofnięcie konfiguracji tego samego obrazu. Pozostają testy wycofania różnych wersji, dwóch integracji partnerów, federacji w panelu i silników CI.
+- Zgoda D0 Development obejmuje tylko lokalny pokaz. K3s przeszedł skalowanie trzech usług i rollback między wersjami Huba. Pozostają dwie realne integracje partnerów i połączenie federacji z docelowym API panelu.
 - SSAI ma jeden wariant H.264 bez audio i 12 sekund syntetycznego filmu. Segmenty żyją w pamięci jednego procesu. Pauza przekraczająca ważność podpisu wymaga nowej decyzji. Ochrona treści, ABR, DASH, DRM i obsługa urządzeń wymagają dalszych prac.
 - Pokaz mierzy pierwszą klatkę i deduplikację. Podpisany kontekst nie stanowi niezależnego dowodu odtworzenia. Brakuje produkcyjnej autoryzacji raportu, pełnych zdarzeń, kliknięć, korekt i rozrachunku. Profil XML testowany osobno. Odbiór U5 pozostaje otwarty.
-- Jenkinsfile oraz GitLab CI wymagają przebiegów na właściwych silnikach. Synteza CDK jest lokalna. Bez autoryzacji nie uruchamiać AWS, sprzedaży ani produkcji.
+- Lokalne próby CI opisano w docs/ci-variants.md. Synteza CDK jest lokalna. Bez autoryzacji nie uruchamiać AWS, sprzedaży ani produkcji.
 
 

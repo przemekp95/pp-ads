@@ -1,3 +1,4 @@
+import { traceDelivery } from "../../../packages/contracts/telemetry.js";
 import db from "oracledb";
 import { decideDelivery, replayDelivery, hourly, nightly } from "./delivery.js";
 type Key = { source: "A" | "B"; eventId: string };
@@ -41,6 +42,7 @@ export function processDelivery(
   key: Key,
   send: Send,
   time: number | (() => number) = Date.now,
+  traceParent?: string,
 ) {
   return transaction(c, async () => {
     const { resource, version, prior } = await lock(c, key);
@@ -51,7 +53,11 @@ export function processDelivery(
     )
       return null;
     const attempt = (prior?.[1] ?? 0) + 1;
-    const { result, retryAfter } = await send({ ...key, resource, version });
+    const { result, retryAfter } = await traceDelivery(
+      traceParent,
+      attempt,
+      () => send({ ...key, resource, version }),
+    );
     const decision = decideDelivery(attempt, result, clock(), retryAfter);
     const sql = prior
       ? `update hook_delivery set delivery_state=:state,attempts=:attempt,next_ms=:nextAt where ${whereKey}`

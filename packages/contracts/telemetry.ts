@@ -17,12 +17,20 @@ function id(size: number) {
   } while (/^0+$/.test(value));
   return value;
 }
+function emitSpan(line: string) {
+  try {
+    console.info(line);
+  } catch {
+    // Diagnostic sink failure must not change playback or delivery.
+  }
+}
+
 export function traceHeaders() {
   const { trace, flags } = context.getStore() ?? { trace: id(16), flags: "00" };
   const span = id(8);
   const ctx = context.getStore();
   if (ctx && flags === "01" && process.env.PP_PROOF === "1")
-    console.info(
+    emitSpan(
       JSON.stringify({
         service: ctx.service,
         kind: "client",
@@ -74,7 +82,7 @@ export function telemetry(service: "ads" | "stream" | "demo", pod: boolean) {
       res.setHeader("X-Request-Id", trace);
       res.once("finish", () => {
         if (flags === "01" && process.env.PP_PROOF === "1")
-          console.info(
+          emitSpan(
             JSON.stringify({
               service,
               kind: "server",
@@ -90,4 +98,47 @@ export function telemetry(service: "ads" | "stream" | "demo", pod: boolean) {
       next();
     });
   };
+}
+
+// A trusted dispatcher supplies the same W3C parent on every delivery attempt.
+export async function traceDelivery<
+  T extends { result: number | "timeout" | "schema" },
+>(
+  header: string | undefined,
+  attempt: number,
+  send: () => Promise<T>,
+): Promise<T> {
+  const match = header && parent.exec(header);
+  if (!match || match[2] !== "01" || process.env.PP_PROOF !== "1")
+    return send();
+  const trace = match[1],
+    span = id(8);
+  return context.run(
+    { trace, span, flags: "01", service: "stream" },
+    async () => {
+      let status: string | number = "error";
+      try {
+        const reply = await send();
+        if (
+          typeof reply.result === "number" ||
+          reply.result === "timeout" ||
+          reply.result === "schema"
+        )
+          status = reply.result;
+        return reply;
+      } finally {
+        emitSpan(
+          JSON.stringify({
+            kind: "consumer",
+            service: "stream",
+            trace,
+            span,
+            parent: match[0].slice(36, 52),
+            attempt,
+            status,
+          }),
+        );
+      }
+    },
+  );
 }

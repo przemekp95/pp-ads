@@ -11,6 +11,7 @@ kind: Deployment
 metadata: {name: pp-hub}
 spec:
   replicas: 1
+  minReadySeconds: 4
   strategy:
     type: RollingUpdate
     rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
@@ -42,6 +43,9 @@ spec:
           volumeMounts:
             - {name: scratch, mountPath: /tmp}
           ports: [{name: http, containerPort: 18093}]
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
           startupProbe:
             tcpSocket: {port: http}
             periodSeconds: 3

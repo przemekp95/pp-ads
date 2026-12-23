@@ -1,3 +1,4 @@
+import { provePanel } from "./panel-proof.mjs";
 import { chromium } from "playwright";
 import { createServer } from "node:http";
 import test from "node:test";
@@ -28,6 +29,7 @@ test("Keycloak signed SAML POST proof", async (t) => {
   const callbackUrl = "http://127.0.0.1:" + server.address().port + "/acs";
   const info = await idp(t, callbackUrl);
   const browser = await chromium.launch();
+  const panel = await provePanel(t);
   t.after(() => browser.close());
   async function login(username, opts = {}) {
     const sp = provider({ ...info, callbackUrl, ...opts });
@@ -43,11 +45,24 @@ test("Keycloak signed SAML POST proof", async (t) => {
       if (!message) throw Error("missing POST");
       const signed = message;
       return async (tamper = false) => {
-        const SAMLResponse = tamper
-          ? Buffer.from(
-              Buffer.from(signed, "base64").toString().replace("alice", "eve"),
-            ).toString("base64")
-          : signed;
+        let SAMLResponse = signed;
+        if (tamper) {
+          const xml = Buffer.from(signed, "base64").toString();
+          const modified =
+            tamper === "unsigned"
+              ? xml.replace(
+                  /<(?:\w+:)?Signature\b[^>]*>[\s\S]*?<\/(?:\w+:)?Signature>/g,
+                  "",
+                )
+              : xml.replace("alice", "eve");
+          assert.ok(xml !== modified, "fixture did not change");
+          if (tamper === "unsigned")
+            assert.ok(
+              !/<(?:\w+:)?Signature\b/.test(modified),
+              "fixture still signed",
+            );
+          SAMLResponse = Buffer.from(modified).toString("base64");
+        }
         return (await sp.validatePostResponseAsync({ SAMLResponse })).profile;
       };
     } finally {
@@ -61,6 +76,11 @@ test("Keycloak signed SAML POST proof", async (t) => {
     const verify = await login(user);
     const profile = await verify();
     assert.equal(member(profile, callbackUrl, tenant), role);
+    await panel({
+      user: profile.nameID,
+      tenant: profile.tenant,
+      role: profile.grant,
+    });
     assert.throws(() =>
       member(profile, callbackUrl, tenant === "a" ? "b" : "a"),
     );
@@ -70,6 +90,7 @@ test("Keycloak signed SAML POST proof", async (t) => {
     );
   }
   await assert.rejects((await login("alice"))(true), /signature/i);
+  await assert.rejects((await login("alice"))("unsigned"), /signature/i);
   await assert.rejects(
     (await login("alice", { audience: "wrong" }))(),
     /audience mismatch/i,
