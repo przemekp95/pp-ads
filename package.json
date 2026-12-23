@@ -12,7 +12,7 @@
     "db": "bash scripts/db.sh",
     "demo": "npm run db && npm run media && npm run build && npm start",
     "media": "bash scripts/media.sh && ffmpeg -loglevel error -y -ss 2 -i .local/media/film.webm -frames:v 1 .local/media/cover.jpg",
-    "e2e": "node tests/views.mjs && node tests/health.mjs && node tests/form.mjs && node tests/play.mjs && node tests/concurrency.mjs && node --env-file=.local/db.env tests/demo.mjs"
+    "e2e": "node tests/views.mjs && node tests/health.mjs && node tests/form.mjs && node tests/fallback.mjs && node tests/play.mjs && node tests/concurrency.mjs && node --env-file=.local/db.env tests/demo.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.6",

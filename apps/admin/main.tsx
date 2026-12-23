@@ -53,7 +53,7 @@ function App() {
     save(true);
     try {
       set(await api(path, data));
-      bump((n) => n + 1);
+      if (path === "reset") bump((n) => n + 1);
       msg(label);
       ask(false);
     } catch (e) {
@@ -128,72 +128,75 @@ function App() {
           </div>
         </div>
         <div role="status">{message}</div>
-        {settings && (
-          <div data-ready className="layout">
-            <Report key={`report-${revision}`} budget={settings.budget} />
-            <section className="editor">
-              <h2>
-                <SlidersHorizontal />
-                Warunki emisji
-              </h2>
-              <form
-                key={revision}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  void load(
-                    "campaign",
-                    {
-                      budget: Math.round(Number(f.get("budget")) * 100) * 10000,
-                      cpm: Math.round(Number(f.get("cpm")) * 100),
-                      cap: Number(f.get("cap")),
-                    },
-                    "Zapisano w Oracle",
-                  );
-                }}
-              >
-                <label>
-                  Budżet (zł)
-                  <input
-                    required
-                    type="number"
-                    step=".01"
-                    min=".01"
-                    name="budget"
-                    defaultValue={settings.budget / 1e6}
-                  />
-                </label>
-                <label>
-                  CPM (zł)
-                  <input
-                    required
-                    type="number"
-                    step=".01"
-                    min=".01"
-                    name="cpm"
-                    defaultValue={settings.cpm / 100}
-                  />
-                </label>
-                <label className="capField">
-                  Limit na sesję
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    max="100"
-                    name="cap"
-                    defaultValue={settings.cap}
-                  />
-                </label>
-                <button className="primary" type="submit" disabled={saving}>
-                  <Save />
-                  Zapisz kampanię
-                </button>
-              </form>
-            </section>
-            <Player key={revision} stream={stream} />
-          </div>
-        )}
+        <div data-ready={settings ? true : undefined} className="layout">
+          {settings && (
+            <>
+              <Report key={`report-${revision}`} budget={settings.budget} />
+              <section className="editor">
+                <h2>
+                  <SlidersHorizontal />
+                  Warunki emisji
+                </h2>
+                <form
+                  key={revision}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    void load(
+                      "campaign",
+                      {
+                        budget:
+                          Math.round(Number(f.get("budget")) * 100) * 10000,
+                        cpm: Math.round(Number(f.get("cpm")) * 100),
+                        cap: Number(f.get("cap")),
+                      },
+                      "Zapisano w Oracle",
+                    );
+                  }}
+                >
+                  <label>
+                    Budżet (zł)
+                    <input
+                      required
+                      type="number"
+                      step=".01"
+                      min=".01"
+                      name="budget"
+                      defaultValue={settings.budget / 1e6}
+                    />
+                  </label>
+                  <label>
+                    CPM (zł)
+                    <input
+                      required
+                      type="number"
+                      step=".01"
+                      min=".01"
+                      name="cpm"
+                      defaultValue={settings.cpm / 100}
+                    />
+                  </label>
+                  <label className="capField">
+                    Limit na sesję
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      max="100"
+                      name="cap"
+                      defaultValue={settings.cap}
+                    />
+                  </label>
+                  <button className="primary" type="submit" disabled={saving}>
+                    <Save />
+                    Zapisz kampanię
+                  </button>
+                </form>
+              </section>
+            </>
+          )}
+          <Player key={revision} stream={stream} />
+        </div>
       </main>
     </div>
   );

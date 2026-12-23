@@ -1,5 +1,5 @@
 import { Play, MonitorPlay, RefreshCw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 export function Player({ stream }: { stream: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const [viewer, choose] = useState("A");
@@ -29,7 +29,10 @@ export function Player({ stream }: { stream: boolean }) {
       }
     }
   }
+  const cleanup = useRef(() => {});
+  useEffect(() => () => cleanup.current(), []);
   function film() {
+    cleanup.current();
     const v = video.current;
     if (!v) return;
     v.onended = null;
@@ -54,6 +57,7 @@ export function Player({ stream }: { stream: boolean }) {
         body: JSON.stringify({ viewer }),
         signal: AbortSignal.timeout(400),
       });
+      if (!r.ok || v !== video.current) throw Error();
       const data = await r.json();
       if (data.reason) {
         why(data.reason);
@@ -68,15 +72,45 @@ export function Player({ stream }: { stream: boolean }) {
       v.src = media;
       const url = doc.querySelector("Impression")?.textContent;
       if (!url?.startsWith(`${location.origin}/api/impression/`)) throw Error();
-      v.requestVideoFrameCallback(() => {
-        if (v === video.current && v.currentSrc === media) {
+      let active = true;
+      let timer: number;
+      const arm = () => {
+        clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          why("Przekroczono czas oczekiwania na spot");
+          film();
+        }, 3000);
+      };
+      const frame = v.requestVideoFrameCallback(() => {
+        if (active && v === video.current && v.currentSrc === media) {
           remember(url);
           void confirm(url, loss);
         }
       });
+      cleanup.current = () => {
+        active = false;
+        clearTimeout(timer);
+        v.cancelVideoFrameCallback(frame);
+        v.ontimeupdate = null;
+        v.onpause = null;
+        v.onplay = null;
+        v.onended = null;
+        v.onerror = null;
+        cleanup.current = () => {};
+      };
+      v.ontimeupdate = () => {
+        if (!v.paused) arm();
+      };
+      v.onpause = () => clearTimeout(timer);
+      v.onplay = arm;
+      arm();
       v.onended = film;
       v.onerror = film;
-      await v.play();
+      try {
+        await v.play();
+      } catch {
+        if (active) film();
+      }
     } catch {
       why("Brak odpowiedzi");
       film();
