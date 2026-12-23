@@ -11,8 +11,13 @@ pipeline {
                 deleteDir()
                 checkout scm
                 sh 'git rev-parse HEAD && test "$(git rev-parse --is-shallow-repository)" = false'
-                sh './.codex/check-toolchain npm && npm ci && ./.codex/verify'
+                sh 'sh infra/ci/verify.sh'
             }
+        }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: 'ci-report.txt', onlyIfSuccessful: false
         }
     }
 }

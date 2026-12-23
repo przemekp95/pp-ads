@@ -35,3 +35,18 @@ done
 - Wczytaj wcześniej drugi zgodny tag obrazu. Przykład zmiany to `"${k[@]}" set image deployment/pp-ads ads=pp-ads:d15-next`. Obserwuj rollout status i gotowe adresy. Wymagaj minimum jednej gotowej repliki przez cały czas. Cofnij przez `"${k[@]}" rollout undo deployment/pp-ads`, sprawdź status, ID obrazu i odpowiedzi. Powtórz dla stream i hub. Nie cofaj niezgodnych migracji tą procedurą.
 - Przy działającym [Stream](services.md) zmniejsz liczbę replik Ads do zera. Wymagaj odtwarzania filmu bez reklamy, braku dodatkowego obciążenia i powrotu decyzji po przywróceniu jednej repliki. Odnów zerwane przekierowania. Porównaj raport i Oracle. Brak dowodów blokuje odbiór.
 - Zapisz czasy, restarty, wyniki i rewizje bez sekretów. Po próbie zatrzymaj przekierowania i po kontroli własności usuń tylko przestrzeń pp-d15 i utworzony plik keys zgodnie z procedurą pierwotnego profilu.
+
+## Próba #92 • 23 grudnia 2026
+
+W prywatnej, jednorazowej VM QEMU/KVM (4 vCPU, 8 GiB, Ubuntu 24.04, K3s v1.37.4+k3s1) uruchomiono manifesty z 13c2a94. IPv4, QEMU user networking z restrict=on, brak publicznych portów, przekierowania aplikacji tylko na loopback wewnątrz VM. Przy braku trasy domyślnej Flannel zakończył pracę. W VM ustawiono trasę do bramy sieci QEMU i jawnie wskazano interfejs ens3. Obrazy wczytano do containerd przez import tar. Alias Oracle ustawiono po porównaniu digestu.
+
+Próba używała lokalnych obrazów testowych. Do istniejącej bazy pp-ads:lab9-746a909 dołączono aktualny build Node i syntetyczne media. W osobnym obrazie na tej samej bazie umieszczono JDK Temurin 17.0.19 i lokalny JAR Hub. Pierwszy import zachował zbyt wąskie prawa plików właściciela root. Node zgłosił brak modułu, a JVM odmowę dostępu. Przy ponownym budowaniu ustawiono właściciela kopii na 1000:1000. Digesty manifestów w containerd po naprawie wyniosły:
+
+- Node `sha256:b131e1a9cd1ad717cb54e47139dde113f9661029a3da50b00bd3665dbb2c8711`
+- Hub `sha256:465804bf8cb85a2c3dd857ba7910fed2c9efe8eaed86e634f37af24f8d78c342`
+
+Oracle i trzy osobne pody aplikacji uzyskały Ready. Obie sondy HTTP zwróciły dane Oracle. POST przez Stream do Hub dla A i B dał 201 z tytułami A_film i B_film. Każdy Deployment przeszedł oddzielnie skalowanie 1 → 2 → 1. Przy dwóch replikach odczytano po dwa adresy EndpointSlice i pomyślny rollout status.
+
+Wszystkie trzy usługi przeszły kolejno rollout restart i rollout undo z udanym rollout status. Cofnięcie dotyczyło rewizji konfiguracji przy tym samym obrazie. W pierwszej próbie wyłączenia Ads po dwóch sekundach wciąż były dostępne kończące pracę pody. Dlatego po skalowaniu do zera zaczekaj na `kubectl wait --for=delete pod -l app=pp-ads --timeout=90s` w zweryfikowanym kontekście i przestrzeni tej próby. Sprawdź pusty EndpointSlice przed wysłaniem żądania.
+
+Po potwierdzeniu braku podów Ads decyzja przez Stream zwróciła 503. Pobranie syntetycznego filmu nadal zwracało 200 i 1 553 734 bajty. Po przywróceniu Ads ponowna decyzja zwróciła 201 z fill=false, a film miał ten sam rozmiar. Nie mierzono ciągłości obrazu w przeglądarce ani księgowania płatnej emisji. Pozostają próby zmiany wersji obrazu pod obciążeniem, weryfikacja odpowiedzi każdej repliki, testy odmów sieciowych i odtworzenie z docelowego procesu budowania obrazów.

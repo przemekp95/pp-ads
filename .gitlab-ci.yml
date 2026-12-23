@@ -9,4 +9,8 @@ verify:
     GIT_DEPTH: "0"
   script:
     - git rev-parse HEAD && test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
-    - './.codex/check-toolchain npm && npm ci && ./.codex/verify'
+    - 'sh infra/ci/verify.sh'
+  artifacts:
+    when: always
+    paths: [ci-report.txt]
+    expire_in: 7 days

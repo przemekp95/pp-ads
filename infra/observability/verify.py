@@ -1,25 +1,39 @@
-"""Replay only known PP counters in the isolated Prometheus network."""
+"""Bridge each isolated scrape to a fresh local request. Never cache."""
 import json
-import re
+import socket
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
 
-class Snapshot(BaseHTTPRequestHandler):
+mode = sys.argv[1]
+ports = sys.argv[2:]
+
+
+class Metrics(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/metrics":
             self.send_error(404)
             return
-        self.send_response(200)
+        if mode == "synthetic":
+            data = "".join(
+                f'pp_http_requests_total{{service="stream",status="{i}xx"}} {int(time.monotonic())}\n'
+                for i in range(1, 6)
+            ).encode()
+        else:
+            with socket.socket(socket.AF_UNIX) as relay:
+                relay.settimeout(0.9)
+                relay.connect("/samples/relay")
+                relay.sendall(f"{self.server.server_port}\n".encode())
+                data = relay.makefile("rb").read(4096)
+        self.send_response(200 if data else 503)
         self.send_header("Content-Type", "text/plain; version=0.0.4")
         self.end_headers()
-        self.wfile.write(self.server.sample)
+        self.wfile.write(data)
 
     def log_message(self, *args):
         pass
@@ -35,38 +49,38 @@ def query(expr):
     return result["data"]["result"]
 
 
-services = {"4321": "ads", "4322": "stream", "18093": "hub"}
-expected = {}
-for port in sys.argv[1:]:
-    service = services[port]
-    lines = Path("/samples", port).read_text().splitlines()
-    for status in range(1, 6):
-        label = f'pp_http_requests_total{{service="{service}",status="{status}xx"}}'
-        values = [line[len(label)+1:] for line in lines if line.startswith(label + " ")]
-        if len(values) != 1 or not re.fullmatch("[0-9]+", values[0]):
-            raise ValueError(f"Missing or invalid {service} counter")
-        expected[service, f"{status}xx"] = int(values[0])
-    server = HTTPServer(("127.0.0.1", int(port)), Snapshot)
-    server.sample = "".join(
-        f'pp_http_requests_total{{service="{name}",status="{status}"}} {value}\n'
-        for (name, status), value in expected.items() if name == service
-    ).encode()
+for port in ports:
+    server = HTTPServer(("127.0.0.1", int(port)), Metrics)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
-deadline = time.monotonic() + 40
-while True:
-    try:
-        dashboard = read("dashboards/uid/pp-local-http")["dashboard"]
-        rate, up = [query(panel["targets"][0]["expr"]) for panel in dashboard["panels"]]
-        samples = query('pp_http_requests_total{job="pp-local"}')
-        actual = {(s["metric"]["service"], s["metric"]["status"]): float(s["value"][1]) for s in samples}
-        if (len(up) == len(sys.argv)-1 and all(s["value"][1] == "1" for s in up)
-                and len(rate) == len(expected) and actual == expected):
-            print(f"Grafana pp-local-http OK, both panels queried, {len(up)} targets up, {len(actual)} counters matched")
-            break
-        reason = f"{len(up)} targets, {len(rate)} rates, {len(samples)} samples"
-    except (URLError, TimeoutError, KeyError) as error:
-        reason = str(error)
-    if time.monotonic() > deadline:
-        raise SystemExit("Grafana proxy failed: " + reason)
-    time.sleep(1)
+phases = ["READY", "DOWN", "RECOVERED"] if mode == "cycle" else ["READY"]
+for phase in phases:
+    deadline = time.monotonic() + (40 if phase == "READY" else 180)
+    expected = {"127.0.0.1:" + p: "0" if phase == "DOWN" and p == "4321" else "1" for p in ports}
+    first = None
+    while True:
+        try:
+            dashboard = read("dashboards/uid/pp-local-http")["dashboard"]
+            rate, up = [query(panel["targets"][0]["expr"]) for panel in dashboard["panels"]]
+            actual = {s["metric"]["instance"]: s["value"][1] for s in up}
+            samples = query('pp_http_requests_total{job="pp-local"}')
+            count = 5 * sum(value == "1" for value in expected.values())
+            reason = f"{actual}, rates={len(rate)}, samples={len(samples)}"
+            firing = query('ALERTS{alertname="PPAdsUnavailable",alertstate="firing"}')
+            alarm = len(firing)
+            reason += f", firing={alarm}"
+            if alarm == int(phase == "DOWN") and actual == expected and len(rate) >= count and len(samples) == count:
+                stamps = query('timestamp(up{job="pp-local"})')
+                current = {s["metric"]["instance"]: float(s["value"][1]) for s in stamps}
+                if first and current.keys() == expected.keys() and all(current[k] > first[k] for k in expected):
+                    print(phase, time.strftime("%FT%TZ", time.gmtime()), reason)
+                    break
+                if first is None and current.keys() == expected.keys():
+                    first = current
+            else:
+                first = None
+        except (URLError, TimeoutError, KeyError) as error:
+            reason = str(error)
+        if time.monotonic() > deadline:
+            raise SystemExit("Grafana proxy failed: " + reason)
+        time.sleep(0.5)

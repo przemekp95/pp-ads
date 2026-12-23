@@ -2,7 +2,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-const context = new AsyncLocalStorage<{ trace: string; flags: string }>();
+const context = new AsyncLocalStorage<{
+  trace: string;
+  flags: string;
+  service: string;
+  span: string;
+}>();
 const parent = /^00-((?!0{32})[0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-(0[01])$/;
 
 function id(size: number) {
@@ -14,8 +19,20 @@ function id(size: number) {
 }
 export function traceHeaders() {
   const { trace, flags } = context.getStore() ?? { trace: id(16), flags: "00" };
+  const span = id(8);
+  const ctx = context.getStore();
+  if (ctx && flags === "01" && process.env.PP_PROOF === "1")
+    console.info(
+      JSON.stringify({
+        service: ctx.service,
+        kind: "client",
+        trace,
+        parent: ctx.span,
+        span,
+      }),
+    );
   return {
-    traceparent: `00-${trace}-${id(8)}-${flags}`,
+    traceparent: `00-${trace}-${span}-${flags}`,
     "X-Request-Id": trace,
   };
 }
@@ -50,10 +67,23 @@ export function telemetry(service: "ads" | "stream" | "demo", pod: boolean) {
     const header = req.headers.traceparent;
     const match = typeof header === "string" ? parent.exec(header) : null;
     const trace = match?.[1] ?? id(16);
-    context.run({ trace, flags: match?.[2] ?? "00" }, () => {
-      for (const [key, value] of Object.entries(traceHeaders()))
-        res.setHeader(key, value);
+    const flags = match?.[2] ?? "00";
+    const span = id(8);
+    context.run({ trace, flags, span, service }, () => {
+      res.setHeader("traceparent", `00-${trace}-${span}-${flags}`);
+      res.setHeader("X-Request-Id", trace);
       res.once("finish", () => {
+        if (flags === "01" && process.env.PP_PROOF === "1")
+          console.info(
+            JSON.stringify({
+              service,
+              kind: "server",
+              trace,
+              parent: match?.[0].slice(36, 52),
+              span,
+              status: res.statusCode,
+            }),
+          );
         const index = Math.floor(res.statusCode / 100) - 1;
         if (index >= 0 && index < counts.length) counts[index]++;
       });

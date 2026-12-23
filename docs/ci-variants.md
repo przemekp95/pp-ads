@@ -13,3 +13,17 @@ Na obrazie agenta przygotuj Git, sh, Python 3, Node według .nvmrc, npm według 
 - Lokalnie `node_modules/.bin/tsx --test tests/ci-variants.test.ts` sprawdza kolejność i propagację błędów. W tym teście polecenia z obu definicji uruchamiają kontrolowane programy zastępcze w katalogu tymczasowym. Pełny lokalny przebieg bramki wykonuje się osobno przez `./.codex/verify`.
 - Przed odbiorem zweryfikuj składnię w Jenkins Declarative Linter i GitLab CI Lint właściwych instalacji. Sam parser Groovy lub YAML nie sprawdza konfiguracji wtyczek i runnerów.
 - Do zamknięcia #87 wymagane są zielone przebiegi obu silników na tym samym SHA oraz czerwone przebiegi obu na tym samym osobnym SHA z celowo błędną asercją. Użyj izolowanej gałęzi testowej bez merge. Sprawdź w logach, że zawiodła wskazana asercja i oba silniki zablokowały wynik. Zachowaj identyfikatory czterech zadań, SHA z checkoutu, wersje narzędzi, przyczynę błędu i status. Nie przesyłaj sekretów ani pełnych logów.
+
+## Próba wspólnej bramki bez kontrolerów
+
+Obie definicje uruchamiają `sh infra/ci/verify.sh`. Po wejściu do skryptu plik `ci-report.txt` zawiera SHA checkoutu, wersje Node i npm po kontroli narzędzi, ostatni etap i kod wyjścia. Skrypt zachowuje kod błędu. Jenkins używa `post / always`, a GitLab `artifacts / when: always` z retencją 7 dni. Przerwanie agenta, błąd checkoutu lub timeout mogą uniemożliwić zapis. Raport nie zawiera pełnych logów, zmiennych środowiska ani plików Surefire z właściwościami systemowymi.
+
+W jednorazowym pełnym klonie lokalnym na bazie `13c2a94ca61c5b2baa41687366561546be99a7e8` z nałożonymi roboczymi zmianami CI sprawdzono Node 24.22.3, npm 11.19.1, JDK 17.0.19 i Maven 3.9.14. Pierwsze uruchomienie skryptu zakończyło się `step=verify exit=0`, Maven zwrócił BUILD SUCCESS. Po dodaniu wyłącznie w tym klonie pliku `tests/ci-intentional.test.ts` z testem wywołującym `assert.fail("ci-intentional")` powtórzenie zwróciło `step=verify exit=1` i błąd tej asercji. Testy Node zatrzymały wykonanie przed Mavenem. Nie utworzono dodatkowego commitu. SHA w tej próbie oznacza bazę, nie identyfikator zmienionych plików.
+
+## Izolowany odbiór silników
+
+Na tym hoście nie znaleziono dedykowanych instalacji Jenkins ani GitLab Runner. Obraz przypisany do innego projektu wykluczono. Nie pobierano kontrolerów ani nie rejestrowano runnera. Wynik skryptu nie potwierdza wykonania definicji, archiwizacji ani blokowania przez silniki.
+
+1. W wydzielonej prywatnej sieci przygotuj kontroler Jenkins z Pipeline, Git oraz obsługą deklaratywną, a także lokalny GitLab z dedykowanym runnerem. Sam runner nie wystarcza do odbioru GitLab CI. Nie otwieraj portów hosta. Każde zadanie powinno mieć własny loopback z wolnym portem 18093 dla testu Huba.
+2. Udostępnij identyczne rewizje wyłącznie w izolowanym środowisku testowym. Wyłącz mirroring, webhooki i wdrożenia. Sprawdź lint obu silników i uruchom macierz dwóch rewizji opisaną powyżej.
+3. Dla każdej pary porównaj SHA artefaktów z zadaniem oraz potwierdź pobranie obu raportów. W próbie pozytywnej sprawdź obecność wyników testów Node, Maven i Huba w logach. W negatywnej zweryfikuj nazwę błędnej asercji oraz końcowy status failure w obu systemach. Awaria przygotowania agenta nie zalicza próby.
