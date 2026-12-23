@@ -136,3 +136,41 @@ W pełnej próbie sekwencyjnej każde z Ads i Stream przeszło ze starszego wari
 Niezależna próba ręczna wymaga zależności Node, lokalnego silnika Docker i dostępnego lokalnie obrazu Oracle Free z digestem wskazanym w `infra/federation/oracle.mjs`. Z katalogu głównego repozytorium wykonaj `npm --prefix infra/federation run compile`, następnie `node tests/shutdown-oracle.mjs`. Test korzysta z osobnego, jednorazowego kontenera i losowych portów loopback. Hasło przekazuje procesowi potomnemu przez IPC. Adapter testowy tworzy pulę z zerowym minimum i krótkim czasem bezczynności, dzięki czemu nie zmienia listy dozwolonych adresów w aplikacji. Zamknięcie puli uruchamianej przez produkcyjny punkt wejścia sprawdza osobno próba podów.
 
 Proces Ads uruchamia rzeczywiste kontrolery lokalnego demo. Test tworzy rezerwację przez POST /api/decision i blokuje jej wiersz w oddzielnej sesji. POST /api/impression/{token} zatrzymuje się po uzyskaniu blokady kampanii. Trzecia sesja potwierdza ORA-00054 przy SELECT FOR UPDATE NOWAIT. Test wysyła SIGTERM, czeka na wyłączenie nasłuchu i ponownie sprawdza blokadę kampanii. Dopiero wtedy zwalnia wiersz emisji. Wymaga HTTP 201, duplicate=false oraz zakończenia procesu kodem 0. Po wyjściu procesu inna sesja odczytuje wszystkie naliczenia. Oczekiwany jest dokładnie jeden rekord z właściwym tokenem, kosztem 20 000 mikro-PLN i zerowym licznikiem powtórzeń. To syntetyczny scenariusz demo, bez płatności i bez odbioru księgi kampanii v1.
+
+## #92 • opcjonalne HPA dla Ads i Stream
+
+Profil `infra/d15/hpa` dodaje tylko dwa kontrolery autoscaling/v2. Każdy skaluje własny Deployment w zakresie 1–2. Cel 40% z żądania 100m CPU na pod i stabilizacja redukcji przez 45 s służą krótkiej próbie lokalnej. Przy dwóch replikach obu usług sprawdź zapas połączeń do Oracle. Hub pozostaje poza próbą, bo ruch odczytu stanu usług nie wywołuje integracji. Brakuje podstaw do doboru progów JVM.
+
+1. Wykonaj `python3 infra/d15/check.py` i przygotuj jednorazową VM K3s o nazwie hosta i węzła `pp-hpa` z domyślną siecią usług 10.43.0.0/16, Metrics Server i Pythonem 3. Uruchom profil bazowy jak wyżej. Wystarczą Deploymenty Ads i Stream, gotowy Oracle oraz usługi i polityki sieciowe. Sprawdź dostępność pomiarów obu podów przez `"${k[@]}" top pods`.
+2. Zakończ ręczne próby skalowania. Podczas pracy kontrolerów nie używaj scale i nie stosuj ponownie manifestów Deployment z liczbą replik. Z katalogu repozytorium wykonaj `kubectl kustomize infra/d15/hpa | "${k[@]}" create -f -`. Zmiennej k używaj wyłącznie po potwierdzeniu prywatnego kontekstu i przestrzeni pp-d15.
+3. Uruchom poniższy test **wewnątrz VM**. Wymaga dostępu do lokalnego K3s przez sudo bez pytania o hasło. Przekaż do VM sam skrypt z repozytorium. Zachowaj raport prywatnie. Przy braku metryk lub stabilnej repliki początkowej próba zakończy się błędem przed ruchem.
+
+```bash
+umask 077
+python3 scripts/hpa-smoke.py > hpa-report.jsonl && tail -1 hpa-report.jsonl
+```
+
+Skrypt odpytuje obydwa ClusterIP z właściwym Host, maksymalnie 100 żądań/s na ścieżkę. Dla Ads wymaga GET /api/health, kodu 200 oraz informacji o Oracle i wersji schematu. Dla Stream sprawdza GET /media/film.webm, zakres 0–63, kod 206, długość 64 bajtów i sygnaturę EBML. Równolegle wymaga GET /api/health Stream z kodem 200 oraz potwierdzeniem usługi i Oracle. Każdy etap ma limit 180 s plus czas końcowego odczytu. Wymagaj kodu wyjścia 0 i PASS. W raporcie muszą być widoczne odczyty CPU, dwa różne czasy skalowania na usługę oraz sekwencja 1 → 2 → 1 dla replik bieżących, żądanych i dostępnych. Przy niepowodzeniu odczytaj `"${k[@]}" describe hpa` i stan podów. Błędne odpowiedzi przerywają próbę. Test mierzy reakcję na ruch techniczny, nie przepustowość decyzji, rozkład żądań między podami ani ciągłość odtwarzania.
+
+Po próbie usuń oba własne HPA przez `"${k[@]}" delete hpa pp-ads pp-stream`. W razie potrzeby przywróć po jednej replice przez scale i sprawdź rollout status obu usług. Dopiero wtedy wykonuj ręczne próby awarii lub usuwaj środowisko.
+
+Wstępna próba obciążania /api/health na obu usługach zakończyła się błędem Stream. W logach pojawiły się NJS-511 i ORA-12516. W wersji 83f3f13 funkcja streamHealth otwierała osobne połączenie z Oracle na każde żądanie. Po próbie pojedyncze wywołanie znów zwróciło 200. Potrzebna jest oddzielna diagnostyka dostępności połączeń pod obciążeniem. Odczyt filmu w scenariuszu HPA nie rozstrzyga tej kwestii.
+
+### Wyniki K3s v1.37.4+k3s1, 23 grudnia 2026
+
+W prywatnej VM QEMU z 4 vCPU i 8 GiB RAM uruchomiono Oracle Free oraz obie usługi Node. Obraz testowy zawierał build z archiwum 83f3f13 na lokalnej bazie pp-ads:lab9-746a909. Dwa strumienie ruchu (Ads health i zakres filmu) zakończyły się odpowiednio 4477 i 4476 poprawnymi odpowiedziami. Oba HPA przeszły 1 → 2 → 1. Test nie obejmował równoległej sondy Stream.
+
+Po dodaniu puli połączeń Stream wdrożono lokalny build roboczy na tagach pp-ads:hpa-0fa25a57 i pp-stream:hpa-0fa25a57. W obu podach potwierdzono sumę SHA-256 pliku dist/apps/api/main.js `0fa25a57f39e39e21db52d32c3dbf05e8d3aa91a8ea62a1b3194606377faa295`. To oznaczenie pliku, nie identyfikator commitu. Pełny test trzech ścieżek zakończył się wynikiem PASS.
+
+| Pomiar | Ads | Stream |
+|---|---:|---:|
+| Poprawne odpowiedzi /api/health | 4482 | 4440 |
+| Poprawne zakresy filmu | — | 4481 |
+| Dostępne repliki po 45 s ruchu | 2 | 2 |
+| CPU względem żądania w tym pomiarze | 82% | 155% |
+| Dostępne repliki 78 s po zakończeniu ruchu | 1 | 1 |
+| CPU w końcowym pomiarze | 1% | 2% |
+
+W próbkach logów wszystkich czterech podów aplikacji nie znaleziono ORA-, NJS-, ERROR ani komunikatu Report refresh failed. Końcowe pody miały po zero restartów. Te obserwacje nie potwierdzają poprawności rozliczeń ani pracy z kolejką zadań raportowych pod obciążeniem. Hub nie uczestniczył w próbie.
+
+Po poprawce odbudowy projekcji wykonano rolling update Ads do pp-ads:hpa-03dbf52a3b. Sprawdzono skrót pliku reporting.js w podzie. Powtórzenie zakończyło się PASS. Obie usługi miały dwie dostępne repliki po 49 s i jedną po 78 s od końca ruchu. Poprawne odpowiedzi obejmowały 4889 sond Ads, 4890 zakresów filmu i 4890 sond Stream.

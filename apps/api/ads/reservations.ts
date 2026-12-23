@@ -31,14 +31,22 @@ state varchar2(10) default 'held' not null check(state in ('held','spent','relea
     "create index if not exists ad_hold_balance on ad_hold(campaign_id,state,expires_ms)",
   );
   await c.execute(
+    "create index if not exists ad_hold_contacts on ad_hold(session_id,campaign_id,created_ms)",
+  );
+  await c.execute(
     `create table if not exists ad_outbox(occurrence varchar2(36) primary key references ad_hold(occurrence),event_type varchar2(32) not null,created_ms number(16) not null)`,
   );
 }
+const held = "a.state='held' and a.expires_ms>:stamp";
 const active = "(a.state='spent' or (a.state='held' and a.expires_ms>:stamp))";
 export async function balance(c: db.Connection, id: string, now: number) {
   const row = (
     await c.execute<[number, number]>(
-      `select nvl(sum(micros),0),nvl(sum(case when day_key=:today then micros else 0 end),0) from ad_hold a where a.campaign_id=:id and ${active}`,
+      `select nvl((select spent_micros from ad_balance where campaign_id=:id),0)+pending.total,
+ nvl((select spent_micros from ad_daily where campaign_id=:id and day_key=:today),0)+pending.today_total
+ from (select nvl(sum(a.micros),0) total,
+ nvl(sum(case when a.day_key=:today then a.micros else 0 end),0) today_total
+ from ad_hold a where a.campaign_id=:id and ${held}) pending`,
       { id, today: businessDay(now), stamp: now },
     )
   ).rows?.[0];
@@ -86,10 +94,15 @@ async function candidates(
  order by h.id fetch first 501 rows only
  ), totals as (
  select a.campaign_id,sum(a.micros) used_total,
- sum(case when a.day_key=:today then a.micros else 0 end) used_day,
- count(case when a.session_id=:sid and a.created_ms>:cutoff then 1 end) hits
- from ad_hold a join eligible e on e.id=a.campaign_id where ${active} group by a.campaign_id)
- select e.payload,nvl(t.used_total,0),nvl(t.used_day,0),nvl(t.hits,0),b.origin_ms,b.baseline from eligible e left join ad_curve b on b.campaign_id=e.id and b.version=e.version left join totals t on e.id=t.campaign_id`,
+ sum(case when a.day_key=:today then a.micros else 0 end) used_day
+ from ad_hold a join eligible e on e.id=a.campaign_id where ${held} group by a.campaign_id)
+ select e.payload,nvl(t.used_total,0)+nvl(l.spent_micros,0),nvl(t.used_day,0)+nvl(d.spent_micros,0),
+ (select count(*) from ad_hold a where a.campaign_id=e.id and a.session_id=:sid
+ and a.created_ms>:cutoff and ${active}),b.origin_ms,b.baseline
+ from eligible e left join ad_curve b on b.campaign_id=e.id and b.version=e.version
+ left join totals t on e.id=t.campaign_id
+ left join ad_balance l on l.campaign_id=e.id
+ left join ad_daily d on d.campaign_id=e.id and d.day_key=:today`,
         {
           today: businessDay(now),
           sid: context.session,
@@ -177,7 +190,8 @@ export async function forecast(c: db.Connection, id: string, now = Date.now()) {
   const row = (
     await c.execute<[string, number, number, number]>(
       `select r.payload,b.origin_ms,b.baseline,
- (select nvl(sum(a.micros),0) from ad_hold a where a.campaign_id=h.id and ${active})
+ nvl((select spent_micros from ad_balance where campaign_id=h.id),0)+
+ (select nvl(sum(a.micros),0) from ad_hold a where a.campaign_id=h.id and ${held})
  from house_campaign h join house_revision r on h.id=r.campaign_id and h.version=r.version
  join ad_curve b on h.id=b.campaign_id and h.version=b.version where h.id=:id`,
       { id, stamp: now },

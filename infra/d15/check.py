@@ -85,3 +85,29 @@ assert [policy for policy in policies if policy["podSelector"] == hub] == [{
     "ingress": [{"from": [{"podSelector": stream}], "ports": [{"port": 18093}]}],
 }], "Hub must accept Stream only"
 print("D15 offline topology OK")
+
+# HPA is opt-in. Manual chaos and rollout tests own the base replica counts.
+assert not specs("HorizontalPodAutoscaler")
+profile = root / "infra/d15/hpa"
+assert profile.is_dir(), "missing opt-in HPA profile"
+rendered = subprocess.check_output(
+    ["kubectl", "kustomize", str(profile)], env={**os.environ, "KUBECONFIG": os.devnull}
+)
+resources = list(yaml.safe_load_all(rendered))
+assert len(resources) == 2
+autoscalers = specs("HorizontalPodAutoscaler")
+assert autoscalers.keys() == {"pp-ads", "pp-stream"}
+for item in resources:
+    assert item["apiVersion"] == "autoscaling/v2"
+    assert item["metadata"]["namespace"] == "pp-d15"
+    name = item["metadata"]["name"]
+    spec = autoscalers[name]
+    assert spec["scaleTargetRef"] == dict(apiVersion="apps/v1", kind="Deployment", name=name)
+    assert (spec["minReplicas"], spec["maxReplicas"]) == (1, 2)
+    assert spec["behavior"]["scaleDown"]["stabilizationWindowSeconds"] == 45
+    assert spec["metrics"] == [dict(type="Resource", resource=dict(
+        name="cpu", target=dict(type="Utilization", averageUtilization=40)
+    ))]
+    for container in deployments[name]["template"]["spec"]["containers"]:
+        assert container["resources"]["requests"]["cpu"] == "100m"
+print("D15 offline autoscaling OK")

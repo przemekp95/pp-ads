@@ -171,8 +171,7 @@ test("isolated Oracle ledger", async (t) => {
           db.Connection.prototype,
           "execute",
           async function (sql, ...args) {
-            if (sql.includes("left join ad_settlement"))
-              throw Error("lost report");
+            if (sql.includes("join ad_balance b")) throw Error("lost report");
             return exec.call(this, sql, ...args);
           },
         );

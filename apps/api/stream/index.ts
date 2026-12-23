@@ -4,12 +4,29 @@ import { BreakIssuer } from "./break.js";
 import { Controller, Get, Module, NotFoundException } from "@nestjs/common";
 import db from "oracledb";
 import { film } from "../../../packages/contracts/index.js";
-function connection() {
-  return db.getConnection({
-    user: "PP_STREAM",
-    password: process.env.STREAM_PASS,
-    connectString: localOracle(process.env.PP_DB_CONNECT),
-  });
+let streamPool: Promise<db.Pool> | undefined;
+export async function closeStreamPool() {
+  await (await streamPool)?.close(5);
+  streamPool = undefined;
+}
+async function connection() {
+  streamPool ??= db
+    .createPool({
+      user: "PP_STREAM",
+      password: process.env.STREAM_PASS,
+      connectString: localOracle(process.env.PP_DB_CONNECT),
+      poolAlias: "stream_local",
+      poolMin: 0,
+      poolMax: 4,
+      poolTimeout: 5,
+      queueMax: 32,
+      queueTimeout: 2000,
+    })
+    .catch((error) => {
+      streamPool = undefined;
+      throw error;
+    });
+  return (await streamPool).getConnection();
 }
 export async function streamHealth() {
   const c = await connection();

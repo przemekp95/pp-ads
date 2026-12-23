@@ -39,6 +39,19 @@ sed -n 's/^DB_PASS=/APP_USER_PASSWORD=/p' "$dir/ads.env" >"$dir/docker.env"
 oracle=$(docker run -d --pull never --env-file "$dir/docker.env" -e APP_USER=PP_DEMO -e ORACLE_RANDOM_PASSWORD=yes -p 127.0.0.1:1521:1521 "$(awk '/image:/{print $2}' compose.yaml)")
 for _ in {1..120}; do docker exec "$oracle" healthcheck.sh >/dev/null 2>&1 && break; sleep 1; done
 docker exec "$oracle" healthcheck.sh
+if [[ ${PP_NESS_IO:-} == direct ]]; then
+ docker exec -i "$oracle" sqlplus -s -L / as sysdba >"$dir/direct-io" <<'SQL'
+whenever sqlerror exit failure
+show parameter filesystemio_options
+alter system set filesystemio_options='SETALL' scope=spfile;
+shutdown immediate
+startup
+show parameter filesystemio_options
+exit
+SQL
+ grep -Eq "^filesystemio_options[[:space:]]+string[[:space:]]+SETALL" "$dir/direct-io"
+ docker exec "$oracle" healthcheck.sh
+fi
 grep ^STREAM_PASS "$dir/stream.env" | bash scripts/stream-bootstrap.sh | docker exec -i "$oracle" sqlplus -s -L / as sysdba >"$dir/bootstrap"
 for name in media-library ingest webhook editorial delivery publication; do
  { echo 'whenever sqlerror exit failure rollback'; echo 'alter session set container=FREEPDB1;'; cat "scripts/$name.sql"; } | docker exec -i "$oracle" sqlplus -s -L / as sysdba >"$dir/$name"
