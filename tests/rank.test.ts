@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { rank, type Candidate } from "../apps/api/ads/rank.js";
+import type { BreakContext } from "../packages/contracts/break.js";
+import type { House } from "../packages/contracts/house.js";
+
+const target = {
+  publisher: "PP Stream",
+  category: "science",
+  placement: "pre-roll",
+  content: "orbita",
+};
+const context: BreakContext = {
+  ...target,
+  session: "s",
+  occurrence: "o",
+  rights: true,
+  scope: "session",
+  expires: 3000,
+  maxSeconds: 10,
+  codecs: ["vp9"],
+};
+const house: House = {
+  ...target,
+  name: "PP",
+  id: "campaign-one",
+  version: 4,
+  status: "running",
+  author: "author",
+  actor: "author",
+  updated: new Date(0).toISOString(),
+  spot: "spot-one",
+  start: new Date(1000).toISOString(),
+  end: new Date(2000).toISOString(),
+  priority: 3,
+  cpm: 100,
+  budget: 10000,
+  daily: 5000,
+  pace: "even",
+  cap: 2,
+  url: "https://pp.example/",
+};
+const candidate: Candidate = {
+  house,
+  spent: 9000,
+  dailySpent: 4000,
+  contacts: 1,
+};
+const fill = { fill: true, campaign: house.id, version: 4, spot: house.spot };
+test("includes start, last available contact and exact remaining impression cost", () => {
+  assert.deepEqual(rank(context, [candidate], 1000).result, fill);
+});
+function reject(c = context, a = candidate, now = 1500) {
+  const out = rank(c, [a], now);
+  assert.deepEqual(out.result, { fill: false });
+  assert.ok(out.reason && !out.reason.includes(house.id));
+}
+test("rejects expired, unlicensed, incompatible and unscoped breaks", () => {
+  for (const patch of [
+    { expires: 1500 },
+    { rights: false },
+    { scope: "none" as const },
+    { session: "" },
+    { maxSeconds: 9 },
+    { codecs: ["av1"] },
+  ])
+    reject({ ...context, ...patch });
+  reject(
+    { ...context, publisher: "other" },
+    { ...candidate, house: { ...house, publisher: "other" } },
+  );
+});
+test("rejects non-running, absent spot, invalid times and mismatched targets", () => {
+  for (const status of ["paused", "draft", "approved", "ended"] as const)
+    reject(context, { ...candidate, house: { ...house, status } });
+  for (const patch of [
+    { spot: null },
+    { publisher: "other" },
+    { placement: "mid-roll" },
+    { content: "other" },
+    { category: "other" },
+  ])
+    reject(context, { ...candidate, house: { ...house, ...patch } });
+  reject(context, candidate, 999);
+  reject(context, candidate, 2000);
+});
+test("checks total, daily and session limits separately", () => {
+  for (const patch of [{ spent: 9001 }, { dailySpent: 4001 }, { contacts: 2 }])
+    reject(context, { ...candidate, ...patch });
+});
+const other = { ...candidate, house: { ...house, id: "campaign-two" } };
+test("priority precedes absolute pacing deficit and skips exhausted campaigns", () => {
+  for (const loser of [
+    { ...other, spent: 4000, house: { ...other.house, priority: 2 } },
+    { ...other, house: { ...other.house, budget: 12000 }, spent: 10001 },
+    { ...other, house: { ...other.house, priority: 100 }, contacts: 2 },
+  ])
+    assert.deepEqual(rank(context, [loser, candidate], 1500).result, fill);
+  assert.deepEqual(
+    rank(
+      context,
+      [
+        { ...other, spent: 6000 },
+        { ...candidate, house: { ...house, pace: "fast" } },
+      ],
+      1500,
+    ).result,
+    fill,
+  );
+});
+test("ties are stable per occurrence regardless of storage order", () => {
+  const winners = new Set();
+  for (let i = 0; i < 32; i++) {
+    const c = { ...context, occurrence: String(i) };
+    const a = rank(c, [candidate, other], 1500);
+    assert.deepEqual(rank(c, [other, candidate], 1500), a);
+    assert.ok(a.result.fill);
+    winners.add(a.result.campaign);
+  }
+  assert.equal(winners.size, 2);
+});

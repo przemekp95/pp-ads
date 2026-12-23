@@ -11,3 +11,10 @@ if [[ ! -e .local/roles.env ]]; then
   done
   ln "$tmp" .local/roles.env
 fi
+if [[ ! -e .local/issuer.env ]]; then
+  tmpIssuer=$(mktemp .local/issuer.XXXXXX)
+  token=$(openssl rand -hex 32)
+  printf 'ISSUER_KEY=%s\n' "$token" >"$tmpIssuer"
+  ln "$tmpIssuer" .local/issuer.env
+  rm -f "$tmpIssuer"
+fi

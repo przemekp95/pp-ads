@@ -1,7 +1,37 @@
 import { decision, impressionUrl } from "../../../packages/contracts/index.js";
 import { Play, MonitorPlay, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-export function Player({ stream }: { stream: boolean }) {
+import type { Result, Signed } from "../../../packages/contracts/break.js";
+
+async function avodSpot(video: HTMLVideoElement) {
+  const signal = AbortSignal.timeout(3000);
+  async function post(path: string, body: unknown) {
+    const response = await fetch(`/api/v1/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!response.ok) throw Error();
+    return response;
+  }
+  const signed: Signed = await (
+    await post("stream/break", {
+      vp9: Boolean(video.canPlayType('video/webm; codecs="vp9"')),
+    })
+  ).json();
+  const result: Result = await (await post("decisions", signed)).json();
+  if (result.fill !== true) return;
+  return (await post("decisions/media", signed)).blob();
+}
+
+export function Player({
+  stream,
+  avod = false,
+}: {
+  stream: boolean;
+  avod?: boolean;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const [viewer, choose] = useState("A");
   const [xml, show] = useState("");
@@ -52,29 +82,42 @@ export function Player({ stream }: { stream: boolean }) {
     status("Decyzja…");
     why("");
     try {
-      const r = await fetch("/api/decision", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ viewer }),
-        signal: AbortSignal.timeout(400),
-      });
-      if (!r.ok || v !== video.current) throw Error();
-      const data = decision(await r.json());
-      if (data.reason !== undefined) {
-        why(data.reason);
-        return film();
+      let media: string;
+      let url: string | undefined;
+      if (avod) {
+        const spot = await avodSpot(v);
+        if (v !== video.current) return;
+        if (!spot) return film();
+        media = URL.createObjectURL(spot);
+      } else {
+        const r = await fetch("/api/decision", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ viewer }),
+          signal: AbortSignal.timeout(400),
+        });
+        if (!r.ok || v !== video.current) throw Error();
+        const data = decision(await r.json());
+        if (data.reason !== undefined) {
+          why(data.reason);
+          return film();
+        }
+        const doc = new DOMParser().parseFromString(
+          data.xml,
+          "application/xml",
+        );
+        const file = doc.querySelector("MediaFile")?.textContent;
+        if (file !== `${location.origin}/media/spot.webm`) throw Error();
+        show(data.xml);
+        why("Rezerwacja");
+        media = file;
+        url = impressionUrl(
+          doc.querySelector("Impression")?.textContent,
+          location.origin,
+        );
       }
-      const doc = new DOMParser().parseFromString(data.xml, "application/xml");
-      const media = doc.querySelector("MediaFile")?.textContent;
-      if (media !== `${location.origin}/media/spot.webm`) throw Error();
-      show(data.xml);
-      why("Rezerwacja");
-      status("Reklama · 10 s");
+      status(avod ? "Reklama" : "Reklama · 10 s");
       v.src = media;
-      const url = impressionUrl(
-        doc.querySelector("Impression")?.textContent,
-        location.origin,
-      );
       let active = true;
       let timer: number;
       const arm = () => {
@@ -84,16 +127,24 @@ export function Player({ stream }: { stream: boolean }) {
           film();
         }, 3000);
       };
-      const frame = v.requestVideoFrameCallback(() => {
-        if (active && v === video.current && v.currentSrc === media) {
-          remember(url);
-          void confirm(url, loss);
-        }
-      });
+      const frame = avod
+        ? undefined
+        : v.requestVideoFrameCallback(() => {
+            if (
+              url &&
+              active &&
+              v === video.current &&
+              v.currentSrc === media
+            ) {
+              remember(url);
+              void confirm(url, loss);
+            }
+          });
       cleanup.current = () => {
         active = false;
         clearTimeout(timer);
-        v.cancelVideoFrameCallback(frame);
+        if (frame !== undefined) v.cancelVideoFrameCallback(frame);
+        if (avod) URL.revokeObjectURL(media);
         v.ontimeupdate = null;
         v.onpause = null;
         v.onplay = null;
@@ -123,7 +174,8 @@ export function Player({ stream }: { stream: boolean }) {
     <section className="player">
       <h2>
         <MonitorPlay />
-        Podgląd emisji <span>CSAI · Pre-roll 10 s</span>
+        Podgląd emisji{" "}
+        <span>{avod ? "AVOD · Pre-roll" : "CSAI · Pre-roll 10 s"}</span>
       </h2>
       <div className="screen">
         <video
@@ -147,18 +199,20 @@ export function Player({ stream }: { stream: boolean }) {
         )}
       </div>
       <div className="bar">
-        <select
-          aria-label="Sesja"
-          disabled={busy}
-          value={viewer}
-          onChange={(e) => choose(e.target.value)}
-        >
-          {["A", "B", "C"].map((s) => (
-            <option key={s} value={s}>
-              Sesja {s}
-            </option>
-          ))}
-        </select>
+        {!avod && (
+          <select
+            aria-label="Sesja"
+            disabled={busy}
+            value={viewer}
+            onChange={(e) => choose(e.target.value)}
+          >
+            {["A", "B", "C"].map((s) => (
+              <option key={s} value={s}>
+                Sesja {s}
+              </option>
+            ))}
+          </select>
+        )}
         <button
           type="button"
           className="primary"
@@ -173,26 +227,28 @@ export function Player({ stream }: { stream: boolean }) {
           {!stream && reason ? ` · ${reason}` : ""}
         </span>
       </div>
-      <div className="bar extras">
-        <label>
-          <input
-            type="checkbox"
-            checked={loss}
-            disabled={busy}
-            onChange={(e) => simulate(e.target.checked)}
-          />{" "}
-          Symuluj utratę odpowiedzi
-        </label>
-        <button
-          type="button"
-          className="retry"
-          disabled={!last || busy}
-          onClick={() => confirm(last)}
-        >
-          <RefreshCw />
-          Ponów potwierdzenie
-        </button>
-      </div>
+      {!avod && (
+        <div className="bar extras">
+          <label>
+            <input
+              type="checkbox"
+              checked={loss}
+              disabled={busy}
+              onChange={(e) => simulate(e.target.checked)}
+            />{" "}
+            Symuluj utratę odpowiedzi
+          </label>
+          <button
+            type="button"
+            className="retry"
+            disabled={!last || busy}
+            onClick={() => confirm(last)}
+          >
+            <RefreshCw />
+            Ponów potwierdzenie
+          </button>
+        </div>
+      )}
       {stream && (
         <div className="info">
           <strong>O filmie</strong>Trzy planety krążą wokół wspólnej gwiazdy.
