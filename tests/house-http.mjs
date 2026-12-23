@@ -82,3 +82,8 @@ assert.deepEqual(
 );
 assert.equal(history[3].actor, "reviewer");
 console.log("Role, version race, spot, transitions, audit OK");
+assert.equal(
+  (await request("/00000000-0000-4000-8000-000000000001/history", author))
+    .status,
+  404,
+);

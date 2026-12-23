@@ -42,6 +42,12 @@ try {
     await page.getByRole("button", { name: new RegExp(name) }).click();
   }
   await reopen(process.env.REVIEWER_TOKEN);
+  await page.getByLabel("Priorytet").fill("99");
+  await page.getByRole("button", { name: new RegExp(name) }).click();
+  await page.waitForFunction(
+    () => !document.querySelector("fieldset").disabled,
+  );
+  assert.equal(await page.getByLabel("Priorytet").inputValue(), "3");
   await click("Zatwierdź");
   await version(4);
   await reopen(process.env.AUTHOR_TOKEN);

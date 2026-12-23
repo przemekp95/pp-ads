@@ -70,6 +70,8 @@ try {
     updated: draft.updated,
   });
   await assert.rejects(getHouse(randomUUID()), { status: 404 });
+  await assert.rejects(listHouse(0, 20, randomUUID()), { status: 404 });
+  assert.deepEqual(await listHouse(99, 20, id), []);
   await assert.rejects(readSpot(id), { status: 404 });
   const uploads = [Buffer.alloc(70001, 1), Buffer.alloc(70002, 2)];
   const race = await Promise.allSettled(

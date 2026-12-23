@@ -83,15 +83,22 @@ export async function listHouse(
 ): Promise<House[]> {
   return transaction(async (c) => {
     const page = { skipRows: offset, takeRows: Math.min(limit, 50) };
+    const pagination = " offset :skipRows rows fetch next :takeRows rows only";
     const query =
       historyId === undefined
-        ? `select r.payload from ${current} order by h.created_seq desc`
-        : "select payload from house_revision where campaign_id=:id order by version desc";
+        ? `select r.payload from ${current} order by h.created_seq desc` +
+          pagination
+        : `select p.payload from house_campaign h outer apply (
+select payload,version from house_revision where campaign_id=h.id order by version desc ${pagination}
+) p where h.id=:id order by p.version desc`;
     const result = await c.execute<[string]>(
-      `${query} offset :skipRows rows fetch next :takeRows rows only`,
+      query,
       historyId === undefined ? page : { ...page, id: historyId },
       options,
     );
+    if (historyId !== undefined && !result.rows?.length)
+      throw new NotFoundException();
+    if (result.rows?.[0]?.[0] === null) return [];
     return (result.rows ?? []).map(([payload]) => JSON.parse(payload));
   });
 }
