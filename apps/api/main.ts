@@ -1,3 +1,4 @@
+import { Campaign, migrate } from "./campaign.js";
 import "reflect-metadata";
 import { Module, Controller, Get } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
@@ -9,11 +10,27 @@ class Api {
     return health();
   }
 }
-@Module({ controllers: [Api] })
+@Module({ controllers: [Api, Campaign] })
 class App {}
 async function start() {
   await connect();
+  await migrate();
   const app = await NestFactory.create(App);
+  app.use(
+    (
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      const origin = "http://127.0.0.1:4317";
+      if (
+        req.headers.host !== "127.0.0.1:4317" ||
+        (req.method === "POST" && req.headers.origin !== origin)
+      )
+        return res.sendStatus(403);
+      next();
+    },
+  );
   app.use(express.static("dist/web"));
   await app.listen(4317, "127.0.0.1");
 }
