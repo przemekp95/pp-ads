@@ -1,0 +1,30 @@
+name: Classify pipeline impact
+description: Determine additional tests and images from the checked-out Git diff.
+outputs:
+  exclusion:
+    description: Optional deployment exclusion independent of verification.
+    value: ${{ steps.plan.outputs.exclusion }}
+  documentation:
+    description: Only explicitly mapped Markdown documentation changed.
+    value: ${{ steps.plan.outputs.documentation }}
+  playwright:
+    description: Run additional browser tests.
+    value: ${{ steps.plan.outputs.playwright }}
+  integration:
+    description: Run additional integration tests.
+    value: ${{ steps.plan.outputs.integration }}
+  backup:
+    description: Rehearse database restore.
+    value: ${{ steps.plan.outputs.backup }}
+  images:
+    description: JSON array of images to build and smoke-test.
+    value: ${{ steps.plan.outputs.images }}
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        CI_SKIP_DOCS_DEPLOY: ${{ vars.CI_SKIP_DOCS_DEPLOY }}
+        BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+      run: python3 -B .github/scripts/ci-impact.py

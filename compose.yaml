@@ -1,0 +1,22 @@
+name: pp-ads
+services:
+  oracle:
+    image: gvenzl/oracle-free:23-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268
+    ports: ["127.0.0.1:15317:1521"]
+    environment:
+      ORACLE_RANDOM_PASSWORD: "yes"
+      APP_USER: PP_DEMO
+      APP_USER_PASSWORD: ${DB_PASS:?run npm run db}
+    volumes: ["data:/opt/oracle/oradata"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+volumes:
+  data:
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${PP_ADS_SUBNET:-10.231.114.0/28}

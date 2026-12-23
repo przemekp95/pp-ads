@@ -1,0 +1,36 @@
+import db from "oracledb";
+export async function connect() {
+  await db.createPool({
+    user: "PP_DEMO",
+    password: process.env.DB_PASS,
+    connectString: "127.0.0.1:15317/FREEPDB1",
+    poolMin: 1,
+    poolMax: 6,
+  });
+  await transaction(async (c) => {
+    await c.execute(
+      "create table if not exists schema_version (version number primary key)",
+    );
+    await c.execute(
+      "merge into schema_version s using (select 1 v from dual) d on (s.version=d.v) when not matched then insert(version) values(d.v)",
+    );
+  });
+}
+export async function transaction<T>(fn: (c: db.Connection) => Promise<T>) {
+  const c = await db.getConnection();
+  try {
+    const value = await fn(c);
+    await c.commit();
+    return value;
+  } finally {
+    await c.close();
+  }
+}
+export async function health() {
+  return transaction(async (c) => ({
+    database: "Oracle",
+    version: (
+      await c.execute<[number]>("select max(version) from schema_version")
+    ).rows?.[0][0],
+  }));
+}
