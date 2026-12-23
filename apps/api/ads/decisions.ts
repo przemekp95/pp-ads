@@ -1,4 +1,4 @@
-import { migrateLedger, receipt } from "./ledger.js";
+import { migrateLedger, receipt, recordSettlement } from "./ledger.js";
 import type { FinalState } from "./reservations.js";
 import {
   Body,
@@ -12,7 +12,7 @@ import {
 import db from "oracledb";
 import type { Result, Signed } from "../../../packages/contracts/break.js";
 import { verify } from "../../../packages/contracts/sign.js";
-import { transaction } from "./db.js";
+import { transaction, withConnection } from "./db.js";
 import { choose, reserve, migrateHolds } from "./reservations.js";
 
 export function migrateDecisions() {
@@ -53,10 +53,20 @@ async function replay(
 export class Decisions {
   private settle(signed: Signed, target?: FinalState) {
     const { occurrence } = authenticate(signed);
-    return transaction(async (c) => {
+    return withConnection(async (c) => {
       const saved = await replay(c, signed);
       if (!saved?.fill) throw new NotFoundException();
-      return receipt(c, saved.campaign, occurrence, target);
+      if (!target) return receipt(c, saved.campaign, occurrence);
+      const duplicate = await recordSettlement(
+        c,
+        saved.campaign,
+        occurrence,
+        target,
+      );
+      // Release the campaign before reading history. If the read fails, the
+      // same occurrence replays the committed result without charging again.
+      await c.commit();
+      return receipt(c, saved.campaign, occurrence, duplicate);
     });
   }
   @Post("confirm") confirm(@Body() signed: Signed) {
@@ -101,7 +111,7 @@ export class Decisions {
   }
   @Post("media") media(@Body() signed: Signed) {
     authenticate(signed);
-    return transaction(async (c) => {
+    return withConnection(async (c) => {
       const saved = await replay(c, signed);
       if (!saved?.fill) throw new NotFoundException();
       const row = (

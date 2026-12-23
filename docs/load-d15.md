@@ -91,3 +91,24 @@ D0 punkt 02 i sekcja 7 planu zawierają roboczy profil małego wydawcy (500 jedn
 Dla 4 Mb/s dystrybucja rośnie do 400 Gb/s. Przy trafieniach cache 99% dla obiektów o jednakowym rozmiarze i braku łączenia równoległych pobrań do originu trafiłoby średnio 500 GET/s segmentów. Osobno zmierzyć spersonalizowane manifesty SSAI, audio, ponowienia i zimny cache. Nie zakładać takiej skuteczności cache bez pomiaru.
 
 Przed próbą ustalić rozkład kampanii, odsetek reklam i liczbę spotów w bloku. Stopniowo zwiększać ruch z niezależnych generatorów, porównać wspólną kampanię z wieloma kampaniami, oddzielić decyzje od odtwarzania i porównać czas do pierwszej klatki z odtwarzaniem bez reklam. Zmierzyć spóźnione i porzucone żądania, blokady oraz salda po awarii. Przerwać przy rozbieżności kwot lub przeciążeniu generatorów. Próbę pełną wykonać dopiero po uzgodnieniu środowiska i budżetu. Wyników lokalnej pojedynczej przeglądarki nie ekstrapolować jako dowodu pojemności.
+
+## Stopniowanie na syntetycznej historii
+
+Uruchom nowy profil `bash scripts/ness.sh --show` na wolnych portach po kompilacji i przygotowaniu mediów. W drugim terminalu użyj poniższych poleceń, podstawiając dokładny katalog wypisany przez ten proces. Nie łącz z PP_MEASURE, ruchem ręcznym ani innym pomiarem. Wyłącznie jednorazowa baza Ness. Generator dodaje 57 560 historycznych zwolnień jako dane wejściowe do pomiaru, poza licznikami ruchu użytkownika.
+
+```bash
+set -eu
+dir=.local/ness.XXXXXX
+proof_node(){ env -i PATH="$PATH" HOME="$HOME" node --env-file="$dir/ads.env" "$@"; }
+proof_node tests/receipt-cost.mjs
+proof_node tests/load/d15/steps-seed.mjs
+proof_node tests/load/d15/end-check.mjs --progress
+status=0
+bash tests/load/d15/endurance.sh "$dir" --steps || status=$?
+proof_node tests/load/d15/end-check.mjs --progress
+echo "k6 status $status"
+```
+
+Zatrzymaj terminal pokazu przez Ctrl+C po odczycie wyników. Każdy stopień trwa 30 s przy 24 VU, przerwa 3 s. Kolejne kolumny oznaczają cel cykli/s, kod k6, iteracje, błędy kontroli, pominięcia, p50, p95, p99 i maksimum decyzji w ms. Kod 0 wymaga progów z endurance.js. Przerywamy wzrost ruchu po błędzie kontroli, pominięciu lub p95 powyżej 300 ms. Przekroczenie pozostałych progów również oznacza niezaliczony stopień. Nie ignoruj kodu końcowego. W Oracle porównaj zmianę liczby zwolnień z ukończonymi cyklami, potwierdź niezmienioną liczbę obciążeń i saldo, brak held oraz rozbieżności. Raport dla małych próbek sprawdza liczbę wywołań SQL i bajty. Nie wliczaj do przepustowości syntetycznej historii ani 21 zwolnień z próby raportu.
+
+Po zapisaniu sztucznej historii skrypt steps-seed.mjs aktualizuje statystyki AD_HOLD i AD_SETTLEMENT oraz ich indeksów przez scripts/ledger-stats.sql. Sprawdza liczność obu tabel. Jest to osobna operacja utrzymaniowa poza ruchem aplikacji. Wymusza ponowne przygotowanie zależnych zapytań. Nie uruchamiać wewnątrz transakcji biznesowej ani na współdzielonej bazie podczas próby. Przed wprowadzeniem do innego profilu zmierzyć wpływ na małe kampanie i czas ponownego przygotowania planów. Nie wymuszać stałego sposobu łączenia tabel.

@@ -15,3 +15,6 @@ order by c.table_name,c.constraint_name,k.position;
 
 select table_name,index_name,column_position,column_name
 from user_ind_columns order by table_name,index_name,column_position;
+
+select table_name,index_name,column_position,column_expression
+from user_ind_expressions order by table_name,index_name,column_position;

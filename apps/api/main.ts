@@ -1,3 +1,4 @@
+import type { Server } from "node:http";
 import { SessionController } from "./stream/index.js";
 import { closeMediaPool, MediaModule } from "./media/module.js";
 import { resolve } from "node:path";
@@ -5,6 +6,7 @@ import { telemetry } from "../../packages/contracts/telemetry.js";
 import { AdClient, StreamModule, streamHealth } from "./stream/index.js";
 import {
   AdsModule,
+  startExpiry,
   closeAdsPool,
   migrateAds,
   migrateHouse,
@@ -48,8 +50,13 @@ async function start() {
     await migrateHouse();
     await migrateDecisions();
   }
-  const app = await createHttp(mode);
+  let stopExpiry: (() => Promise<void>) | undefined;
+  const app = await createHttp(mode, process.env, () => stopExpiry?.());
   await app.listen(port, listenHost(mode, process.env));
+  if (mode !== "stream") {
+    stopExpiry = startExpiry();
+    (app.getHttpServer() as Server).once("close", stopExpiry);
+  }
 }
 type Profile = "demo" | "ads" | "stream";
 export function listenHost(mode: Profile, env: NodeJS.ProcessEnv) {
@@ -67,6 +74,7 @@ export function serviceProfile(value: string | undefined): Profile {
 export async function createHttp(
   mode: Profile,
   env: NodeJS.ProcessEnv = process.env,
+  stopJobs?: () => Promise<void> | undefined,
 ) {
   const pod = listenHost(mode, env) === "0.0.0.0";
   @Module({
@@ -82,6 +90,10 @@ export async function createHttp(
     rawBody: true,
     logger: import.meta.main ? ["error", "warn", "log"] : false,
   });
+  // Local clients can revisit a socket every 6–24 s (24 VUs at 4–1 cycles/s).
+  // Avoid racing Node’s 5 s idle timeout plus 1 s buffer on a non-retried POST.
+  if (mode !== "demo" && env.PP_PROFILE === "local")
+    (app.getHttpServer() as Server).keepAliveTimeout = 30_000;
   app.use(
     (
       req: express.Request,
@@ -186,8 +198,7 @@ export async function createHttp(
         process.exit(1);
       }, 20_000);
       deadline.unref();
-      void app
-        .close()
+      void Promise.all([stopJobs?.(), app.close()])
         .then(() => (mode === "ads" ? closeAdsPool() : closeMediaPool()))
         .catch(() => {
           console.error("Pod shutdown failed");

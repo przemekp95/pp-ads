@@ -1,3 +1,4 @@
+import { lockedTime, oracleMillis } from "./clock.js";
 import { pacing } from "./pacing.js";
 import { ConflictException } from "@nestjs/common";
 import db from "oracledb";
@@ -45,13 +46,19 @@ export async function balance(c: db.Connection, id: string, now: number) {
   const [spent, daily] = row;
   return { spent, daily };
 }
+async function databaseTime(c: db.Connection) {
+  const stamp = (await c.execute<[number]>(`select ${oracleMillis} from dual`))
+    .rows?.[0][0];
+  if (stamp === undefined) throw Error("Missing database time");
+  return stamp;
+}
 export async function checkLimits(c: db.Connection, next: House) {
-  const { spent, daily } = await balance(c, next.id, Date.now());
+  const { spent, daily } = await balance(c, next.id, await databaseTime(c));
   if (next.budget < spent || next.daily < daily)
     throw new ConflictException("Limit poniżej wykorzystania");
 }
 export async function beginCurve(c: db.Connection, next: House) {
-  const now = Date.parse(next.updated);
+  const now = await databaseTime(c);
   const { spent } = await balance(c, next.id, now);
   await c.execute(
     "insert into ad_curve(campaign_id,version,origin_ms,baseline) values (:id,:v,:origin,:baseline)",
@@ -107,21 +114,23 @@ export async function choose(
   c: db.Connection,
   context: BreakContext,
 ): Promise<Outcome & { hold?: { micros: number; stamp: number } }> {
-  let stamp = Date.now();
+  // Reuse the savepoint round trip so preliminary eligibility also uses
+  // Oracle time. A slow replica must not persist a false no-fill.
+  const initial = await c.execute<{ stamp: number }>(
+    `begin savepoint before_head; select ${oracleMillis} into :stamp from dual; end;`,
+    { stamp: { dir: db.BIND_OUT, type: db.NUMBER } },
+  );
+  if (!initial.outBinds) throw Error("Missing database clock");
+  let stamp = initial.outBinds.stamp;
   let list = await candidates(c, context, stamp);
   if (list.length > 500) return { result: { fill: false }, reason: "capacity" };
   let selected = rank(context, list, stamp);
   if (!selected.result.fill) return selected;
-  await c.execute("savepoint before_head");
   // The same head serializes budget and contact changes. Never hold two heads.
   for (let attempt = 0; attempt < 3; attempt++) {
     if (!selected.result.fill) return selected;
     const id = selected.result.campaign;
-    await c.execute(
-      "select version from house_campaign where id=:id for update wait 1",
-      { id },
-    );
-    stamp = Date.now();
+    stamp = await lockedTime(c, id, 1);
     list = await candidates(c, context, stamp);
     if (list.length > 500)
       return { result: { fill: false }, reason: "capacity" };

@@ -23,11 +23,16 @@ export async function connect() {
   });
 }
 export async function transaction<T>(fn: (c: db.Connection) => Promise<T>) {
-  const c = await db.getConnection();
-  try {
+  return withConnection(async (c) => {
     const value = await fn(c);
     await c.commit();
     return value;
+  });
+}
+export async function withConnection<T>(fn: (c: db.Connection) => Promise<T>) {
+  const c = await db.getConnection();
+  try {
+    return await fn(c);
   } finally {
     await c.close();
   }

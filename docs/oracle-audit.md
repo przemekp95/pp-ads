@@ -22,3 +22,5 @@ Zestaw kolumn FK nie stanowi początku żadnego indeksu dla AD_HOLD → HOUSE_RE
 ## Pomiary planów
 
 Lista kampanii użyła HOUSE_TENANT_PAGE malejąco. W małej historii wystąpił pełny odczyt HOUSE_REVISION. Szczegóły w [pomiarze federacji](federation.md). Lokalny raport odczytywał AD_HOLD i wyszukiwał AD_SETTLEMENT po kluczu. W osobnej syntetycznej próbie dla 10 rekordów mediany automatycznego planu, hash join i nested loops wyniosły odpowiednio 0,33 / 0,61 / 0,31 ms, dla 60 tys. 21,95 / 13,06 / 42,92 ms. Wyniki zależą od rozkładu i stanu cache. Nie narzucono hintu. Test nie obejmuje wszystkich zapytań Stream.
+
+Po tym pomiarze dodano indeks funkcyjny AD_HOLD_DUE na terminie otwartej rezerwacji. Nie zmieniono kluczy ani kolumn biznesowych. Indeksu funkcyjnego należy szukać także w USER_IND_EXPRESSIONS. Dalsze próby są opisane w [wynikach stopniowania](steps-results.md).
