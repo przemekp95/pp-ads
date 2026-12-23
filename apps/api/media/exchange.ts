@@ -93,8 +93,9 @@ export function reconcile(before: Entry, incoming: Entry) {
   const differences = compare(revision(before), revision(incoming));
   const a = before.data.rights,
     b = incoming.data.rights;
-  const from = a.from > b.from ? a.from : b.from;
-  const until = a.until < b.until ? a.until : b.until;
+  // Validated YYYY-MM-DD strings sort chronologically without numeric coercion.
+  const [, from] = [a.from, b.from].sort();
+  const [until] = [a.until, b.until].sort();
   return {
     differences,
     editorial: differences.filter((key) => key !== "rights"),
