@@ -45,6 +45,8 @@ jobs:
         run: python3 -B .github/scripts/reuse-pr-checks.py
       - id: impact
         uses: ./.github/actions/classify-impact
+        env:
+          CI_SKIP_DOCS_DEPLOY: ${{ vars.CI_SKIP_DOCS_DEPLOY }}
       - name: Documentation only - no deployment
         if: github.event_name == 'push' && vars.CI_SKIP_DOCS_DEPLOY == 'true' && steps.impact.outputs.documentation == 'true'
         run: echo 'Documentation only - no deployment' >> "$GITHUB_STEP_SUMMARY"
