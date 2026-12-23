@@ -123,3 +123,27 @@ button:disabled {
     flex-wrap: wrap;
   }
 }
+video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  border-radius: 12px;
+  background: #102039;
+  margin: 14px 0;
+}
+.bar {
+  font-size: 14px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+summary {
+  cursor: pointer;
+  margin-top: 12px;
+  color: #134fc1;
+}
+pre {
+  overflow: auto;
+  background: #102039;
+  color: white;
+  padding: 12px;
+}

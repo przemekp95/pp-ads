@@ -1,3 +1,4 @@
+import { Player } from "./Player.js";
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useState } from "react";
 import "./style.css";
@@ -129,6 +130,7 @@ function App() {
                 </button>
               </form>
             </section>
+            <Player key={revision} />
           </div>
         )}
       </main>
