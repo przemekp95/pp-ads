@@ -11,7 +11,8 @@
     "start": "PP_PROFILE=local node --env-file=.local/db.env dist/apps/api/main.js",
     "db": "bash scripts/db.sh",
     "demo": "npm run db && npm run media && npm run build && npm start",
-    "media": "bash scripts/media.sh && ffmpeg -loglevel error -y -ss 2 -i .local/media/film.webm -frames:v 1 .local/media/cover.jpg"
+    "media": "bash scripts/media.sh && ffmpeg -loglevel error -y -ss 2 -i .local/media/film.webm -frames:v 1 .local/media/cover.jpg",
+    "e2e": "node tests/health.mjs && node tests/form.mjs && node tests/play.mjs && node tests/concurrency.mjs && node --env-file=.local/db.env tests/demo.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.6",

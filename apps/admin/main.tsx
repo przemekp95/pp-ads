@@ -1,3 +1,4 @@
+import { Report } from "./Report.js";
 import { Player } from "./Player.js";
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useState } from "react";
@@ -5,7 +6,7 @@ import "./style.css";
 type Settings = { budget: number; cpm: number; cap: number };
 export async function api(path: string, data?: unknown) {
   const r = await fetch(
-    "/api/" + path,
+    `/api/${path}`,
     data === undefined
       ? {}
       : {
@@ -74,6 +75,7 @@ function App() {
         <div role="status">{message}</div>
         {settings && (
           <div data-ready className="layout">
+            <Report key={`report-${revision}`} budget={settings.budget} />
             <section>
               <p>01 / WARUNKI EMISJI</p>
               <form

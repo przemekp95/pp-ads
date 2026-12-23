@@ -17,7 +17,7 @@ try {
     p.waitForFunction(
       (n) => {
         const v = document.querySelector("video");
-        return v?.currentSrc.endsWith(n + ".webm") && v.currentTime > 0.1;
+        return v?.currentSrc.endsWith(`${n}.webm`) && v.currentTime > 0.1;
       },
       name,
       { timeout: 15000 },
