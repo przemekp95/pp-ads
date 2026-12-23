@@ -16,4 +16,8 @@ then
 fi
 
 unset bootstrap DB_PASS STREAM_PASS
+{
+  printf '%s\n' 'whenever sqlerror exit failure rollback' 'alter session set container=FREEPDB1;'
+  cat scripts/media-library.sql
+} | docker compose --env-file .local/db.env exec -T oracle sqlplus -s -L / as sysdba
 exec node --env-file=.local/db.env --env-file=.local/stream.env tests/isolation.mjs
