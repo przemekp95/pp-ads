@@ -1,3 +1,4 @@
+import { withdraw } from "./withdraw.js";
 import {
   BadRequestException,
   Body,
@@ -135,7 +136,7 @@ export class EditorialController {
       const key = await lock(c, input);
       const approved = Number(input.approve);
       const updated = await c.execute(
-        `update media_gate set ${actor}_ok=:approved where title_id=:title and revision_no=:v and not exists(select 1 from media_revision where publisher_id='pp' and title_id=:title and revision_no>:v)`,
+        `update media_gate set ${actor}_ok=:approved where title_id=:title and revision_no=:v and (:approved=0 or not exists(select 1 from media_revision where publisher_id='pp' and title_id=:title and revision_no>:v))`,
         { ...key, approved },
       );
       if (updated.rowsAffected !== 1) throw new ConflictException();
@@ -143,6 +144,7 @@ export class EditorialController {
         "insert into media_review_log(title_id,revision_no,actor,approved) values (:title,:v,:actor,:approved)",
         { ...key, actor, approved },
       );
+      if (!approved) await withdraw(c, key.title, key.v, actor);
       return { actor, approved: input.approve };
     });
   }
