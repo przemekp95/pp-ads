@@ -1,3 +1,4 @@
+import { finish } from "./sso.js";
 import { HousePanel } from "./HousePanel.js";
 import {
   Radio,
@@ -263,4 +264,4 @@ function App() {
   );
 }
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<App />);
+if (root) void finish().then(() => createRoot(root).render(<App />));

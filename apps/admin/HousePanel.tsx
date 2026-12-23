@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { login, logout, active, access } from "./sso.js";
+import { useEffectEvent, useEffect, useState } from "react";
 import type { Fields, House } from "../../packages/contracts/house.js";
 import "./house.css";
 
@@ -21,11 +22,12 @@ const messages: Record<number, string> = {
   415: "Wybierz WebM z obrazem VP9.",
 };
 async function request(token: string, path: string, init?: RequestInit) {
+  const bearer = token === "@sso" && active() ? await access() : token;
   const response = await fetch(`/api/v1/campaigns${path}`, {
     cache: "no-store",
     redirect: "error",
     ...init,
-    headers: { Authorization: `Bearer ${token}`, ...init?.headers },
+    headers: { Authorization: `Bearer ${bearer}`, ...init?.headers },
   });
   if (!response.ok)
     throw new Error(
@@ -230,6 +232,10 @@ export function HousePanel() {
       open();
     });
   }
+  const resume = useEffectEvent(() => list(0, "@sso"));
+  useEffect(() => {
+    if (active()) void resume();
+  }, []);
   function write(action: string, data?: Fields | File) {
     run(async () => {
       const headers: Record<string, string> = {};
@@ -283,12 +289,16 @@ export function HousePanel() {
             type="button"
             disabled={busy}
             onClick={() => {
+              if (active()) {
+                void run(logout);
+                return;
+              }
               setToken("");
               setRows([]);
               open();
             }}
           >
-            Rozłącz
+            {active() ? "Wyloguj SSO" : "Rozłącz"}
           </button>
         )}
       </div>
@@ -297,6 +307,12 @@ export function HousePanel() {
         {!token ? (
           <section className="house-login">
             <h2>Dostęp do kampanii</h2>
+            <button
+              type="button"
+              onClick={() => void run(active() ? logout : login)}
+            >
+              {active() ? "Wyloguj SSO" : "Zaloguj przez Keycloak"}
+            </button>
             <p>
               Użyj tokenu autora lub recenzenta. Po odświeżeniu strony podaj go
               ponownie.

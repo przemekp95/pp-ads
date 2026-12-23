@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { StreamModule } from "./stream/index.js";
 import {
@@ -57,6 +58,11 @@ async function start() {
   app.use(
     "/api/v1/campaigns/:id/spot",
     express.raw({ type: "video/webm", limit: "10mb", inflate: false }),
+  );
+  app.use("/auth/callback", (_req: express.Request, res: express.Response) =>
+    res
+      .set("Cache-Control", "no-store")
+      .sendFile(resolve("dist/web/index.html")),
   );
   app.use("/media", express.static(".local/media"));
   app.use(express.static("dist/web"));

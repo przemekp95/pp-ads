@@ -45,3 +45,7 @@ Po uruchomieniu demo przejdź do [Kampanii](http://127.0.0.1:4317/#campaigns). P
 ## PP Stream z kampaniami v1
 
 [Podgląd AVOD](http://127.0.0.1:4317/#avod) wybiera aktywny spot z panelu. Nowe formularze domyślnie wskazują syntetyczną Orbitę. [Macierz decyzji, podpis, ograniczenia i testy](docs/decisions.md). Po aktualizacji uruchom ponownie npm run demo, aby wygenerować lokalny klucz wystawcy. Nie używaj tego trybu do rozliczeń.
+
+## D0 Development • praca bez AWS
+
+Wersjonowane założenia lokalne i ograniczenia produkcyjne opisuje [D0](docs/D0.md). Próbę eksportu i importu na dwóch pustych instancjach opisuje [Oracle Free](docs/oracle-rehearsal.md). Do testowego logowania uruchom `bash scripts/sso.sh start`, a w zakładce Kampanie wybierz Keycloak. Szczegóły, testy i ograniczenia w [instrukcji OIDC](docs/keycloak.md). Używaj tylko syntetycznych kont. Nie przesyłaj plików z .local.
