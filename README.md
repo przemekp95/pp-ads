@@ -1,6 +1,7 @@
 # PP Ads i PP Stream
 
 Prywatne monorepo PP Solutions P.S.A. dla platformy reklamowej, VOD i kanału OTT 24/7. Działa lokalne demo CSAI z księgowaniem w Oracle. Obowiązuje [rejestr D0](docs/D0.md). Sprzedaż pozostaje zablokowana.
+[Pokaz trzech usług i rozliczenia](docs/ness.md) · [D15](docs/adr/0003-hybrid.md). Pełna bramka wymaga również JDK 17, Maven 3.9 i wolnego portu 18093.
 
 [Plan i warunki wydania](PLAN.md) · [Projekt](https://github.com/users/przemekp95/projects/3/views/1) · [Zadania](https://github.com/przemekp95/pp-ads/issues) · [Kamienie milowe](https://github.com/przemekp95/pp-ads/milestones)
 
@@ -18,7 +19,7 @@ FFmpeg musi obsługiwać drawtext i libvpx-vp9. Zainstaluj font DejaVu Sans. Pie
 
 Przy uruchomionym demo wykonaj w drugim terminalu `npx playwright install chromium`, `bash tests/media.sh` oraz `npm run e2e`. Testy E2E resetują lokalną kampanię. Nie używaj panelu równolegle. Nagrania są w .local/form, .local/play i .local/proof. Pliki .local/ad.xml, .local/trace.json i .local/media/SHA256SUMS służą do kontroli przebiegu. Pełny test Oracle i Chromium działa lokalnie. Podstawowa bramka CI uruchamia testy jednostkowe bez instancji Oracle.
 
-Profil lokalny używa sesji A, B i C, jednego spotu i lokalnego adresu VAST. Kwoty to symulacja rozliczenia kampanii własnej. Brak płatności, SSAI i funkcji produkcyjnych opisanych w dalszych etapach. Zobacz [ADR 0001](docs/adr/0001-local-demo.md).
+Profil lokalny używa sesji A, B i C, jednego spotu i lokalnego adresu VAST. Kwoty to symulacja rozliczenia kampanii własnej. Ten profil na 4317 nie obsługuje płatności ani SSAI. Lokalny pokaz SSAI działa w oddzielnym profilu na 4322. Zobacz [ADR 0001](docs/adr/0001-local-demo.md).
 
 ## Dwa widoki demo
 

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan testclass="TestPlan" guiclass="TestPlanGui" testname="D15 local read only"/>
+    <hashTree>
+      <ThreadGroup testclass="ThreadGroup" guiclass="ThreadGroupGui" testname="One viewer">
+        <stringProp name="ThreadGroup.num_threads">1</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">0</stringProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <stringProp name="ThreadGroup.duration">5</stringProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">5</stringProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <HTTPSamplerProxy testclass="HTTPSamplerProxy" guiclass="HttpTestSampleGui" testname="Stream health">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments"/>
+          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+          <stringProp name="HTTPSampler.port">4322</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.path">/api/health</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <stringProp name="HTTPSampler.connect_timeout">2000</stringProp>
+          <stringProp name="HTTPSampler.response_timeout">2000</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.auto_redirects">false</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <ConstantTimer testclass="ConstantTimer" guiclass="ConstantTimerGui" testname="250ms"><stringProp name="ConstantTimer.delay">250</stringProp></ConstantTimer>
+          <hashTree/>
+          <JSR223Assertion testclass="JSR223Assertion" guiclass="TestBeanGUI" testname="Stream on Oracle">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="script">
+              def data = new groovy.json.JsonSlurper().parseText(SampleResult.responseDataAsString)
+              assert SampleResult.responseCode == '200'
+              assert data.database == 'Oracle'
+              assert data.service == 'stream'
+              assert SampleResult.time &lt; 2000
+            </stringProp>
+          </JSR223Assertion>
+          <hashTree/>
+        </hashTree>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>

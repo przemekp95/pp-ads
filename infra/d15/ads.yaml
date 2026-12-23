@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: Service
+metadata: {name: pp-ads}
+spec:
+  type: ClusterIP
+  selector: {app: pp-ads}
+  ports: [{port: 4321, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: pp-ads}
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector: {matchLabels: {app: pp-ads}}
+  template:
+    metadata:
+      labels: {app: pp-ads}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      volumes:
+        - name: scratch
+          emptyDir: {sizeLimit: 128Mi}
+      containers:
+        - name: ads
+          image: pp-ads:d15
+          imagePullPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 768Mi}
+          volumeMounts:
+            - {name: scratch, mountPath: /tmp}
+          ports: [{name: http, containerPort: 4321}]
+          startupProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:
+            tcpSocket: {port: http}
+          readinessProbe:
+            timeoutSeconds: 4
+            httpGet:
+              port: http
+              path: /api/health
+              httpHeaders: [{name: Host, value: "127.0.0.1:4321"}]
+          env:
+            - {name: PP_PROFILE, value: local}
+            - {name: PP_SERVICE, value: ads}
+            - {name: PP_BIND_POD, value: "1"}
+            - {name: PP_DB_CONNECT, value: "pp-oracle:1521/FREEPDB1"}
+            - name: DB_PASS
+              valueFrom:
+                secretKeyRef: {name: pp-local, key: DB_PASS}
+            - name: AUTHOR_TOKEN
+              valueFrom:
+                secretKeyRef: {name: pp-local, key: AUTHOR_TOKEN}
+            - name: REVIEWER_TOKEN
+              valueFrom:
+                secretKeyRef: {name: pp-local, key: REVIEWER_TOKEN}
+            - name: ISSUER_KEY
+              valueFrom:
+                secretKeyRef: {name: pp-local, key: ISSUER_KEY}

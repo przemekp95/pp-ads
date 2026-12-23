@@ -9,3 +9,4 @@ python3 -B ./.codex/check-adrs.py
 for check in lint format:check typecheck test build; do
     "$@" "$check"
 done
+bash scripts/verify-hub.sh

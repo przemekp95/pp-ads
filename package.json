@@ -19,13 +19,16 @@
     "db": "bash scripts/db.sh",
     "demo": "npm run db && npm run media && npm run build && npm run isolation && npm start",
     "media": "bash scripts/media.sh && ffmpeg -loglevel error -y -ss 2 -i .local/media/film.webm -frames:v 1 .local/media/cover.jpg",
-    "e2e": "node tests/views.mjs && node tests/health.mjs && node tests/form.mjs && node tests/fallback.mjs && node tests/play.mjs && node tests/concurrency.mjs && node --env-file=.local/db.env tests/demo.mjs"
+    "e2e": "node tests/views.mjs && node tests/health.mjs && node tests/form.mjs && node tests/fallback.mjs && node tests/play.mjs && node tests/concurrency.mjs && node --env-file=.local/db.env tests/demo.mjs",
+    "start:ads": "PP_PROFILE=local PP_SERVICE=ads node --env-file=.local/db.env --env-file=.local/roles.env --env-file=.local/issuer.env dist/apps/api/main.js",
+    "start:stream": "PP_PROFILE=local PP_SERVICE=stream node --env-file=.local/stream.env --env-file=.local/issuer.env --env-file=.local/media.env dist/apps/api/main.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.7.6",
     "@nestjs/platform-express": "^12.7.6",
     "express": "^5.3.0",
+    "hls.js": "1.7.5",
     "jose": "6.3.1",
     "keycloak-js": "26.2.5",
     "lucide-react": "^1.96.0",

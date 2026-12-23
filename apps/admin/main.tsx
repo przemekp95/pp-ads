@@ -10,7 +10,7 @@ import {
   Orbit,
 } from "lucide-react";
 import { Report } from "./Report.js";
-import { Player } from "./stream/index.js";
+import { Player, Rolls, HlsPlayer } from "./stream/index.js";
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useState } from "react";
 import "./style.css";
@@ -43,7 +43,8 @@ export async function api(path: string, data?: unknown) {
 function App() {
   const [hash, view] = useState(location.hash);
   const avod = hash === "#avod";
-  const stream = hash === "#stream" || avod;
+  const multi = hash === "#rolls" || hash === "#hls";
+  const stream = hash === "#stream" || avod || multi;
   const media = hash === "#media";
   const campaigns = hash === "#campaigns";
   useEffect(() => {
@@ -87,8 +88,8 @@ function App() {
     }
   }, []);
   useEffect(() => {
-    void load("campaign");
-  }, [load]);
+    if (!stream) void load("campaign");
+  }, [load, stream]);
   return (
     <div className={stream ? "app cinema" : "app"}>
       <header>
@@ -151,9 +152,11 @@ function App() {
                 <p>
                   {stream ? (
                     <>
-                      {avod
-                        ? "Podgląd kampanii własnych · Bez naliczeń"
-                        : "Animacja · 1 min 30 s · Bez dźwięku"}{" "}
+                      {hash === "#hls"
+                        ? "SSAI · 12 s filmu i przerwy reklamowe"
+                        : avod
+                          ? "Podgląd kampanii własnych · Bez naliczeń"
+                          : "Animacja · 1 min 30 s · Bez dźwięku"}{" "}
                       ·{" "}
                       <a
                         style={{ color: "inherit" }}
@@ -161,6 +164,19 @@ function App() {
                       >
                         {avod ? "Wróć do demo" : "Oglądaj z kampaniami"}
                       </a>
+                      {location.port === "4322" && (
+                        <>
+                          {" "}
+                          ·{" "}
+                          <a style={{ color: "inherit" }} href="#rolls">
+                            CSAI
+                          </a>{" "}
+                          ·{" "}
+                          <a style={{ color: "inherit" }} href="#hls">
+                            SSAI HLS
+                          </a>
+                        </>
+                      )}
                     </>
                   ) : (
                     "Orbita / PP Solutions · Reklama przed filmem"
@@ -266,11 +282,17 @@ function App() {
                   </section>
                 </>
               )}
-              <Player
-                key={avod ? "avod" : revision}
-                stream={stream}
-                avod={avod}
-              />
+              {hash === "#rolls" ? (
+                <Rolls />
+              ) : hash === "#hls" ? (
+                <HlsPlayer />
+              ) : (
+                <Player
+                  key={avod ? "avod" : revision}
+                  stream={stream}
+                  avod={avod}
+                />
+              )}
             </div>
           </>
         )}

@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: pp-local
+    type: file
+    options:
+      path: /tmp/pp-dashboards

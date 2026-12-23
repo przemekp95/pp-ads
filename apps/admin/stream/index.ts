@@ -1,1 +1,3 @@
 export { Player } from "./Player.js";
+export { Rolls } from "./Rolls.js";
+export { HlsPlayer } from "./HlsPlayer.js";
