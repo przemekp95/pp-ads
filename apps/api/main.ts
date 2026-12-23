@@ -4,6 +4,7 @@ import {
   AdsModule,
   migrateAds,
   migrateHouse,
+  migrateDecisions,
   migrate,
   connect,
   health,
@@ -25,6 +26,7 @@ async function start() {
   await migrate();
   await migrateAds();
   await migrateHouse();
+  await migrateDecisions();
   const app = await NestFactory.create(App);
   app.use(
     (
