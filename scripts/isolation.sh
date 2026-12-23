@@ -16,8 +16,10 @@ then
 fi
 
 unset bootstrap DB_PASS STREAM_PASS
+for migration in media-library ingest webhook editorial delivery; do
 {
   printf '%s\n' 'whenever sqlerror exit failure rollback' 'alter session set container=FREEPDB1;'
-  cat scripts/media-library.sql
+  cat "scripts/$migration.sql"
 } | docker compose --env-file .local/db.env exec -T oracle sqlplus -s -L / as sysdba
+done
 exec node --env-file=.local/db.env --env-file=.local/stream.env tests/isolation.mjs

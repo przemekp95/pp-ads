@@ -1,0 +1,42 @@
+.media-panel {
+  max-width: 680px;
+  overflow-wrap: anywhere;
+}
+.media-panel input {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  padding: 9px;
+}
+.media-panel h2 {
+  margin: 24px 0 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+}
+.media-panel p,
+.media-panel dt {
+  color: var(--soft);
+  line-height: 1.55;
+}
+.media-panel dd {
+  margin: 2px 0 12px;
+}
+.media-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.media-panel [role="alert"] {
+  color: #8c2715;
+}
+@media (max-width: 360px) {
+  .app nav {
+    gap: 2px;
+    width: 97%;
+  }
+  .app nav button {
+    font-size: 13px;
+    padding-inline: 1px;
+  }
+}

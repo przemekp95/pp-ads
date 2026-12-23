@@ -23,6 +23,7 @@ function allowed(file: string, target: string): boolean {
   if (file === "apps/api/main.ts")
     return (
       target === "apps/api/ads/index.js" ||
+      target === "apps/api/media/module.js" ||
       target === "apps/api/stream/index.js"
     );
   for (const module of [

@@ -53,3 +53,7 @@ Wersjonowane założenia lokalne i ograniczenia produkcyjne opisuje [D0](docs/D0
 ## Lokalne próby D0 Development
 
 [Oracle](docs/oracle-rehearsal.md) · [Keycloak](docs/keycloak.md) · [Kubernetes i k6](docs/kubernetes.md)
+
+## Lokalne media i wymiana
+
+[Panel mediów](http://127.0.0.1:4317/#media) · [Ingest](docs/probe.md) · [Kontrole redakcyjne](docs/editorial.md) · [Webhooki](docs/webhook.md) · [Ponowienia i porównania](docs/delivery.md)
