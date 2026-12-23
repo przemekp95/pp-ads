@@ -1,3 +1,4 @@
+import type { Decision } from "../../../packages/contracts/index.js";
 import { quote } from "./quote.js";
 import {
   Get,
@@ -65,7 +66,7 @@ export class Ads {
       return { duplicate: true };
     });
   }
-  @Post("decision") decide(@Body("viewer") viewer: string) {
+  @Post("decision") decide(@Body("viewer") viewer: string): Promise<Decision> {
     if (typeof viewer !== "string" || !["A", "B", "C"].includes(viewer))
       throw new BadRequestException();
     return transaction(async (c) => {
