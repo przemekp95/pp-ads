@@ -36,3 +36,5 @@ jobs:
           persist-credentials: false
       - id: plan
         uses: ./.github/actions/classify-impact
+        env:
+          CI_SKIP_DOCS_DEPLOY: ${{ vars.CI_SKIP_DOCS_DEPLOY }}
