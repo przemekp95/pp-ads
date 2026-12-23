@@ -1,3 +1,4 @@
+import { principal } from "./principal.js";
 import {
   BadRequestException,
   Controller,
@@ -16,14 +17,7 @@ import {
 } from "@nestjs/common";
 import type { Request } from "express";
 import { spawn } from "node:child_process";
-import {
-  advance,
-  fields,
-  identity,
-  page,
-  version,
-  type Actor,
-} from "./house-rules.js";
+import { advance, fields, page, version, type Actor } from "./house-rules.js";
 import {
   createHouse,
   getHouse,
@@ -32,11 +26,13 @@ import {
   updateHouse,
 } from "./house-store.js";
 
-type Session = Request & { actor: Actor };
+type Session = Request & { actor: Actor; principalId: string };
 class Roles {
-  canActivate(ctx: ExecutionContext) {
+  async canActivate(ctx: ExecutionContext) {
     const request = ctx.switchToHttp().getRequest<Session>();
-    request.actor = identity(request.headers.authorization, process.env);
+    const { role, id } = await principal(request.headers.authorization);
+    request.actor = role;
+    request.principalId = id;
     return true;
   }
 }
@@ -127,7 +123,7 @@ export class HouseApi {
   }
   @Post() create(@Req() req: Session, @Body() input: unknown) {
     if (req.actor !== "author") throw new ForbiddenException();
-    return createHouse(fields(input), req.actor);
+    return createHouse(fields(input), req.principalId);
   }
   @Post(":id/:action") async change(
     @Req() req: Session,
@@ -145,7 +141,7 @@ export class HouseApi {
     return updateHouse(
       id,
       expected,
-      (current) => advance(current, action, req.actor, input),
+      (current) => advance(current, action, req.actor, input, req.principalId),
       video,
     );
   }
