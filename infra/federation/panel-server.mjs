@@ -1,101 +1,86 @@
-import { sessions } from "./sessions.mjs";
-import express from "express";
+import { attachLogin } from "./flows.mjs";
 import { build } from "vite";
-import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import { tsImport } from "tsx/esm/api";
-const { fields } = await tsImport(
-  "../../apps/api/ads/house-rules.ts",
-  import.meta.url,
-);
+import { extname, resolve } from "node:path";
+import { isolatedOracle } from "./oracle.mjs";
+import { createHttp } from "./.compiled/apps/api/main.js";
+import { migrateHouse } from "./.compiled/apps/api/ads/house-store.js";
+import { transaction } from "./.compiled/apps/api/ads/db.js";
+import { revokeMember } from "./.compiled/apps/api/ads/federation.js";
 
-export async function startPanel(t) {
-  const app = express();
-  const [{ output }] = await build({
-    root: import.meta.dirname,
-    configFile: false,
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    publicDir: false,
-    logLevel: "error",
-    resolve: {
-      alias: { "./sso.js": join(import.meta.dirname, "panel-adapter.mjs") },
-    },
-    build: {
-      write: false,
-      lib: {
-        entry: join(import.meta.dirname, "panel-entry.mjs"),
-        formats: ["es"],
-      },
-      rollupOptions: { external: [] },
-    },
-  });
-  const script = output.find(
-    (asset) => asset.type === "chunk" && asset.isEntry,
-  ).code;
-  const server = app.listen(0, "127.0.0.1");
-  await new Promise((r) => server.once("listening", r));
-  t.after(() => server.close());
-  const origin = "http://127.0.0.1:" + server.address().port;
-  const auth = sessions();
-  const drafts = new Map();
-  app.use((req, res, next) => {
-    res.set("Cache-Control", "no-store");
-    if (
-      req.headers.host !==
-        server.address().address + ":" + server.address().port ||
-      (req.method === "POST" && req.headers.origin !== origin)
-    )
-      return res.sendStatus(403);
-    next();
-  });
-  app.use(express.json({ limit: "4kb" }));
-  const cookie = "ppProof" + server.address().port;
-  const session = (req) =>
-    req.headers.cookie
-      ?.split("; ")
-      .find((s) => s.startsWith(cookie + "="))
-      ?.slice(cookie.length + 1);
-  const options = { httpOnly: true, sameSite: "strict", path: "/" };
-  app.post("/redeem", (req, res) => {
-    const sid = auth.open(req.body?.code);
-    if (!sid) return res.sendStatus(401);
-    res.cookie(cookie, sid, options).sendStatus(204);
-  });
-  app.post("/logout", (req, res) => {
-    auth.close(session(req));
-    res.clearCookie(cookie, options).sendStatus(204);
-  });
-  app.get(["/", "/signed-out"], (_req, res) =>
-    res
-      .type("html")
-      .send(
-        '<!doctype html><meta charset="UTF-8"><div id="panel"></div><script type="module" src="/panel.js"></script>',
-      ),
-  );
-  app.get("/panel.js", (_req, res) => res.type("js").send(script));
-  // Isolated test fixture. One synthetic draft slot per tenant, no database.
-  app.all("/api/v1/campaigns", (req, res) => {
-    const actor = auth.read(session(req));
-    if (!actor || req.headers.authorization !== "Bearer panel")
-      return res.sendStatus(401);
-    const draft = drafts.get(actor.tenant);
-    if (req.method === "GET") return res.json(draft ? [draft] : []);
-    if (req.method !== "POST" || actor.role !== "author")
-      return res.sendStatus(403);
-    if (draft) return res.sendStatus(409);
+export async function startPanel(t, provider) {
+  const issuer = provider.issuer;
+  process.env.PP_PROFILE = "local";
+  const close = await isolatedOracle();
+  let api;
+  t.after(async () => {
     try {
-      const item = {
-        ...fields(req.body),
-        id: randomUUID(),
-        version: 1,
-        status: "draft",
-        author: actor.user,
-      };
-      drafts.set(actor.tenant, item);
-      return res.status(201).json(item);
-    } catch {
-      return res.sendStatus(400);
+      await api?.close();
+    } finally {
+      await close();
     }
   });
-  return { origin, auth };
+  api = await createHttp("ads");
+  await migrateHouse();
+  await transaction(async (c) => {
+    for (const [user, tenant, role] of [
+      ["alice", "a", "author"],
+      ["bob", "b", "reviewer"],
+    ]) {
+      await c.execute(
+        "insert into pp_member (principal_id,issuer,subject_id,tenant_id,actor_role) values (:principal,:issuer,:subject,:tenant,:grantRole)",
+        {
+          principal: "proof-" + user,
+          issuer,
+          subject: user,
+          tenant,
+          grantRole: role,
+        },
+      );
+    }
+  });
+  const buildResult = await build({
+    root: resolve(import.meta.dirname, "../../apps/admin"),
+    configFile: false,
+    publicDir: false,
+    logLevel: "error",
+    build: { write: false },
+  });
+  const { output } = Array.isArray(buildResult) ? buildResult[0] : buildResult;
+  const server = api.getHttpAdapter().getInstance();
+  const bridge = attachLogin(server, provider);
+  server.use((req, res, next) => {
+    if (/^\/api\/(?!v1\/(?:campaigns|federation)(?:\/|$))/i.test(req.path))
+      return res.sendStatus(404);
+    if (
+      /^\/api\/v1\/campaigns(?:\/|$)/i.test(req.path) &&
+      req.headers.authorization !== "Bearer pp-session"
+    )
+      return res.sendStatus(401);
+    next();
+  });
+  for (const asset of output) {
+    const path = asset.fileName === "index.html" ? "/" : "/" + asset.fileName;
+    server.get(path, (_req, res) =>
+      res
+        .type(extname(asset.fileName))
+        .send(
+          asset.type === "chunk"
+            ? asset.code
+            : asset.fileName === "index.html"
+              ? String(asset.source).replace(
+                  "<head>",
+                  `<head><meta name="pp-login" content="${provider.name}">`,
+                )
+              : asset.source,
+        ),
+    );
+  }
+  await api.listen(0, "127.0.0.1");
+  const origin = await api.getUrl();
+  bridge.listen(origin);
+  return {
+    origin,
+    callback: bridge.callback,
+    revoke: (user) => revokeMember(issuer, user),
+  };
 }

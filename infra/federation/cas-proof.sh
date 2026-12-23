@@ -32,12 +32,20 @@ trap cleanup EXIT
 unzip -q "$root/.cas/cas.war"
 cp "$root/.cas/registry.jar" WEB-INF/lib/
 mkdir services
-echo '{"@class":"org.apereo.cas.services.CasRegisteredService","serviceId":"^https://127[.]0[.]0[.]1:19444/(callback|other)$","name":"PP synthetic","id":123}' > services/PP-123.json
+echo '{"@class":"org.apereo.cas.services.CasRegisteredService","serviceId":"^https://127[.]0[.]0[.]1:19444/(callback|other)([?]state=[a-f0-9]{64})?$","name":"PP synthetic","id":123}' > services/PP-123.json
 export SERVER_SSL_KEY_STORE_PASSWORD=$(openssl rand -hex 16)
 export SERVER_SSL_KEY_PASSWORD="$SERVER_SSL_KEY_STORE_PASSWORD" SERVER_SSL_KEY_STORE="file:$PWD/test.p12"
 export CAS_AUTHN_ACCEPT_USERS="alice::$(openssl rand -hex 16),bob::$(openssl rand -hex 16)"
-"$java_home/bin/keytool" -genkeypair -alias proof -keyalg RSA -keysize 2048 -validity 1 -dname CN=127.0.0.1 -ext SAN=IP:127.0.0.1 -keystore test.p12 -storepass:env SERVER_SSL_KEY_STORE_PASSWORD
-"$java_home/bin/keytool" -exportcert -alias proof -rfc -keystore test.p12 -storepass:env SERVER_SSL_KEY_STORE_PASSWORD > ca.pem
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=PP isolated CAS test CA' -keyout ca.key -out ca.pem 2>/dev/null
+openssl req -new -newkey rsa:2048 -nodes -subj '/CN=127.0.0.1' -keyout test.key -out test.csr 2>/dev/null
+printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > server.ext
+openssl x509 -req -days 1 -in test.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out test.pem -extfile server.ext
+openssl pkcs12 -export -out test.p12 -inkey test.key -in test.pem -certfile ca.pem -passout env:SERVER_SSL_KEY_STORE_PASSWORD
+for store in "$PWD/browser/.pki/nssdb" "$PWD/browser/.local/share/pki/nssdb"; do
+  mkdir -p "$store"
+  certutil -N --empty-password -d "sql:$store"
+  certutil -A -d "sql:$store" -t "C,," -n PP-test -i ca.pem
+done
 "$java_home/bin/java" -Xmx600m -XX:ActiveProcessorCount=2 -DbaseDir="$PWD/logs" -Duser.home="$PWD" -cp 'WEB-INF/classes:WEB-INF/lib/*' org.apereo.cas.web.CasWebApplication --cas.service-registry.json.watcher-enabled=false --cas.service-registry.json.location="file:$PWD/services" --cas.ticket.st.time-to-kill-in-seconds=PT3S --server.port=19443 --server.address=127.0.0.1 --cas.server.name=https://127.0.0.1:19443 --cas.server.prefix=https://127.0.0.1:19443/cas > startup.log 2>&1 &
 pid=$!
 for ((i=0;i<80;i++)); do

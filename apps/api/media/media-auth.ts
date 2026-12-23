@@ -23,6 +23,10 @@ export function identify(header?: string): MediaActor {
   return matches[0];
 }
 let mediaPool: Promise<db.Pool> | undefined;
+export async function closeMediaPool() {
+  await (await mediaPool)?.close(5);
+  mediaPool = undefined;
+}
 export async function acquireMedia() {
   mediaPool ??= db
     .createPool({

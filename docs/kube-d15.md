@@ -8,9 +8,14 @@ Kustomize zachowuje z [pierwotnego profilu](kubernetes.md) blokadę ruchu i pod 
 
 1. Zweryfikuj prywatny klaster IPv4, kontekst pp-local, lokalny silnik obrazów, CNI z NetworkPolicy i etykiety DNS jak w instrukcji pierwotnego profilu. Użyj świeżej przestrzeni pp-d15, nigdy przestrzeni demo. Tylko dane syntetyczne. Zatrzymaj próbę przy niezgodności.
 2. Z zatwierdzonego HEAD zbuduj obraz Node według instrukcji pierwotnego profilu. Nadaj temu samemu obrazowi dwa lokalne tagi `pp-ads:d15` i `pp-stream:d15`. Kolejne wydania mogą wskazać różne rewizje. Zbuduj JAR według [Hub](hub.md). Ustaw LOCAL_JRE na sprawdzony obraz Java 17 z lokalnego magazynu z ustalonym digestem. Przy braku obrazu zatrzymaj próbę. Wykonaj `docker build --pull=false --network=none --build-arg LOCAL_JRE="$LOCAL_JRE" -f infra/d15/Dockerfile.hub -t pp-hub:d15 apps/hub/target`. Zaimportuj wszystkie trzy tagi i przypięty obraz Oracle na węzeł. Zachowaj identyfikatory.
-3. Zastosuj procedurę pierwotnego profilu od ustawienia Bash i sprawdzenia serwera po utworzenie pp-bootstrap włącznie, zastępując pp-demo przez pp-d15 w nazwie przestrzeni i parametrze -n. W pętli generującej tokeny dopisz MEDIA_ADMIN_TOKEN po ISSUER_KEY przed utworzeniem sekretu pp-local. Wyłącznie Stream otrzyma ten klucz. Poniższe kroki używają tej samej tablicy k. Najpierw przygotuj sieć i bazę, potem serwisy aplikacji.
+3. Zastosuj procedurę pierwotnego profilu od ustawienia Bash i sprawdzenia serwera po utworzenie sekretu pp-local włącznie, zastępując pp-demo przez pp-d15 w nazwie przestrzeni i parametrze -n. W pętli generującej tokeny dopisz MEDIA_ADMIN_TOKEN po ISSUER_KEY przed utworzeniem sekretu pp-local. Wyłącznie Stream otrzyma ten klucz. Poniższe kroki używają tej samej tablicy k. Użyj poniższej wersji pp-bootstrap zamiast mapy z profilu demonstracyjnego. Przygotowuje katalog i tabele ingestu z scripts/ingest.sql. Brak pliku blokuje montowanie, a baza osiąga Ready po zakończeniu inicjalizacji i kontroli Oracle.
 
 ```bash
+"${k[@]}" create configmap pp-bootstrap --from-file=infra/d15/init.sh \
+  --from-file=catalog.txt=infra/kubernetes/init.sh \
+  --from-file=bootstrap.txt=scripts/stream-bootstrap.sh \
+  --from-file=ingest.txt=scripts/ingest.sql
+
 render_d15() {
   kubectl kustomize infra/d15 | python3 -c '
 import sys, yaml
@@ -71,3 +76,63 @@ Wariant naprawczy w VM uzyskał 180/180 poprawnych odpowiedzi podczas kolejnej z
 Aby odtworzyć próbę, przygotuj dwa lokalne obrazy o zweryfikowanych różnych imageID. Pierwszy oznacz pp-hub:d15 przed utworzeniem Deploymentu. Przed zmianą rozpocznij serię co najmniej 180 naprzemiennych autoryzowanych żądań A i B zgodnie z sekcją odbioru. Przy niestandardowym przekierowaniu ustaw Host na 127.0.0.1:4322 oraz Origin na http://127.0.0.1:4322. Utrzymuj serię aż do zakończenia cofania. Wymagaj wyłącznie 201 i odpowiedniego tytułu A_film albo B_film, bez powtarzania nieudanych żądań. Przy każdej zmianie zapisz wynik rollout status, identyfikatory kontenerów i gotowość. Po wygaśnięciu starych podów sprawdź, czy pozostał dokładnie jeden gotowy pod z pierwotnym imageID.
 
 Powtórka po wczytaniu Deploymentu wyrenderowanego bezpośrednio z poprawionego manifestu przeszła cały cykl 13c2a94 → 5d81e80 → 13c2a94. Otrzymano 180/180 odpowiedzi 201 z odpowiednim tytułem. Po zakończeniu starych podów pozostał jeden gotowy pod Huba z pierwotnym imageID. To wynik lokalnej próby na pojedynczym węźle.
+
+## #92 • niezależne cofanie Ads i Stream pod ruchem, 23 grudnia 2026
+
+W nowej VM K3s z jednorazową bazą Oracle Free porównano wydania 13c2a94 i f2a850a. Oba profile korzystają ze wspólnego obrazu Node dla danej rewizji, z osobnymi Deploymentami i osobnymi zmiennymi PP_SERVICE. Kompilacja z git archive korzystała z zainstalowanych zależności i tej samej lokalnej bazy obrazu co wcześniej. Zmiana funkcjonalna obejmuje middleware telemetrii w obu profilach. Nie zmieniano modelu księgowego. Hub nie uczestniczył w tej próbie.
+
+| Rewizja | Część SHA-256 pola imageID w statusie poda | SHA-256 pliku dist/packages/contracts/telemetry.js w kontenerze |
+|---|---|---|
+| 13c2a94 | `59420bd4739a109613b43b6125e4a0c9331aa34abe3d88492d917d10db1a1399` | `77272f01907c00aa8a7091080aee05f0ff3f47ddd0e2498ef4b679732403bd09` |
+| f2a850a | `9b1777ecdd89a40317e0b9699aa5734d8b7d84db0baacf8774b848d07ee26bc8` | `77d1469313a5c87a6d1a90effe97171ab5cb65f28dc2664113dbac2410730e00` |
+
+Przebieg do powtórzenia w jednorazowym profilu lokalnym
+
+1. Po osiągnięciu Available przez obie usługi wysyłaj z węzła VM żądania na ClusterIP pp-stream, port 4322, Host 127.0.0.1:4322 i odpowiedni Origin. Po każdej iteracji odczekaj 125 ms. Każde żądanie ma limit 3 s. Nie ponawiaj błędnych prób.
+2. Iteracja obejmuje POST /api/v1/stream/break z vp9=true, następnie POST /api/v1/decisions z nienaruszoną podpisaną odpowiedzią. Wymagaj dwukrotnie 201 i decyzji fill=false na pustej bazie. Sprawdź GET /media/film.webm z Range bytes=0-63, kodem 206, długością 64 bajtów i sygnaturą EBML 1A45DFA3.
+3. Nie przerywając ruchu, zmień obraz kontenera ads w pp-ads i cofnij przez rollout undo. Dopiero po powrocie Ads do wersji wyjściowej powtórz cykl dla stream w pp-stream. Po każdym rollout status odczytaj z aktywnego gotowego poda imageID i sumę kontrolną pliku. Pomijaj pody z deletionTimestamp. Sprawdź ponownie po zakończeniu starych podów.
+
+Pierwsza próba dała 214/219 poprawnych iteracji. Pierwsze pięć połączeń po sygnale Available odrzucono przed zmianą wersji. Potem aktualizacja i cofnięcie obu usług przeszły bez błędów. W profilu Ads i Stream zastosowano jak w Hubie minReadySeconds=4 i preStop.sleep=5. Pierwsze ustawienie opóźnia sygnał dostępności, drugie pozostawia czas na przekierowanie ruchu. Nie gwarantują propagacji zmian w każdym CNI.
+
+Po odtworzeniu obu Deploymentów z poprawionych manifestów na tej samej bazie zakończyło się poprawnie **329/329 iteracji** (987 żądań klienta, około 46 s). Każda usługa przeszła kolejno 13c2a94 → f2a850a → 13c2a94. W sześciu punktach kontroli zweryfikowano imageID i sumę telemetry.js. Po zakończeniu wymiany pozostały dwa gotowe pody aplikacji, po jednym na usługę, z pierwotnym imageID i zerem restartów. Podczas usuwania jednej ze starych replik Ads zaobserwowano przejściowy status Error. Nie ustalono kodu wyjścia przed usunięciem kontenera. Brak błędów ruchu nie dowodzi łagodnego zamknięcia każdego procesu. Próba nie obejmuje pełnego obciążenia, ciągłej sesji wideo ani migracji danych.
+
+## #92 • diagnoza zakończenia procesu Node, 23 grudnia 2026
+
+W kolejnej jednorazowej VM K3s obserwowano pody w trakcie usuwania. Na obrazie z f2a850a proces Node działał jako PID 1 w Ads i Stream. Dla obu usług Kubernetes zapisał Failed / Error / 137. Dziennik containerd potwierdził wysłanie SIGTERM, a 25 s później wymuszone zakończenie. W tym samym czasie powiodło się 311/311 iteracji ruchu. Sama dostępność HTTP nie wykrywa problemu z zamknięciem procesu.
+
+W profilu poda po SIGTERM Nest zamyka serwer, czeka na trwające żądania i dopiero potem zamyka pulę Oracle swojej usługi. Samo zamknięcie HTTP wystarczyło dla Stream. Ads bez zamknięcia puli przekroczył wewnętrzny limit 20 s i wyszedł z kodem 1. Budżet to 30 s łącznie, w tym 5 s preStop, do 20 s po SIGTERM i 5 s zapasu. Test `node_modules/.bin/tsx --test tests/shutdown.test.ts` uruchamia osobne procesy, wysyła SIGTERM podczas odpowiedzi HTTP i wymaga odebrania pełnego ciała oraz kodu 0.
+
+Do powtórki w pustej VM z mapą pp-bootstrap z początku tej instrukcji włącz obserwację przed restartem. Zapisuj tylko nazwę poda, fazę, exitCode, reason i finishedAt. Licz unikalne nazwy, bo watch powtarza stan. Uruchom ruch decyzji i zakresu filmu opisany wyżej. Dla próby z pulą mediów wywołaj POST /api/v1/media/role z tokenem administratora. Pierwsza próba ze starym bootstrapem zwróciła 500 / ORA-00942 z powodu braku tabel ingestu. Pierwotnie dodano je ręcznie w jednorazowej bazie, następnie włączono do inicjalizacji D15.
+
+```bash
+"${k[@]}" get pods --watch -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,CODE:.status.containerStatuses[0].state.terminated.exitCode,REASON:.status.containerStatuses[0].state.terminated.reason,FINISH:.status.containerStatuses[0].state.terminated.finishedAt'
+```
+
+Po zmianie obsługi SIGTERM i zamknięciu pul Oracle przeprowadzono pięć par restartów Ads i Stream pod ruchem. Dziesięć usuwanych kontenerów zakończyło się jako Succeeded / Completed / 0. Tabela pokazuje liczbę pełnych iteracji (przerwa, decyzja i zakres filmu). Szybka kolejność oznacza rozpoczęcie następnej wymiany po rollout status. Sekwencyjna obejmuje również oczekiwanie na usunięcie konkretnego starego poda i dodatkowe 4 s obserwacji.
+
+| Kolejność | Oracle | Poprawne iteracje | Błąd |
+|---|---|---|---|
+| Szybka | Pierwsza baza | 157/157 | brak |
+| Szybka | Pierwsza baza | 133/134 | decyzja HTTP 503 o 17:32:39,430 UTC |
+| Sekwencyjna | Pierwsza baza | 251/251 | brak |
+| Szybka | Świeża baza z nową mapą pp-bootstrap | 131/132 | decyzja HTTP 503 o 17:35:55,628 UTC |
+| Sekwencyjna | Świeża baza z nową mapą pp-bootstrap | 241/241 | brak |
+
+Na świeżej bazie inicjalizacja utworzyła tabele bez ręcznego uruchamiania SQL. Po starcie potwierdzono operację roli. W obu oknach 503 histogram Oracle V$EVENT_HISTOGRAM wskazał wystąpienia log file sync i log file parallel write w przedziale do 4096 ms, z aktualizacjami odpowiednio ok. 17:32:40,29 i 17:35:56,38 UTC. To zbieżność czasowa. Nie ustalono związku przyczynowego z konkretnym żądaniem. Zachowano limit 1400 ms i nie powtarzano błędnych żądań. Do prób wybieraj kolejność sekwencyjną. Błąd 503 pozostaje ryzykiem i wymaga oddzielnej diagnostyki przy obciążeniu.
+
+### Powtórka zmiany wersji z obsługą SIGTERM po obu stronach
+
+Przygotowano dwa lokalne warianty testowe z git archive i tą samą poprawką zamykania HTTP i pul Oracle. Żaden nie jest czystym obrazem z wymienionego commitu. Tagom nie przypisano znaczenia produkcyjnego.
+
+| Baza i lokalna poprawka | SHA-256 z imageID w podzie |
+|---|---|
+| 13c2a94 + obsługa zamykania | `b68cef326cf4242fdb28b98919f2e640ba0412c14b10670c0b30c8a7c71a0747` |
+| f2a850a + obsługa zamykania | `b3dbed93a129538ee21ac7cdb4c061207fa829b3a8e43bfc987e757a3746ca5a` |
+
+W pełnej próbie sekwencyjnej każde z Ads i Stream przeszło ze starszego wariantu na nowszy i wróciło przez rollout undo. W sześciu punktach zweryfikowano imageID i sumy telemetry.js zgodne z tabelą rewizji powyżej. Wszystkie cztery usuwane kontenery zakończyły pracę ze statusem Succeeded / Completed / 0. Pod ciągłym ruchem uzyskano **570/570 pełnych iteracji** (1710 żądań klienta). Na każdym etapie Stream dodatkowo potwierdzono operację roli mediów. Przed rozpoczęciem właściwej próby odczyt pliku z już zakończonego poda nie powiódł się. Dlatego przed pierwszym odczytem również poczekaj na usunięcie podów poprzedniej konfiguracji.
+
+### SIGTERM podczas transakcji Oracle
+
+Niezależna próba ręczna wymaga zależności Node, lokalnego silnika Docker i dostępnego lokalnie obrazu Oracle Free z digestem wskazanym w `infra/federation/oracle.mjs`. Z katalogu głównego repozytorium wykonaj `npm --prefix infra/federation run compile`, następnie `node tests/shutdown-oracle.mjs`. Test korzysta z osobnego, jednorazowego kontenera i losowych portów loopback. Hasło przekazuje procesowi potomnemu przez IPC. Adapter testowy tworzy pulę z zerowym minimum i krótkim czasem bezczynności, dzięki czemu nie zmienia listy dozwolonych adresów w aplikacji. Zamknięcie puli uruchamianej przez produkcyjny punkt wejścia sprawdza osobno próba podów.
+
+Proces Ads uruchamia rzeczywiste kontrolery lokalnego demo. Test tworzy rezerwację przez POST /api/decision i blokuje jej wiersz w oddzielnej sesji. POST /api/impression/{token} zatrzymuje się po uzyskaniu blokady kampanii. Trzecia sesja potwierdza ORA-00054 przy SELECT FOR UPDATE NOWAIT. Test wysyła SIGTERM, czeka na wyłączenie nasłuchu i ponownie sprawdza blokadę kampanii. Dopiero wtedy zwalnia wiersz emisji. Wymaga HTTP 201, duplicate=false oraz zakończenia procesu kodem 0. Po wyjściu procesu inna sesja odczytuje wszystkie naliczenia. Oczekiwany jest dokładnie jeden rekord z właściwym tokenem, kosztem 20 000 mikro-PLN i zerowym licznikiem powtórzeń. To syntetyczny scenariusz demo, bez płatności i bez odbioru księgi kampanii v1.

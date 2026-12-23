@@ -1,42 +1,44 @@
 import { randomBytes } from "node:crypto";
 
-// Private to the local proof. No HTTP endpoint can issue a grant or assign a role.
-export function sessions() {
-  const pending = new Map(),
-    active = new Map();
-  const directory = new Map([
-    ["alice", { user: "alice", tenant: "a", role: "author" }],
-    ["bob", { user: "bob", tenant: "b", role: "reviewer" }],
-  ]);
-  function issue(store, actor, ttl) {
-    const key = randomBytes(32).toString("hex");
-    store.set(key, { actor, expires: Date.now() + ttl });
-    return key;
-  }
-  function current(store, key) {
-    const item = store.get(key);
-    if (
-      item &&
-      Date.now() < item.expires &&
-      directory.get(item.actor.user) === item.actor
-    )
-      return item.actor;
-    store.delete(key);
+// Local, single-process rendezvous. IdP state and panel cookie are different secrets.
+const token = () => randomBytes(32).toString("hex");
+export function flows() {
+  const waiting = new Map(),
+    ready = new Map();
+  function purge() {
+    for (const store of [waiting, ready]) {
+      for (const [key, record] of store)
+        if (record.until <= Date.now()) store.delete(key);
+    }
   }
   return {
-    grant({ user, tenant, role }) {
-      const actor = directory.get(user);
-      if (!actor || tenant !== actor.tenant || role !== actor.role)
-        throw Error("membership denied");
-      return issue(pending, Object.freeze(actor), 10000);
+    begin() {
+      purge();
+      if (waiting.size + ready.size >= 64)
+        throw Error("login capacity exceeded");
+      const state = token(),
+        cookie = token();
+      waiting.set(state, { cookie, until: Date.now() + 60000 });
+      return { state, cookie };
     },
-    open(code) {
-      const actor = current(pending, code);
-      pending.delete(code);
-      if (actor) return issue(active, actor, 60000);
+    async complete(state, verify) {
+      purge();
+      const request = waiting.get(state);
+      waiting.delete(state);
+      if (!request) throw Error("unexpected callback");
+      const grant = await verify();
+      if (!grant || Date.now() >= request.until)
+        throw Error("invalid callback");
+      const returned = token();
+      ready.set(request.cookie, { grant, returned, until: Date.now() + 10000 });
+      return returned;
     },
-    read: (key) => current(active, key),
-    close: (key) => active.delete(key),
-    revoke: (user) => directory.delete(user),
+    take(cookie, returned) {
+      purge();
+      const record = ready.get(cookie);
+      ready.delete(cookie);
+      if (!record || record.returned !== returned) throw Error("invalid login");
+      return record.grant;
+    },
   };
 }

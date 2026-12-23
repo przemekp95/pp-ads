@@ -20,3 +20,16 @@ patches:
       - op: add
         path: /metadata/labels
         value: {app: pp-oracle}
+      - op: test
+        path: /spec/volumes/0/name
+        value: bootstrap
+      - op: add
+        path: /spec/volumes/0/configMap/items
+        value:
+          - {key: init.sh, path: init.sh}
+          - {key: catalog.txt, path: catalog.txt}
+          - {key: bootstrap.txt, path: bootstrap.txt}
+          - {key: ingest.txt, path: ingest.txt}
+      - op: replace
+        path: /spec/containers/0/readinessProbe/exec/command
+        value: ["/bin/sh", "-ec", "test -f /tmp/d15-schema-ready && exec healthcheck.sh"]

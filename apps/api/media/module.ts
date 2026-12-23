@@ -1,3 +1,4 @@
+export { closeMediaPool } from "./media-auth.js";
 import { PreviewController } from "./preview.js";
 import { PublicationController } from "./publication.js";
 import { EditorialController } from "./editorial.js";

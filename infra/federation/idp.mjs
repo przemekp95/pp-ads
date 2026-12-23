@@ -1,23 +1,12 @@
+import { localDocker } from "./docker.mjs";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
-function run(...args) {
-  return execFileSync("docker", args, {
-    encoding: "utf8",
-    timeout: 20000,
-  }).trim();
-}
 export async function idp(t, callbackUrl) {
-  const endpoint =
-    process.env.DOCKER_HOST ||
-    run("context", "inspect", "--format", "{{.Endpoints.docker.Host}}");
-  if (!endpoint.startsWith("unix://")) throw Error("local Docker required");
   const password = randomUUID();
-  const dir = mkdtempSync(join(tmpdir(), "pp-saml-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const realm = {
     realm: "proof",
     enabled: true,
@@ -63,7 +52,32 @@ export async function idp(t, callbackUrl) {
       },
     ],
   };
-  writeFileSync(join(dir, "proof-realm.json"), JSON.stringify(realm), {
+  const addr = await startRealm(t, realm);
+  const issuer = "http://" + addr + "/realms/proof";
+  for (let i = 0; i < 60; i++) {
+    const response = await fetch(issuer + "/protocol/saml/descriptor", {
+      signal: AbortSignal.timeout(1500),
+      redirect: "error",
+    }).catch(() => null);
+    if (response?.ok) {
+      const xml = await response.text();
+      const idpCert = xml.match(/<(?:\w+:)?X509Certificate>([^<]+)/)?.[1];
+      if (!idpCert) throw Error("certificate missing");
+      return { realm: issuer, idpCert, password };
+    }
+    await wait(500);
+  }
+  throw Error("Keycloak not ready");
+}
+
+export async function startRealm(t, realm) {
+  const invoke = localDocker();
+  const run = (...args) => invoke(args);
+  if (!["proof", "pp-ads"].includes(realm.realm))
+    throw Error("unexpected local realm");
+  const dir = mkdtempSync(join(tmpdir(), "pp-idp-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, `${realm.realm}-realm.json`), JSON.stringify(realm), {
     mode: 0o600,
   });
   const id = run(
@@ -85,25 +99,11 @@ export async function idp(t, callbackUrl) {
     "--mode=600",
     "-cf",
     "-",
-    "proof-realm.json",
+    `${realm.realm}-realm.json`,
   ]);
-  execFileSync("docker", ["cp", "-a", "-", id + ":/opt/keycloak/"], { input });
+  invoke(["cp", "-a", "-", id + ":/opt/keycloak/"], input);
   run("start", id);
   const addr = run("port", id, "8080/tcp");
   if (!/^127\.0\.0\.1:\d+$/.test(addr)) throw Error("loopback only");
-  const issuer = "http://" + addr + "/realms/proof";
-  for (let i = 0; i < 60; i++) {
-    const response = await fetch(issuer + "/protocol/saml/descriptor", {
-      signal: AbortSignal.timeout(1500),
-      redirect: "error",
-    }).catch(() => null);
-    if (response?.ok) {
-      const xml = await response.text();
-      const idpCert = xml.match(/<(?:\w+:)?X509Certificate>([^<]+)/)?.[1];
-      if (!idpCert) throw Error("certificate missing");
-      return { realm: issuer, idpCert, password };
-    }
-    await wait(500);
-  }
-  throw Error("Keycloak not ready");
+  return addr;
 }

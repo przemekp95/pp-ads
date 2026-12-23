@@ -1,10 +1,11 @@
 import { SessionController } from "./stream/index.js";
-import { MediaModule } from "./media/module.js";
+import { closeMediaPool, MediaModule } from "./media/module.js";
 import { resolve } from "node:path";
 import { telemetry } from "../../packages/contracts/telemetry.js";
 import { AdClient, StreamModule, streamHealth } from "./stream/index.js";
 import {
   AdsModule,
+  closeAdsPool,
   migrateAds,
   migrateHouse,
   migrateDecisions,
@@ -175,6 +176,26 @@ export async function createHttp(
             res.sendFile(asset, { root: resolve(".local/media") }),
         );
     }
+  }
+  if (pod) {
+    // Node runs as PID 1. Leave five seconds before the kubelet's hard stop.
+    const server = app.getHttpServer();
+    const drain = () => {
+      const deadline = setTimeout(() => {
+        console.error("Pod shutdown timed out");
+        process.exit(1);
+      }, 20_000);
+      deadline.unref();
+      void app
+        .close()
+        .then(() => (mode === "ads" ? closeAdsPool() : closeMediaPool()))
+        .catch(() => {
+          console.error("Pod shutdown failed");
+          process.exitCode = 1;
+        });
+    };
+    server.once("listening", () => process.once("SIGTERM", drain));
+    server.once("close", () => process.off("SIGTERM", drain));
   }
   return app;
 }

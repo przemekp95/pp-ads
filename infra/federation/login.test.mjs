@@ -21,7 +21,23 @@ test("Keycloak signed SAML POST proof", async (t) => {
         return;
       }
     }
-    message = new URLSearchParams(raw).get("SAMLResponse");
+    const params = new URLSearchParams(raw);
+    const state = params.get("RelayState");
+    if (state !== "proof") {
+      return panel.callback(res, state, async () => {
+        const sp = requests.get(state);
+        requests.delete(state);
+        const { profile } = await sp.validatePostResponseAsync({
+          SAMLResponse: params.get("SAMLResponse"),
+        });
+        return {
+          user: profile.nameID,
+          tenant: profile.tenant,
+          role: member(profile, callbackUrl, profile.tenant),
+        };
+      });
+    }
+    message = params.get("SAMLResponse");
     res.writeHead(200, { "content-type": "text/plain" }).end("received");
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -29,7 +45,18 @@ test("Keycloak signed SAML POST proof", async (t) => {
   const callbackUrl = "http://127.0.0.1:" + server.address().port + "/acs";
   const info = await idp(t, callbackUrl);
   const browser = await chromium.launch();
-  const panel = await provePanel(t);
+  const requests = new Map();
+  const panel = await provePanel(t, {
+    issuer: info.realm,
+    name: "SAML",
+    submit: "#kc-login",
+    login: async (state) => {
+      const sp = provider({ ...info, callbackUrl });
+      requests.set(state, sp);
+      setTimeout(() => requests.delete(state), 60000).unref();
+      return sp.getAuthorizeUrlAsync(state, undefined, {});
+    },
+  });
   t.after(() => browser.close());
   async function login(username, opts = {}) {
     const sp = provider({ ...info, callbackUrl, ...opts });
@@ -76,11 +103,7 @@ test("Keycloak signed SAML POST proof", async (t) => {
     const verify = await login(user);
     const profile = await verify();
     assert.equal(member(profile, callbackUrl, tenant), role);
-    await panel({
-      user: profile.nameID,
-      tenant: profile.tenant,
-      role: profile.grant,
-    });
+    await panel.login(user, info.password);
     assert.throws(() =>
       member(profile, callbackUrl, tenant === "a" ? "b" : "a"),
     );
