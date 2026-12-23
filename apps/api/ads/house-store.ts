@@ -1,3 +1,4 @@
+import { missingObjects } from "./bootstrap.js";
 import { migrateFederation } from "./federation.js";
 import { checkLimits, beginCurve } from "./reservations.js";
 import { randomUUID } from "node:crypto";
@@ -9,21 +10,26 @@ import { transaction } from "./db.js";
 export async function migrateHouse() {
   await migrateFederation();
   await transaction(async (c) => {
-    await c.execute(`create table if not exists house_campaign (
+    const create = await missingObjects(c);
+    await create(`create table if not exists house_campaign (
  id varchar2(36) primary key,
  created_seq number generated always as identity unique,
  version number not null)`);
     // Existing campaigns belonged to the only pre-federation tenant.
-    await c.execute(`begin
+    const column = await c.execute(
+      "select 1 from user_tab_columns where table_name='HOUSE_CAMPAIGN' and column_name='TENANT_ID'",
+    );
+    if (!column.rows?.length)
+      await c.execute(`begin
       execute immediate 'alter table house_campaign add tenant_id varchar2(64) default ''pp-solutions'' not null';
     exception when others then if sqlcode != -1430 then raise; end if;
     end;`);
-    await c.execute(
+    await create(
       "create index if not exists house_tenant_page on house_campaign(tenant_id,created_seq)",
     );
-    await c.execute(`create table if not exists house_spot (
+    await create(`create table if not exists house_spot (
  id varchar2(36) primary key, video blob not null)`);
-    await c.execute(`create table if not exists house_revision (
+    await create(`create table if not exists house_revision (
  campaign_id varchar2(36) references house_campaign(id),
  version number not null,
  spot_id varchar2(36) references house_spot(id),

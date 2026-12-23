@@ -1,0 +1,26 @@
+"""Stop escalation when k6 did not actually finish the requested transactions."""
+import json
+import sys
+
+
+def validate(metrics, rate):
+    cycles = metrics["iterations"]["count"]
+    return (
+        rate * 30 <= cycles <= rate * 30 + 1
+        and metrics["checks"]["passes"] == metrics["http_reqs"]["count"] == 3 * cycles
+        and metrics["http_req_failed"]["value"] == 0
+        and metrics["checks"]["fails"] == 0
+        and metrics["dropped_iterations"]["count"] == 0
+        and metrics["decision_ms"]["p(95)"] <= 300
+    )
+
+
+if __name__ == "__main__":
+    with open(sys.argv[1]) as file:
+        data = json.load(file)["metrics"]
+    print(sys.argv[2], sys.argv[3], data["iterations"]["count"], data["checks"]["fails"],
+          data["dropped_iterations"]["count"],
+          *(round(data["decision_ms"][key], 2) for key in ("p(50)", "p(95)", "p(99)", "max")),
+          *sys.argv[4:])
+    if not validate(data, int(sys.argv[2])):
+        sys.exit(1)
