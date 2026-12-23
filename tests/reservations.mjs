@@ -155,6 +155,26 @@ try {
   assert.equal(results.filter((r) => r.fill).length, 1);
   const winner = results.findIndex((r) => r.fill);
   assert.deepEqual(await api.select(requests[winner]), results[winner]);
+  const { choose } = await import("../dist/apps/api/ads/reservations.js");
+  const now = Date.now();
+  const skew = mock.method(Date, "now", () => now - 20000);
+  try {
+    await transaction(async (c) => {
+      await c.execute(
+        "update ad_hold set expires_ms=:expires where occurrence=:occ",
+        { expires: now - 5000, occ: requests[winner].context.occurrence },
+      );
+      const choice = await choose(c, issue().context);
+      assert.equal(
+        choice.result.fill,
+        true,
+        "expired hold must not consume budget on a slow replica",
+      );
+      await c.rollback();
+    });
+  } finally {
+    skew.mock.restore();
+  }
   const delayed = requests[winner];
   let expired = false;
   const clock = mock.method(

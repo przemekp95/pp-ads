@@ -38,3 +38,22 @@ for (const name of ["confirm", "release", "report"] as const) {
     );
   });
 }
+
+import { startExpiry } from "../apps/api/ads/expiry.js";
+test("expiry shutdown waits for the current batch", async () => {
+  let resolve!: () => void;
+  const active = new Promise<void>((r) => {
+    resolve = r;
+  });
+  const stop = startExpiry(() => active);
+  const stopped = stop();
+  assert.ok(stopped instanceof Promise);
+  let done = false;
+  void stopped.then(() => {
+    done = true;
+  });
+  await Promise.resolve();
+  assert.equal(done, false);
+  resolve();
+  await stopped;
+});

@@ -85,7 +85,7 @@ try {
         );
         assert.equal(receipt.reconciled, true);
         assert.equal(receipt.count, 4);
-        assert.equal(queries.length, 4);
+        assert.equal(queries.length, 2);
       }
     }
   }
@@ -95,7 +95,7 @@ try {
       post(origin, "decisions/report", signed, "load"),
     ),
   );
-  assert.equal(queries.length, 64);
+  assert.equal(queries.length, 32);
   console.log(
     "pool",
     db.getPool().poolMax,
