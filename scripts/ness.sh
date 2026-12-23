@@ -10,7 +10,17 @@ mkdir -p .local
 dir=$(mktemp -d .local/ness.XXXXXX)
 echo "Evidence $dir"
 stop() { if [[ -n $1 ]]; then kill -TERM "$1" 2>/dev/null || true; wait "$1" || true; fi; }
+monitor_phase(){
+  for _ in {1..50}; do
+    if grep -q "^$1" "$dir/monitor.log"; then return; fi
+    kill -0 "$monitor" 2>/dev/null || break
+    sleep 1
+  done
+  echo "Monitoring failure: $1" >&2
+  return 1
+}
 cleanup(){
+  stop "${monitor:-}"
   stop "${ads:-}"; stop "${stream:-}"; stop "${hub:-}"
   if [[ -n ${oracle:-} ]]; then docker rm -fv "$oracle" >/dev/null; fi
   rm -f "$dir"/*.env
@@ -41,15 +51,21 @@ start_ads(){
 }
 start_ads
 env -i PATH="$PATH" HOME="$HOME" PP_SERVICE=stream node --env-file="$dir/stream.env" dist/apps/api/main.js >"$dir/stream.log" 2>&1 & stream=$!
-java -jar apps/hub/target/media-hub-0.1.0.jar >"$dir/hub.log" 2>&1 & hub=$!
+PP_PROOF=1 java -jar apps/hub/target/media-hub-0.1.0.jar >"$dir/hub.log" 2>&1 & hub=$!
 curl -fs --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:4322/api/health >/dev/null
 for _ in {1..30}; do grep -q 'Started Hub in' "$dir/hub.log" && break; sleep 1; done
 grep -q 'Started Hub in' "$dir/hub.log"
+if [[ ${PP_MEASURE:-0} == 1 ]]; then
+  bash infra/observability/verify.sh --cycle >"$dir/monitor.log" 2>&1 & monitor=$!
+  monitor_phase READY
+  clean_node --env-file="$dir/stream.env" tests/trace-live.mjs "$dir" --100
+fi
 clean_node --env-file="$dir/stream.env" tests/ness-seed.mjs
 node tests/rolls.mjs
 node tests/ness-hls.mjs
 stop "$ads"; ads=
 node tests/ness-hls.mjs --offline
+if [[ -n ${monitor:-} ]]; then monitor_phase DOWN; fi
 clean_node tests/ness-interruption.mjs
 start_ads
 node tests/ness-hls.mjs
@@ -57,7 +73,9 @@ clean_node tests/plsql.mjs >"$dir/plsql.txt"
 clean_node tests/ness-balance.mjs
 if [[ ${PP_MEASURE:-0} == 1 ]]; then
   clean_node tests/receipt-cost.mjs
-  bash infra/observability/verify.sh 4321 4322 18093
+  wait "$monitor"
+  monitor=
+  grep -E '^(READY|DOWN|RECOVERED|Grafana)' "$dir/monitor.log"
 fi
 if [[ ${1:-} == --show ]]; then
   echo 'Open http://127.0.0.1:4322/#rolls or http://127.0.0.1:4322/#hls; Ctrl+C to stop.'

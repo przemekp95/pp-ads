@@ -24,11 +24,20 @@ Przygotuj pokaz kilka minut wcześniej. Poczekaj na końcowy komunikat Open. Bez
 
 ## Dodatkowe dowody
 
-Osobne uruchomienie `PP_MEASURE=1 bash scripts/ness.sh` po zatrzymaniu pokazu dokłada 21 zwolnień do pomiaru raportu po sprawdzeniu salda. Potrzebne lokalne obrazy z infra/observability/verify.sh. Prometheus i Grafana sprawdzają próbki z trzech usług w osobnej sieci. To kontrola zapytań i liczników, bez ciągłego monitorowania. W trakcie --show można uruchomić `bash tests/load/d15/run.sh` po przygotowaniu JMeter według docs/load-d15.md.
+Osobne uruchomienie `PP_MEASURE=1 bash scripts/ness.sh` po zatrzymaniu pokazu dokłada 21 zwolnień do pomiaru raportu po sprawdzeniu salda. Potrzebne lokalne obrazy z infra/observability/verify.sh. Prometheus i Grafana monitorują trzy lokalne usługi przez czas próby w osobnej sieci. Wiersze READY, DOWN i RECOVERED mają pokazać kolejno 0, 1 i 0 aktywnych alarmów. Program sprawdza również 100 niezależnych śladów HTTP. W trakcie --show można uruchomić `bash tests/load/d15/run.sh` po przygotowaniu JMeter według docs/load-d15.md.
 
 ## Granice pokazu
 
-- Zgoda D0 Development obejmuje tylko lokalny pokaz. Pozostają testy wycofania trzech niezależnych wersji, rzeczywistego klastra, dwóch integracji partnerów, federacji i silników CI.
+- Zgoda D0 Development obejmuje tylko lokalny pokaz. K3s przeszedł skalowanie trzech usług i cofnięcie konfiguracji tego samego obrazu. Pozostają testy wycofania różnych wersji, dwóch integracji partnerów, federacji w panelu i silników CI.
 - SSAI ma jeden wariant H.264 bez audio i 12 sekund syntetycznego filmu. Segmenty żyją w pamięci jednego procesu. Pauza przekraczająca ważność podpisu wymaga nowej decyzji. Ochrona treści, ABR, DASH, DRM i obsługa urządzeń wymagają dalszych prac.
 - Pokaz mierzy pierwszą klatkę i deduplikację. Podpisany kontekst nie stanowi niezależnego dowodu odtworzenia. Brakuje produkcyjnej autoryzacji raportu, pełnych zdarzeń, kliknięć, korekt i rozrachunku. Profil XML testowany osobno. Odbiór U5 pozostaje otwarty.
 - Jenkinsfile oraz GitLab CI wymagają przebiegów na właściwych silnikach. Synteza CDK jest lokalna. Bez autoryzacji nie uruchamiać AWS, sprzedaży ani produkcji.
+
+
+## Pytania techniczne do pokazu
+
+- **Jak wykluczamy koszty AWS?** Wykonaj `bash scripts/verify-aws.sh --isolated` po instalacji z docs/cdk.md. Pokaż pięć wyników. SDK serializuje operacje S3 do lokalnej pamięci. Osobna przestrzeń sieciowa odcina połączenia. CDK sprawdza oba szablony. Oracle Free obsługuje rzeczywiste transakcje lokalne.
+- **Jak potwierdzamy rezerwacje?** Po końcowym komunikacie Open uruchom z drugiego terminala `bash tests/load/d15/decide.sh .local/ness.XXXXXX`. Zastąp ścieżkę wartością Evidence z tego samego startu. Po pięć par decyzja–zwolnienie na narzędzie. Oracle ma wykazać 10 zwolnień i 0 obciążeń. Te operacje następują po pomiarze bazowego salda.
+- **Co dzieje się przy awarii?** Otwórz monitor.log w katalogu Evidence profilu PP_MEASURE, bez udostępniania pozostałych logów. Porównaj stan alarmu z dowodem HLS i przerwy CSAI. K3s badano oddzielnie. Szczegóły w docs/kube-d15.md.
+- **Jak sprawdzamy tożsamość?** Wykonaj oddzielny scenariusz w docs/saml.md. Przeglądarka korzysta z izolowanego Keycloak. Użytkownicy i dane demonstracyjne nie są kontami klientów.
+- **Co sprawdza CI?** Jenkinsfile i GitLab CI uruchamiają `sh infra/ci/verify.sh`, który instaluje zależności w nowym checkout i wywołuje wspólną bramkę. Nie uruchamiaj go w katalogu aktywnego pokazu, bo npm ci wymienia node_modules. Odbiór na silnikach CI wymaga osobnego dowodu.

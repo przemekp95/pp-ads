@@ -11,7 +11,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties = "PP_PROOF=1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HubTest {
     @LocalServerPort int port;
     private final HttpClient client = HttpClient.newHttpClient();
@@ -69,7 +69,8 @@ class HubTest {
     }
 
     @Test
-    void preservesTraceAndCountsErrorsWithoutIds() throws Exception {
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void preservesTraceAndCountsErrorsWithoutIds(org.springframework.boot.test.system.CapturedOutput output) throws Exception {
         String base = "http://127.0.0.1:" + port;
         String trace = "f".repeat(32);
         var request = HttpRequest.newBuilder(URI.create(base + "/v1/preview/A/pp"))
@@ -78,6 +79,7 @@ class HubTest {
                 .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
         var result = client.send(request, HttpResponse.BodyHandlers.ofString());
         assertEquals(400, result.statusCode());
+        assertTrue(output.getOut().contains("\"parent\":\"aaaaaaaaaaaaaaaa\""));
         assertEquals(trace, result.headers().firstValue("x-request-id").orElse(""));
         String child = result.headers().firstValue("traceparent").orElse("");
         assertTrue(child.matches("00-" + trace + "-[0-9a-f]{16}-01"));
@@ -88,4 +90,5 @@ class HubTest {
         assertTrue(metrics.body().contains("pp_http_requests_total{service=\"hub\",status=\"4xx\"} "));
         assertFalse(metrics.body().contains(trace));
     }
+
 }

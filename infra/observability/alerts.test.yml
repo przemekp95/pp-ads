@@ -1,0 +1,25 @@
+rule_files: [alerts.yml]
+evaluation_interval: 1s
+tests:
+  - interval: 1s
+    input_series:
+      - series: 'up{job="pp-local",instance="127.0.0.1:4321"}'
+        values: '1 0 0 0 1 1'
+      - series: 'up{job="pp-local",instance="127.0.0.1:4322"}'
+        values: '1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1s
+        alertname: PPAdsUnavailable
+        exp_alerts: []
+      - eval_time: 3s
+        alertname: PPAdsUnavailable
+        exp_alerts:
+          - exp_labels:
+              instance: '127.0.0.1:4321'
+              job: pp-local
+              severity: warning
+            exp_annotations:
+              summary: 'PP Ads nie odpowiada w profilu lokalnym'
+      - eval_time: 5s
+        alertname: PPAdsUnavailable
+        exp_alerts: []

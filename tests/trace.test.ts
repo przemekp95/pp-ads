@@ -122,3 +122,33 @@ test("Stream clients pass the active trace to both Ads and Hub", async (t) => {
   for (const value of traces)
     assert.match(value, new RegExp(`^00-${trace}-[a-f0-9]{16}-00$`));
 });
+
+test("proof logs link spans without URL or credentials", async (t) => {
+  const before = process.env.PP_PROOF;
+  process.env.PP_PROOF = "1";
+  t.after(() => {
+    if (before === undefined) delete process.env.PP_PROOF;
+    else process.env.PP_PROOF = before;
+  });
+  const ads = await serve(false);
+  const stream = await serve(true, ads.url);
+  t.after(ads.close);
+  t.after(stream.close);
+  const lines: string[] = [];
+  t.mock.method(console, "info", (line: string) => lines.push(line));
+  await fetch(stream.url + "/private", {
+    headers: {
+      traceparent: `00-${"d".repeat(32)}-1234567890abcdef-01`,
+      authorization: "secret",
+    },
+  });
+  assert.equal(lines.length, 5);
+  assert.doesNotMatch(lines.join(""), /secret|private/);
+  const events = lines.map((line) => JSON.parse(line));
+  const clients = events.filter((e) => e.kind === "client");
+  assert.equal(clients.length, 2);
+  for (const child of clients)
+    assert.ok(
+      events.some((e) => e.service === "ads" && e.parent === child.span),
+    );
+});

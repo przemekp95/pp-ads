@@ -12,6 +12,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
 class Telemetry extends OncePerRequestFilter {
+    @org.springframework.beans.factory.annotation.Value("${PP_PROOF:0}")
+    private String proof;
     private static final Pattern PARENT = Pattern.compile(
             "00-((?!0{32})[0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-(0[01])");
     private final SecureRandom random = new SecureRandom();
@@ -50,13 +52,19 @@ class Telemetry extends OncePerRequestFilter {
         String trace = valid ? parent.group(1) : id(16);
         String flags = valid ? parent.group(2) : "00";
         response.setHeader("X-Request-Id", trace);
-        response.setHeader("traceparent", "00-" + trace + "-" + id(8) + "-" + flags);
+        String span = id(8);
+        response.setHeader("traceparent", "00-" + trace + "-" + span + "-" + flags);
         boolean completed = false;
         try {
             chain.doFilter(request, response);
             completed = true;
         } finally {
             int status = completed ? response.getStatus() / 100 : 5;
+            if ("1".equals(proof) && "01".equals(flags)) {
+                System.out.println("{\"service\":\"hub\",\"kind\":\"server\",\"trace\":\"" + trace
+                        + "\",\"parent\":\"" + parent.group().substring(36, 52)
+                        + "\",\"span\":\"" + span + "\",\"status\":" + (completed ? response.getStatus() : 500) + "}");
+            }
             if (status >= 1 && status <= 5) counts[status-1].increment();
         }
     }

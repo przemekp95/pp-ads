@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan testclass="TestPlan" guiclass="TestPlanGui" testname="D15 synthetic choices"/>
+    <hashTree>
+      <ThreadGroup testclass="ThreadGroup" guiclass="ThreadGroupGui" testname="One viewer">
+        <stringProp name="ThreadGroup.num_threads">1</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">0</stringProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <stringProp name="ThreadGroup.duration">5</stringProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">5</stringProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <JSR223Sampler testclass="JSR223Sampler" guiclass="TestBeanGUI" testname="Decision and release">
+          <stringProp name="scriptLanguage">groovy</stringProp>
+          <stringProp name="cacheKey">true</stringProp>
+          <stringProp name="script"><![CDATA[
+            import groovy.json.JsonSlurper
+            import groovy.json.JsonOutput
+            import java.net.http.*
+            import java.time.Duration
+            def batch = new JsonSlurper().parse(new File(System.getenv('PP_BATCH')))
+            def body = JsonOutput.toJson(batch[4 + vars.getIteration()])
+            def origin = 'http://127.0.0.1:4321'
+            def client = vars.getObject('client') ?: HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2))
+                .followRedirects(HttpClient.Redirect.NEVER).build()
+            vars.putObject('client',client)
+            def send = { path ->
+              def request = HttpRequest.newBuilder(URI.create(origin+'/api/v1/decisions'+path))
+                  .timeout(Duration.ofSeconds(2)).header('Origin',origin)
+                  .header('Content-Type','application/json')
+                  .POST(HttpRequest.BodyPublishers.ofString(body)).build()
+              client.send(request,HttpResponse.BodyHandlers.ofString())
+            }
+            def choice
+            def release
+            try { choice = send('') } finally { release = send('/release') }
+            assert choice.statusCode()==201 && release.statusCode()==201
+            def selected = new JsonSlurper().parseText(choice.body())
+            def receipt = new JsonSlurper().parseText(release.body())
+            assert selected.fill && selected.campaign==receipt.campaign
+            assert receipt.state=='released' && receipt.reconciled
+            return 'released'
+          ]]></stringProp>
+        </JSR223Sampler>
+        <hashTree>
+          <ConstantTimer testclass="ConstantTimer" guiclass="ConstantTimerGui" testname="250ms"><stringProp name="ConstantTimer.delay">250</stringProp></ConstantTimer>
+          <hashTree/>
+          <DurationAssertion testclass="DurationAssertion" guiclass="DurationAssertionGui" testname="Pair budget">
+            <stringProp name="DurationAssertion.duration">2000</stringProp>
+          </DurationAssertion>
+          <hashTree/>
+        </hashTree>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>
