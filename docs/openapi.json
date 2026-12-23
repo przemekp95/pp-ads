@@ -1,0 +1,887 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PP Ads • Kampanie własne",
+    "version": "1.0.0",
+    "description": "Profil lokalny. Bez automatycznych ponowień zapisu. Po niepewnym wyniku sprawdź stan i historię."
+  },
+  "security": [
+    {
+      "Bearer": []
+    }
+  ],
+  "paths": {
+    "/api/v1/campaigns": {
+      "get": {
+        "operationId": "listCampaigns",
+        "summary": "Lista od najnowszych",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Offset"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lista od najnowszych",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createCampaign",
+        "summary": "Autor tworzy szkic",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Autor tworzy szkic",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/House"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Fields"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{id}": {
+      "get": {
+        "operationId": "getCampaign",
+        "summary": "Bieżąca wersja",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bieżąca wersja",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/House"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{id}/history": {
+      "get": {
+        "operationId": "getHistory",
+        "summary": "Historia od najnowszej wersji",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Historia od najnowszej wersji",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{id}/spot": {
+      "get": {
+        "operationId": "getSpot",
+        "summary": "Odczyt spotu",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Odczyt spotu",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "video/webm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        }
+      },
+      "post": {
+        "operationId": "spotCampaign",
+        "summary": "Autor przesyła do szkicu WebM VP9 960×540, 240 klatek, 10 s, do 10 MiB",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Autor przesyła do szkicu WebM VP9 960×540, 240 klatek, 10 s, do 10 MiB",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/House"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "video/webm": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{id}/edit": {
+      "post": {
+        "operationId": "editCampaign",
+        "summary": "Autor zastępuje pola szkicu, zachowując spot",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Autor zastępuje pola szkicu, zachowując spot",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/House"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Fields"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{id}/approve": {
+      "post": {
+        "operationId": "approveCampaign",
+        "summary": "Recenzent inny niż autor zatwierdza szkic ze spotem",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Recenzent inny niż autor zatwierdza szkic ze spotem",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/House"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{id}/start": {
+      "post": {
+        "operationId": "startCampaign",
+        "summary": "Autor uruchamia zatwierdzoną lub wznawia wstrzymaną kampanię",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Autor uruchamia zatwierdzoną lub wznawia wstrzymaną kampanię",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/House"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{id}/pause": {
+      "post": {
+        "operationId": "pauseCampaign",
+        "summary": "Autor wstrzymuje uruchomioną kampanię",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Autor wstrzymuje uruchomioną kampanię",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/House"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{id}/end": {
+      "post": {
+        "operationId": "endCampaign",
+        "summary": "Autor kończy zatwierdzoną, uruchomioną lub wstrzymaną kampanię",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Autor kończy zatwierdzoną, uruchomioną lub wstrzymaną kampanię",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID wygenerowany przez serwer"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/House"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error5XX"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Fields": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "publisher": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "placement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cpm": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "Grosze za tysiąc emisji"
+          },
+          "budget": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 10000000000
+          },
+          "daily": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 10000000000
+          },
+          "pace": {
+            "type": "string",
+            "enum": ["even", "fast"]
+          },
+          "cap": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://pp\\.example/"
+          }
+        },
+        "required": [
+          "name",
+          "publisher",
+          "placement",
+          "category",
+          "content",
+          "start",
+          "end",
+          "priority",
+          "cpm",
+          "budget",
+          "daily",
+          "pace",
+          "cap",
+          "url"
+        ],
+        "description": "start < end (UTC). Budżety w mikroPLN, cpm × 10 ≤ daily ≤ budget."
+      },
+      "House": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Fields"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "type": "string",
+                "enum": ["draft", "approved", "running", "paused", "ended"]
+              },
+              "author": {
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "updated": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              "spot": {
+                "type": ["string", "null"],
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "status",
+              "author",
+              "actor",
+              "updated",
+              "spot"
+            ]
+          }
+        ]
+      },
+      "Page": {
+        "type": "array",
+        "maxItems": 50,
+        "items": {
+          "$ref": "#/components/schemas/House"
+        }
+      }
+    },
+    "parameters": {
+      "Id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "Version": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^\"[1-9][0-9]*\"$",
+          "examples": ["\"1\""]
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        }
+      },
+      "Offset": {
+        "name": "offset",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999,
+          "default": 0
+        }
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "Błędne dane lub If-Match",
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID wygenerowany przez serwer"
+          }
+        }
+      },
+      "Error401": {
+        "description": "Brak poprawnego tokenu",
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID wygenerowany przez serwer"
+          }
+        }
+      },
+      "Error403": {
+        "description": "Brak uprawnień",
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID wygenerowany przez serwer"
+          }
+        }
+      },
+      "Error404": {
+        "description": "Brak zasobu",
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID wygenerowany przez serwer"
+          }
+        }
+      },
+      "Error409": {
+        "description": "Konflikt wersji lub stanu",
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID wygenerowany przez serwer"
+          }
+        }
+      },
+      "Error413": {
+        "description": "Za duży plik",
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID wygenerowany przez serwer"
+          }
+        }
+      },
+      "Error5XX": {
+        "description": "Błąd serwera",
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID wygenerowany przez serwer"
+          }
+        }
+      }
+    }
+  }
+}

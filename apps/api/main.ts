@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { StreamModule } from "./stream/index.js";
 import {
   AdsModule,
   migrateAds,
+  migrateHouse,
   migrate,
   connect,
   health,
@@ -22,6 +24,7 @@ async function start() {
   await connect();
   await migrate();
   await migrateAds();
+  await migrateHouse();
   const app = await NestFactory.create(App);
   app.use(
     (
@@ -37,6 +40,21 @@ async function start() {
         return res.sendStatus(403);
       next();
     },
+  );
+  app.use(
+    "/api/v1",
+    (
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      res.set({ "X-Request-Id": randomUUID(), "Cache-Control": "no-store" });
+      next();
+    },
+  );
+  app.use(
+    "/api/v1/campaigns/:id/spot",
+    express.raw({ type: "video/webm", limit: "10mb", inflate: false }),
   );
   app.use("/media", express.static(".local/media"));
   app.use(express.static("dist/web"));
