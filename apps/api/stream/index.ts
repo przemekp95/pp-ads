@@ -1,3 +1,4 @@
+import { localOracle } from "../../../packages/contracts/local-oracle.js";
 import { BreakIssuer } from "./break.js";
 import { Controller, Get, Module, NotFoundException } from "@nestjs/common";
 import db from "oracledb";
@@ -8,7 +9,7 @@ class Catalog {
     const c = await db.getConnection({
       user: "PP_STREAM",
       password: process.env.STREAM_PASS,
-      connectString: "127.0.0.1:15317/FREEPDB1",
+      connectString: localOracle(process.env.PP_DB_CONNECT),
     });
     try {
       const row = (
