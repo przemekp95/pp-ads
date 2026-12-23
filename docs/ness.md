@@ -28,7 +28,7 @@ Osobne uruchomienie `PP_MEASURE=1 bash scripts/ness.sh` po zatrzymaniu pokazu do
 
 ## Granice pokazu
 
-- Zgoda D0 Development obejmuje tylko lokalny pokaz. K3s przeszedł skalowanie trzech usług i rollback między wersjami Huba. Pozostają dwie realne integracje partnerów i połączenie federacji z docelowym API panelu.
+- Zgoda D0 Development obejmuje tylko lokalny pokaz. W K3s przećwiczono rollback różnych obrazów Ads, Stream i Huba. Patrz docs/kube-d15.md, także opis przerw w dostępie. Pozostaje odbiór integracji partnerów.
 - SSAI ma jeden wariant H.264 bez audio i 12 sekund syntetycznego filmu. Segmenty żyją w pamięci jednego procesu. Pauza przekraczająca ważność podpisu wymaga nowej decyzji. Ochrona treści, ABR, DASH, DRM i obsługa urządzeń wymagają dalszych prac.
 - Pokaz mierzy pierwszą klatkę i deduplikację. Podpisany kontekst nie stanowi niezależnego dowodu odtworzenia. Brakuje produkcyjnej autoryzacji raportu, pełnych zdarzeń, kliknięć, korekt i rozrachunku. Profil XML testowany osobno. Odbiór U5 pozostaje otwarty.
 - Lokalne próby CI opisano w docs/ci-variants.md. Synteza CDK jest lokalna. Bez autoryzacji nie uruchamiać AWS, sprzedaży ani produkcji.
@@ -39,8 +39,11 @@ Osobne uruchomienie `PP_MEASURE=1 bash scripts/ness.sh` po zatrzymaniu pokazu do
 - **Jak wykluczamy koszty AWS?** Wykonaj `bash scripts/verify-aws.sh --isolated` po instalacji z docs/cdk.md. Pokaż pięć wyników. SDK serializuje operacje S3 do lokalnej pamięci. Osobna przestrzeń sieciowa odcina połączenia. CDK sprawdza oba szablony. Oracle Free obsługuje rzeczywiste transakcje lokalne.
 - **Jak potwierdzamy rezerwacje?** Po końcowym komunikacie Open uruchom z drugiego terminala `bash tests/load/d15/decide.sh .local/ness.XXXXXX`. Zastąp ścieżkę wartością Evidence z tego samego startu. Po pięć par decyzja–zwolnienie na narzędzie. Oracle ma wykazać 10 zwolnień i 0 obciążeń. Te operacje następują po pomiarze bazowego salda.
 - **Co dzieje się przy awarii?** Otwórz monitor.log w katalogu Evidence profilu PP_MEASURE, bez udostępniania pozostałych logów. Porównaj stan alarmu z dowodem HLS i przerwy CSAI. K3s badano oddzielnie. Szczegóły w docs/kube-d15.md.
-- **Jak sprawdzamy tożsamość?** Wykonaj oddzielny scenariusz w docs/saml.md. Przeglądarka korzysta z izolowanego Keycloak. Użytkownicy i dane demonstracyjne nie są kontami klientów. Próbę biletów Apereo CAS opisuje docs/cas.md. Oba testy działają poza sesją panelu.
+- **Jak sprawdzamy tożsamość?** Wykonaj oddzielny scenariusz w docs/saml.md. Przeglądarka korzysta z izolowanego Keycloak. Użytkownicy i dane demonstracyjne nie są kontami klientów. Próbę biletów Apereo CAS opisuje docs/cas.md. Oba przebiegi otwierają panel, wracają od dostawcy do API Nest i zapisują szkic autora w Oracle Free. Pokaż odmowę dla recenzenta oraz odrzucenie sesji po wylogowaniu i cofnięciu uprawnień. To wylogowanie z aplikacji.
 - **Co sprawdza CI?** Jenkinsfile i GitLab CI uruchamiają `sh infra/ci/verify.sh`, który instaluje zależności w nowym checkout i wywołuje wspólną bramkę. Nie uruchamiaj go w katalogu aktywnego pokazu, bo npm ci wymienia node_modules. Porównaj pary raportów. Oba silniki wykryły celową awarię.
 
-- **Co mogę pokazać z Okta?** Uruchom `node_modules/.bin/tsx --test tests/okta-local.test.ts`. Powiedz, że to lokalny kontrakt OIDC z adresem kluczy w formacie Okta. Pokaż odrzucony podpis, grupę i ponowną próbę. Nie ma połączenia z Oktą ani rzeczywistego MFA. CAS i SAML uruchamiają oddzielne serwery oraz komponent HousePanel z testowym adapterem.
+- **Co mogę pokazać z Okta?** Uruchom `node_modules/.bin/tsx --test tests/okta-local.test.ts`. Powiedz, że to lokalny kontrakt OIDC z adresem kluczy w formacie Okta. Pokaż odrzucony podpis, grupę i ponowną próbę. Nie ma połączenia z Oktą ani rzeczywistego MFA. CAS i SAML uruchamiają oddzielne serwery oraz HousePanel z rzeczywistym API i jednorazową bazą Oracle Free.
 - **Jak zmierzono jakość?** W docs/load-d15.md pokaż czas do wyświetlenia pierwszej klatki, klatki pominięte i przerwy. W docs/kube-d15.md porównaj wynik przed i po poprawce wygaszania Huba.
+- **Jak wygląda test długotrwały?** Pokaż raport z docs/load-d15.md. Oddziel wynik HTTP i limity opóźnień od poprawności rozliczenia. Wygasła rezerwacja nie jest potwierdzeniem reklamy. Podaj liczbę wyświetlonych klatek, przerw i czasu startu. Próbę dwugodzinną wykonuj oddzielnie od pokazu na żywo.
+
+Model relacyjny i ryzyko konfliktu dokumentu z kluczem można pokazać na podstawie [audytu Oracle](oracle-audit.md).

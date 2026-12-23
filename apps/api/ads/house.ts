@@ -1,3 +1,4 @@
+import { federationPrincipal } from "./federation.js";
 import { principal } from "./principal.js";
 import {
   BadRequestException,
@@ -26,11 +27,18 @@ import {
   updateHouse,
 } from "./house-store.js";
 
-type Session = Request & { actor: Actor; principalId: string };
+type Session = Request & { actor: Actor; principalId: string; tenant: string };
 class Roles {
   async canActivate(ctx: ExecutionContext) {
     const request = ctx.switchToHttp().getRequest<Session>();
-    const { role, id } = await principal(request.headers.authorization);
+    const { role, id, tenant } =
+      request.headers.authorization === "Bearer pp-session"
+        ? await federationPrincipal(request)
+        : {
+            ...(await principal(request.headers.authorization)),
+            tenant: "pp-solutions",
+          };
+    request.tenant = tenant;
     request.actor = role;
     request.principalId = id;
     return true;
@@ -103,27 +111,34 @@ async function checkVideo(data: unknown) {
 @UseGuards(Roles)
 export class HouseApi {
   @Get() list(
+    @Req() req: Session,
     @Query("offset") offset?: string,
     @Query("limit") limit?: string,
   ) {
-    return listHouse(...page(offset, limit));
+    return listHouse(...page(offset, limit), undefined, req.tenant);
   }
-  @Get(":id") get(@Param("id", ParseUUIDPipe) id: string) {
-    return getHouse(id);
+  @Get(":id") get(@Req() req: Session, @Param("id", ParseUUIDPipe) id: string) {
+    return getHouse(id, req.tenant);
   }
   @Get(":id/history") history(
+    @Req() req: Session,
     @Param("id", ParseUUIDPipe) id: string,
     @Query("offset") offset?: string,
     @Query("limit") limit?: string,
   ) {
-    return listHouse(...page(offset, limit), id);
+    return listHouse(...page(offset, limit), id, req.tenant);
   }
-  @Get(":id/spot") async spot(@Param("id", ParseUUIDPipe) id: string) {
-    return new StreamableFile(await readSpot(id), { type: "video/webm" });
+  @Get(":id/spot") async spot(
+    @Req() req: Session,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return new StreamableFile(await readSpot(id, req.tenant), {
+      type: "video/webm",
+    });
   }
   @Post() create(@Req() req: Session, @Body() input: unknown) {
     if (req.actor !== "author") throw new ForbiddenException();
-    return createHouse(fields(input), req.principalId);
+    return createHouse(fields(input), req.principalId, req.tenant);
   }
   @Post(":id/:action") async change(
     @Req() req: Session,
@@ -143,6 +158,7 @@ export class HouseApi {
       expected,
       (current) => advance(current, action, req.actor, input, req.principalId),
       video,
+      req.tenant,
     );
   }
 }

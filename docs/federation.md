@@ -1,27 +1,62 @@
-# Federacja D15 · stan lokalny
+# Federacja D15 · lokalna ścieżka #88
 
-**#88 pozostaje otwarte. #91 wymaga dostępu.** Przeszły izolowane próby [Apereo CAS](cas.md) i [SAML z Keycloak](saml.md). Obie próby uruchamiają również izolowaną sesję komponentu HousePanel. Odbiór wymaga jeszcze wspólnej ścieżki z API produktu i wylogowania u dostawcy. Nie potwierdzono dostępu do zatwierdzonego środowiska Okta.
+Próby [Apereo CAS](cas.md) i [SAML z Keycloak](saml.md) używają panelu z `apps/admin`, serwera Nest z `apps/api` i osobnej instancji Oracle Free. Dotychczasowy profil OIDC pozostaje domyślny. Przełączanie dostawcy odbywa się w konfiguracji lokalnego serwera próby. Opcja Okta i zgoda produkcyjna są poza zakresem.
 
-## Zakres lokalnego testu
+## Powtórzenie
 
-`node_modules/.bin/tsx --test tests/federation.test.ts tests/principal.test.ts tests/boundaries.test.ts` sprawdza kontrakt po weryfikacji protokołu, dotychczasowe mapowanie OIDC i granice importów. Dwie firmy oraz identyfikatory są syntetyczne. Funkcja `acceptFederation` nie jest podłączona do działającego logowania. Nie należy przekazywać jej surowego żądania HTTP.
+Wymagane są wersje Node i npm z repozytorium, zainstalowane pakiety głównego projektu, Chromium dla Playwright, lokalny Docker z obrazem Oracle Free według `compose.yaml` i wymagania obu protokołów. Uruchom kolejno z katalogu repozytorium.
 
-- Adapter serwerowy musi najpierw zweryfikować odpowiedź właściwą biblioteką lub u wystawcy. Dla CAS potrzebna jest walidacja biletu dla właściwej usługi. Dla SAML potrzebna jest weryfikacja podpisu dokładnie tej asercji, której pola wykorzystano. Odbiorca, powiązanie żądania i czas muszą wynikać z poprawnie zweryfikowanej wymiany. Pole `id` oznacza niejawny, stabilny identyfikator powtórzenia. Dla CAS użyj odcisku biletu, bez zapisywania jego treści.
-- Oczekiwane powiązanie pochodzi z serwerowej sesji i aktywnego członkostwa. Uprawnienie musi być jednoznaczne. Tożsamość rozróżnia firmę, wystawcę i użytkownika. Przed podłączeniem trzeba wymusić izolację danych również przy każdym zapytaniu i zapisie.
-- Czas podawany jest w całkowitych sekundach Unix z wyłączną granicą końcową. Magazyn powtórzeń musi atomowo zająć klucz protokołu, wystawcy i identyfikatora do chwili wygaśnięcia, wspólnie dla wszystkich replik. Odmowa lub awaria powoduje odrzucenie. Test używa pamięci procesu. Pozostają do wykonania testy dwóch replik, restartu, utraty odpowiedzi po zapisie i jednorazowego zamknięcia żądania logowania.
+```sh
+cd infra/federation
+npm ci --ignore-scripts
+npm test
+npm run oracle
+npm run cas
+npm run proof
+npm run oidc
+```
 
-## Sesja panelu w testach protokołów
+Cztery ostatnie polecenia kompilują TypeScript do ignorowanego katalogu `.compiled`. Oracle startuje przez `--pull=never`, z nowym hasłem i losowym portem loopback. Test sam tworzy pulę połączeń wskazującą na ten kontener. Nie używa pliku z hasłami demo ani jego woluminu. Po zakończeniu zamyka pulę i usuwa tylko własny kontener wraz z jego woluminem. Po przerwaniu procesu przez SIGKILL sprawdź zasoby przed następną próbą. Polecenia integracyjne wymagają Docker i są odrębne od jednostkowego `npm test`.
 
-Zainstaluj zależności głównego projektu oraz Chromium dla Playwright. W katalogu `infra/federation` uruchom `npm ci --ignore-scripts`, potem `npm test`, `npm run cas` i `npm run proof`. Dwie ostatnie komendy wymagają środowisk z instrukcji poszczególnych protokołów. Główna bramka obejmuje testy jednostkowe. Pełne próby logowania wykonuje się osobno.
+## Regresja domyślnego OIDC
 
-Vite kompiluje rzeczywisty `apps/admin/HousePanel.tsx` w pamięci, z osobnym adapterem SSO tylko dla tej próby. Po walidacji biletu CAS lub podpisanej asercji SAML proces testowy przekazuje zweryfikowaną tożsamość do lokalnego katalogu dwóch syntetycznych członkostw. Playwright wymienia jednorazowy kod (10 s) na sesję HTTP (60 s) z ciasteczkiem HttpOnly i SameSite Strict. Ponowna wymiana kodu ma zwrócić 401. Sesja działa wyłącznie w obrębie procesu próby.
+`npm run oidc` uruchamia lokalny Keycloak 26.7.0 z nowym realm z generatora `infra/keycloak/realm.mjs`, Oracle Free i Nest w trybie demo na osobnych portach loopback. Adresy demo są stałe w kodzie. Próba zastępuje wyłącznie adresy w tymczasowych kopiach generatora i testów oraz w pamięci przy ładowaniu modułu API i budowaniu panelu w Vite. Proces ma osobny katalog roboczy. Trasa Stream zwraca w próbie 404, a konfiguracja uniemożliwia dodatkowe połączenia do bazy. Dane logowania i zmiany ról dotyczą tylko jednorazowego realm.
 
-- Autor A zapisuje szkic przez formularz panelu. Wylogowanie usuwa ciasteczko i unieważnia sesję po stronie serwera. Próba ponownego użycia zapisanego ciasteczka ma zwrócić 401.
-- Recenzent B nie widzi szkicu firmy A i otrzymuje odmowę utworzenia szkicu. Po cofnięciu lokalnego członkostwa pierwsze odświeżenie ma dać 401 i komunikat błędu w panelu. Wydane wcześniej kody również tracą ważność.
-- Serwer sesji, przekazanie kodu przez Playwright, lokalny katalog członkostw i pamięciowy magazyn jednego szkicu na firmę służą tylko do testów. Formularz stosuje walidację pól z kodu PP Ads. Próba nie używa produkcyjnego kontrolera kampanii ani Oracle. Nie potwierdza izolacji rekordów w bazie, propagacji cofnięcia roli z IdP, wspólnej sesji wielu replik ani wylogowania SLO. Standardowy panel OIDC pozostaje bez zmian.
+- `tests/sso.mjs` bada discovery, kod autoryzacji z PKCE S256, state, tenant, audience i SSO. Przechwytuje powrót w Chromium, po czym wymienia kod w Keycloak. API zwraca 200 dla autora i 403 dla **nowego** tokenu po odebraniu roli. Po wylogowaniu ciche logowanie zwraca `login_required`.
+- `tests/sso-panel.mjs` przechodzi przez rzeczywisty przycisk, callback i panel. Autor zapisuje szkic w wersji 1. Recenzent widzi odmowę. Po wylogowaniu obie osoby ponownie widzą formularz logowania przy kolejnej próbie. Test kończy sprawdzenie w Oracle, że istnieje dokładnie jedna kampania, w wersji 1 i w firmie `pp-solutions`.
 
-## Odbiór
+Domyślny mechanizm OIDC weryfikuje JWT lokalnie. Odebranie roli w Keycloak lub wylogowanie nie zapewnia natychmiastowego cofnięcia wydanego tokenu przed jego wygaśnięciem (lokalnie do 60 s). Próba nie obejmuje rotacji kluczy, odświeżenia po wygaśnięciu, drugiej firmy w OIDC ani Okta.
 
-Dla #88 przeprowadzić osobne rzeczywiste próby CAS i SAML dla obu firm. Udokumentować logowanie, zmianę roli, odmowę dostępu do cudzych danych, wylogowanie i nieważność sesji, powtórkę, błędnego odbiorcę, zmianę podpisu SAML i przekroczenie czasu. Powtórzyć logowanie oraz wylogowanie OIDC w panelu. Zachować SHA, wersje, identyfikatory scenariuszy i wyniki bez sekretów, biletów, tokenów i asercji.
+## Granice zaufania
 
-Dla #91 najpierw potwierdzić dostęp i uprawnienia do bezpłatnego środowiska oraz odbiór #88. Potem na wydzielonym koncie testowym udokumentować rzeczywistą próbę MFA, odmowę roli, wylogowanie i utratę dostępu po odwołaniu konta. Brak takich dowodów wyklucza odbiór.
+1. Lokalny serwer dodaje do strony nazwę dostawcy. Domyślna aplikacja bez tego ustawienia nadal korzysta z Keycloak OIDC. Profil próby ogranicza ścieżki API do sesji i kampanii, blokuje publiczne trasy starszego demo, a do kampanii dopuszcza wyłącznie żądania z nagłówkiem `Bearer pp-session` i prawidłowym ciasteczkiem. Sam nagłówek nie daje dostępu.
+2. Przycisk w panelu rozpoczyna logowanie przez POST. Serwer generuje osobny losowy parametr dla IdP oraz ciasteczko inicjatora HttpOnly. Stan oczekuje maksymalnie 60 s w jednym procesie. Powrót z IdP wymaga potwierdzenia tożsamości przez właściwy adapter. Po walidacji serwer porównuje wystawcę, podmiot, firmę i rolę z aktywnym wpisem `pp_member`.
+3. Przekierowanie do panelu niesie we fragmencie URL jednorazową wartość powrotną. Panel usuwa ją z bieżącego wpisu historii i przesyła w nagłówku POST. Zakończenie wymaga równocześnie ciasteczka inicjatora i wartości z odpowiedzi. Samo otwarcie cudzego odnośnika do logowania nie udostępnia sesji żadnej ze stron. Kod Oracle nie opuszcza serwera. Publiczna ścieżka `redeem` nie istnieje.
+4. W `pp_login` zapisany jest skrót losowego kodu. Pojedyncza warunkowa aktualizacja zamienia go w skrót identyfikatora sesji. Kod obowiązuje 10 s, sesja 60 s. Ciasteczko HttpOnly z SameSite Strict jest ograniczone do `/api/v1`. POST wymaga właściwego Origin i Host. Testowy panel działa na HTTP loopback. Przed produkcją konieczne są TLS oraz atrybut Secure.
+5. Każde żądanie kampanii ponownie sprawdza sesję i członkostwo w Oracle. Aktualizacje i odczyty uwzględniają firmę w SQL. Istniejące kampanie, tokeny demo i OIDC są przypisane do `pp-solutions`. Historia zachowuje porządek wersji, lista porządek utworzenia. Oba odczyty zwracają maksymalnie 50 rekordów. Odpowiedzi mają `Cache-Control: no-store`.
+6. Wylogowanie usuwa sesję w bazie i ciasteczko. Odwołanie członkostwa przez `revokeMember` wyłącza konto i kasuje oczekujące kody oraz sesje w jednej transakcji. Przed zmianą przypisania firmy lub roli należy odwołać członkostwo tą ścieżką. Wyzwalacz pp_login_invalidate usuwa wpisy także przy zmianie roli, firmy, aktywności, wystawcy lub identyfikatora podmiotu. W teście Oracle zmiana roli i powrót do poprzedniej przed wygaśnięciem dawały przed poprawką HTTP 200, po poprawce 401. Próba odwołuje dostęp po stronie PP Ads, bez zmian kont IdP.
+
+## Dowody i ograniczenia
+
+- Chromium przechodzi od przycisku do dostawcy i wraca do panelu. Autor A zapisuje szkic, czyta go po przeładowaniu, wylogowuje się, a stare ciasteczko daje 401. Recenzent B nie widzi szkicu A, dostaje 404 dla szczegółów, historii i spotu oraz 403 przy tworzeniu szkicu. Pierwsze odświeżenie po cofnięciu członkostwa zwraca 401. Oba protokoły odrzucają próbę rozpoczęcia w jednej przeglądarce i uwierzytelnienia w drugiej.
+- Osobny test Oracle sprawdza migrację, izolację odczytu i zapisu, konflikt dwóch prób otwarcia sesji (204 i 401), błędny Origin, zmianę roli i odrzucenie sesji oraz kodu po ponownym włączeniu członkostwa. Ten test wstrzykuje już sprawdzony kod tylko w procesie serwera, aby wymusić równoczesną wymianę. Testy przeglądarkowe przechodzą rzeczywiste powroty z IdP.
+- Pomiary 1 i 5 wierszy wymagają dwóch wywołań SQL na żądanie, po jednym dla autoryzacji i danych. Pula próby ma 1–4 połączenia. Plan listy użył indeksu `house_tenant_page`. Plan historii wybrał pełny odczyt `house_revision` na małym zbiorze. Potrzebne są osobne pomiary na reprezentatywnej historii, w tym koszt przesunięcia strony.
+- To profil lokalny z syntetycznym katalogiem i adapterami w `infra/federation`. Nie potwierdza SLO u dostawcy, zmian uprawnień wypychanych z IdP, wielu replik ani odporności na restart w połowie logowania. Testy `tests/federation.test.ts` oddzielnie sprawdzają abstrakcyjny kontrakt `acceptFederation`. Przebiegi przeglądarkowe korzystają bezpośrednio z weryfikacji protokołu i mechanizmu sesji Oracle. Do pełnego odbioru pozostaje weryfikacja polityk dla pozostałych API produktu.
+
+## Kontrola wydajności API
+
+Lokalny przebieg `npm run oracle` dla tego samego użytkownika i firmy na syntetycznych minimalnych rekordach. Czasy w ms obejmują pojedyncze próbki HTTP na loopback i sumę wywołań `execute` sterownika. Nie są prognozą obciążenia produkcyjnego.
+
+| Widok    | Limit | SQL | Czas SQL | Czas HTTP | Bajty |
+| -------- | ----: | --: | -------: | --------: | ----: |
+| Lista    |     1 |   2 |     1,21 |      4,03 |   170 |
+| Lista    |     5 |   2 |     1,59 |      3,59 |   846 |
+| Historia |     1 |   2 |     1,08 |      2,85 |   169 |
+| Historia |     5 |   2 |     1,41 |      3,25 |   841 |
+
+1. Jeden odczyt sesji i jedno zapytanie o dane niezależnie od limitu. Brak wzrostu liczby wywołań SQL w tej próbie.
+2. EXPLAIN PLAN pokazał malejące skanowanie zakresu indeksu HOUSE_TENANT_PAGE dla listy oraz unikalny indeks kampanii i pełny odczyt HOUSE_REVISION dla historii. Na większym zbiorze trzeba powtórzyć pomiar z rzeczywistymi statystykami planu.
+3. Dwanaście równoległych żądań listy i historii po pięć rekordów zakończyło się w 62,30 ms. Dla 24 pobrań połączenia z puli 1–4 mediana wyniosła 0,09 ms, p95 27,02 ms, maksimum 51,57 ms. Pomiar obejmuje ewentualne tworzenie połączeń.
+4. Sortowanie listy po unikalnym numerze utworzenia i historii po wersji jest deterministyczne. Żądanie 51 wierszy zwróciło 400. Rozmiar odpowiedzi zależy od długości pól.
+5. Przy Accept-Encoding identity i gzip serwer zwrócił identyczne treści bez kompresji. Lista miała 846 B i odpowiednio 2,68 oraz 2,36 ms. Historia miała 841 B i 2,60 oraz 8,90 ms. Różnica czasu nie wynika z kompresji.
+6. Odpowiedzi zawierały Cache-Control no-store. Kontrola roli i sesji korzysta z Oracle przy każdym żądaniu. Po zatwierdzeniu wycofania członkostwa następny odczyt dał 401.

@@ -32,3 +32,62 @@ Po zbudowaniu usług, syntetycznych mediów i klienta Chromium według instrukcj
 W wypisanym katalogu .local/soak.* plik ness.log dokumentuje przygotowanie i awarię PP Ads, decisions.log próbę zwolnień, a qoe.jsonl zawiera po jednym pomiarze każdego seansu. Interpretuj pomiary tylko po zakończeniu ze statusem 0. Czas startu biegnie od kliknięcia do pierwszego wywołania requestVideoFrameCallback. Przerwa oznacza przejście od waiting po pierwszej klatce do kolejnego playing. Liczniki klatek pochodzą z getVideoPlaybackQuality. Test sprawdza prędkość 1×, czas materiału co najmniej 41,9 s, ponad 990 wyświetlonych klatek po odjęciu pominiętych, brak błędów elementu video, 21 poprawnych odpowiedzi segmentów oraz trzy uzgodnione, niepowtórzone potwierdzenia emisji. Pokaz używa syntetycznych rozliczeń. Dane dotyczą rozgrzanego serwera lokalnego i pojedynczego widza bez ograniczenia sieci.
 
 Próba 23.12.2026 • 3 × 42 s, start po 179, 163 i 181 ms. Łącznie 3024 klatki, 0 pominiętych, 0 przerw, 0 błędów wideo, 63 odpowiedzi segmentów HTTP 200 i 9 potwierdzeń emisji. W poprzedzającym przebiegu #62 k6 uzyskał średnio 11,8 ms i maksymalnie 13 ms, JMeter odpowiednio 167 i 751 ms. Oracle potwierdził 10 zwolnień bez obciążenia. Te 126 s odtwarzania nie dowodzą stabilności wielogodzinnej emisji ani pracy pod obciążeniem wielu widzów.
+
+## Dwie godziny z Oracle Free, Chromium, k6 i JMeter
+
+Wykonuj tylko w prywatnej kopii z pustą .local, bez origin i bez danych klientów. Użyj wersji narzędzi z README, docs/ness.md oraz JMeter 5.6.3. Potrzebne są także Bash, Python 3, ss, flock i dostęp do /proc. Przed startem wykonaj npm ci, npm run media, npm run build i bash scripts/verify-hub.sh. Zablokuj dostęp innych zadań do lokalnych portów profilu Ness. Nie uruchamiaj testu przeciwko współdzielonej bazie. Pliki środowiska, logi i kompletne CSV pozostają prywatne. Nie zmieniaj czasu systemowego ani nie usypiaj hosta.
+
+1. W terminalu A uruchom `umask 077`, następnie `bash scripts/ness.sh --show >ness.log 2>&1`. Zostaw proces do końca uzgodnienia. W terminalu B w tej samej kopii poczekaj na końcowe Open w ness.log. Nie powtarzaj pojedynczych faz na tej samej bazie.
+2. Przygotuj wstępne pomiary. Poniższe czynności tworzą znane wpisy księgowe konieczne do późniejszego porównania.
+
+```bash
+set -eu
+umask 077
+dir=$(awk '/^Evidence /{print $2}' ness.log)
+grep -q '^Open http://127.0.0.1:4322/' ness.log
+env -i HOME="$HOME" PATH="$PATH" node --env-file="$dir/ads.env" tests/receipt-cost.mjs >receipt.log
+PP_WINDOW=10s k6 run --no-usage-report --quiet --summary-export=smoke.json tests/load/d15/endurance.js >smoke.log 2>&1
+jmeter=.local/apache-jmeter-5.6.3/bin/jmeter
+PP_PROOF=1 HEAP="-Xms64m -Xmx256m" "$jmeter" -n -t tests/load/d15/endurance.jmx -l jm-smoke.jtl -j jm-smoke.log >jm-smoke.txt 2>&1
+grep 'summary =' jm-smoke.txt
+```
+
+3. Po potwierdzeniu braku błędów w obu krótkich próbach wykonaj w terminalu B poniższy blok. Wyjście procesu JMeter samo nie potwierdza sukcesu próbek. Końcowa bramka czyta także JTL, pomiary k6, wyniki Chromium i Oracle. Każdy z trzech procesów zapisuje kod zakończenia.
+
+```bash
+run_logged() {
+  local name=$1 rc=0
+  shift
+  "$@" >"$name.log" 2>&1 || rc=$?
+  echo "$rc" >"$name.status"
+}
+run_logged run bash tests/load/d15/endurance.sh "$dir" &
+a=$!
+run_logged qoe node tests/load/d15/soak.mjs "$dir" --endurance &
+b=$!
+run_logged jm env PP_PROOF=1 HEAP="-Xms64m -Xmx256m" "$jmeter" -n -Jwindow=7200 -t tests/load/d15/endurance.jmx -l jm.jtl -j jm-engine.log &
+c=$!
+wait "$a" "$b" "$c"
+bash tests/load/d15/end-verify.sh "$dir"
+```
+
+4. Sprawdź measurements.json i oracle.jsonl. Następnie zatrzymaj terminal A przez Ctrl+C i potwierdź usunięcie bazy oraz plików env. W razie przerwania zatrzymaj również pozostałe własne generatory. Nie dogrywaj brakujących próbek.
+5. Przy interpretacji oddziel dwa rodzaje ruchu. Każdy generator celuje w cztery cykle na sekundę. Cykl obejmuje uzyskanie kontekstu w Stream, decyzję w Ads i zwolnienie rezerwacji. Chromium odtwarza kolejno 172 seanse po 42 s, po trzy potwierdzenia na seans. Stan początkowy standardowej próby Ness to jedno zwolnienie i 12 obciążeń. Pomiar receipt-cost dodaje 21 zwolnień. Dalsze zwolnienia wynikają z obu prób wstępnych i obu generatorów. Zestawienie musi potwierdzić brak rezerwacji w toku, duplikatów i różnic w kwotach oraz 516 nowych uzgodnionych emisji.
+6. Bramka wymaga od 7198 do 7205 s między pierwszą i ostatnią próbką każdej serii. W każdym pełnym oknie 600 s dopuszcza 1% odchylenia od 2400 cykli. Przecięcie obu serii i czasów potwierdzeń z Oracle musi obejmować co najmniej 7000 s. Porównuj osobno p95, p99 i maksimum decyzji z progami 150, 300 i 400 ms. Używamy rangi najbliższej w górę. k6 mierzy transmisję żądania i odpowiedzi, JMeter obejmuje także przygotowanie wywołania HTTP w Javie. JMeter nie raportuje pominiętych iteracji, liczbę wywołań można jedynie wnioskować z ukończonych cykli. Nie interpretuj różnicy jako porównania wydajności obu narzędzi.
+7. RSS dotyczy procesów Node Ads i Stream próbkowanych co 30 s. Nie obejmuje całego hosta ani SGA Oracle. Profil testuje lokalny origin, bez CDN. Nie zastępuje testu 72 h dla 500 widzów i prób szczytowych z planu. Wspólna bramka CI wykonuje jedynie syntetyczne testy oceny wyników.
+
+## Jak przeliczyć 100 tys. widzów na ruch
+
+D0 punkt 02 i sekcja 7 planu zawierają roboczy profil małego wydawcy (500 jednoczesnych widzów). To hipoteza do walidacji. 100 tys. sesji w miesiącu, 100 tys. równoczesnych odtworzeń i 100 tys. zapytań/s oznaczają trzy różne obciążenia. Poniższe wartości są wariantem analitycznym, bez zmiany D0.
+
+| Ruch przy 100 tys. równoczesnych odtworzeń | Założenie | Wymagana przepustowość |
+|---|---|---:|
+| VOD, decyzje rozłożone równomiernie | 1 decyzja na 600 s | 167/s w przybliżeniu |
+| Kanał z przerwą wspólną | 1 decyzja na widza w oknie 10 s | 10 000/s |
+| Potwierdzenia po pierwszej klatce | 100% wypełnienia, jedna reklama, to samo okno | 10 000/s dodatkowo |
+| Wideo z CDN | 3 Mb/s jak w D0 | 300 Gb/s przed narzutem |
+| Segmenty z CDN | 1 obiekt co 2 s na osobę | 50 000 GET/s średnio |
+
+Dla 4 Mb/s dystrybucja rośnie do 400 Gb/s. Przy trafieniach cache 99% dla obiektów o jednakowym rozmiarze i braku łączenia równoległych pobrań do originu trafiłoby średnio 500 GET/s segmentów. Osobno zmierzyć spersonalizowane manifesty SSAI, audio, ponowienia i zimny cache. Nie zakładać takiej skuteczności cache bez pomiaru.
+
+Przed próbą ustalić rozkład kampanii, odsetek reklam i liczbę spotów w bloku. Stopniowo zwiększać ruch z niezależnych generatorów, porównać wspólną kampanię z wieloma kampaniami, oddzielić decyzje od odtwarzania i porównać czas do pierwszej klatki z odtwarzaniem bez reklam. Zmierzyć spóźnione i porzucone żądania, blokady oraz salda po awarii. Przerwać przy rozbieżności kwot lub przeciążeniu generatorów. Próbę pełną wykonać dopiero po uzgodnieniu środowiska i budżetu. Wyników lokalnej pojedynczej przeglądarki nie ekstrapolować jako dowodu pojemności.

@@ -1,0 +1,95 @@
+erDiagram
+    %% PP_DEMO. Tylko FK z DDL. PK i UK wielokolumnowe czytaj łącznie.
+    HOUSE_CAMPAIGN ||--o{ HOUSE_REVISION : campaign_id
+    HOUSE_SPOT |o..o{ HOUSE_REVISION : spot_id
+    HOUSE_REVISION ||--o| AD_CURVE : "campaign_id, version"
+    HOUSE_REVISION ||..o{ AD_HOLD : "campaign_id, version"
+    AD_CHOICE ||--o| AD_HOLD : occurrence
+    AD_HOLD ||--o| AD_OUTBOX : occurrence
+    AD_HOLD ||--o| AD_SETTLEMENT : occurrence
+    PP_MEMBER ||..o{ PP_LOGIN : principal_id
+
+    HOUSE_CAMPAIGN {
+        varchar2 id PK
+        number created_seq UK
+        number version
+        varchar2 tenant_id
+    }
+    HOUSE_SPOT {
+        varchar2 id PK
+        blob video
+    }
+    HOUSE_REVISION {
+        varchar2 campaign_id PK, FK
+        number version PK
+        varchar2 spot_id FK
+        clob payload
+    }
+    AD_CURVE {
+        varchar2 campaign_id PK, FK
+        number version PK, FK
+        number origin_ms
+        number baseline
+    }
+    AD_CHOICE {
+        varchar2 occurrence PK
+        varchar2 fingerprint
+        varchar2 outcome
+        varchar2 reason
+        timestamp_tz created_at
+    }
+    AD_HOLD {
+        varchar2 occurrence PK, FK
+        varchar2 campaign_id FK
+        number version FK
+        number micros
+        varchar2 day_key
+        varchar2 session_id
+        number created_ms
+        number expires_ms
+        varchar2 state
+    }
+    AD_OUTBOX {
+        varchar2 occurrence PK, FK
+        varchar2 event_type
+        number created_ms
+    }
+    AD_SETTLEMENT {
+        varchar2 occurrence PK, FK
+        varchar2 result_state
+        number debit_micros
+        number recorded_ms
+    }
+    PP_MEMBER {
+        varchar2 principal_id PK
+        varchar2 issuer UK
+        varchar2 subject_id UK
+        varchar2 tenant_id
+        varchar2 actor_role
+        number enabled
+    }
+    PP_LOGIN {
+        varchar2 digest PK
+        varchar2 principal_id FK
+        varchar2 tenant_id
+        varchar2 actor_role
+        varchar2 stage
+        timestamp_tz expires
+    }
+    CAMPAIGN {
+        number id PK
+        number budget
+        number cpm
+        number cap
+    }
+    IMPRESSIONS {
+        varchar2 token PK
+        varchar2 viewer
+        number cost
+        timestamp_tz expires
+        timestamp_tz charged
+        number retries
+    }
+    SCHEMA_VERSION {
+        number version PK
+    }

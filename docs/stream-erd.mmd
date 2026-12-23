@@ -1,0 +1,80 @@
+erDiagram
+    %% PP_STREAM: only PK/FK columns and declared references.
+    MEDIA_REVISION {
+        varchar2 publisher_id PK
+        varchar2 title_id PK
+        number revision_no PK
+    }
+    MEDIA_INGEST {
+        varchar2 ingest_id PK
+    }
+    MEDIA_GATE {
+        varchar2 publisher_id FK
+        varchar2 title_id PK, FK
+        number revision_no PK, FK
+        varchar2 source_id FK
+    }
+    MEDIA_REVIEW_LOG {
+        number seq PK
+        varchar2 title_id FK
+        number revision_no FK
+    }
+    MEDIA_COPY {
+        varchar2 title_id PK, FK
+        number revision_no PK, FK
+    }
+    MEDIA_RELEASE {
+        varchar2 title_id PK, FK
+        number revision_no FK
+    }
+    MEDIA_RELEASE_LOG {
+        number seq PK
+        varchar2 title_id FK
+        number revision_no FK
+    }
+    MEDIA_REVISION ||--o| MEDIA_GATE : "publisher_id + title_id + revision_no"
+    MEDIA_INGEST ||..o{ MEDIA_GATE : "source_id"
+    MEDIA_GATE ||..o{ MEDIA_REVIEW_LOG : "title_id + revision_no"
+    MEDIA_GATE ||--o| MEDIA_COPY : "title_id + revision_no"
+    MEDIA_COPY ||..o| MEDIA_RELEASE : "title_id + revision_no"
+    MEDIA_COPY ||..o{ MEDIA_RELEASE_LOG : "title_id + revision_no"
+    HOOK_INBOX {
+        varchar2 source_id PK
+        varchar2 event_id PK
+    }
+    HOOK_OUTBOX {
+        varchar2 source_id PK, FK
+        varchar2 event_id PK, FK
+    }
+    HOOK_DELIVERY {
+        varchar2 source_id PK, FK
+        varchar2 event_id PK, FK
+    }
+    HOOK_REPLAY {
+        raw replay_id PK
+        varchar2 source_id FK
+        varchar2 event_id FK
+    }
+    HOOK_INBOX ||--o| HOOK_OUTBOX : "source_id + event_id"
+    HOOK_OUTBOX ||--o| HOOK_DELIVERY : "source_id + event_id"
+    HOOK_DELIVERY ||..o{ HOOK_REPLAY : "source_id + event_id"
+    STREAM_CATALOG {
+        varchar2 film_id PK
+    }
+    MEDIA_ROLE {
+        varchar2 principal PK
+    }
+    MEDIA_ROLE_AUDIT {
+        number revision PK
+    }
+    HOOK_RESOURCE {
+        varchar2 source_id PK
+        varchar2 resource_id PK
+    }
+    HOOK_CHECKPOINT {
+        varchar2 source_id PK
+        varchar2 feed_id PK
+    }
+    HOOK_COMPARISON {
+        raw report_id PK
+    }

@@ -1,7 +1,12 @@
 import { localOracle } from "../../../packages/contracts/local-oracle.js";
 import db from "oracledb";
+let adsPool: db.Pool | undefined;
+export async function closeAdsPool() {
+  await adsPool?.close(5);
+  adsPool = undefined;
+}
 export async function connect() {
-  await db.createPool({
+  adsPool = await db.createPool({
     user: "PP_DEMO",
     password: process.env.DB_PASS,
     connectString: localOracle(process.env.PP_DB_CONNECT),

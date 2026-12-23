@@ -1,4 +1,4 @@
-import { login, logout, active, access } from "./sso.js";
+import { loginProvider, login, logout, active, access } from "./sso.js";
 import { useEffectEvent, useEffect, useState } from "react";
 import type { Fields, House } from "../../packages/contracts/house.js";
 import "./house.css";
@@ -311,7 +311,7 @@ export function HousePanel() {
               type="button"
               onClick={() => void run(active() ? logout : login)}
             >
-              {active() ? "Wyloguj SSO" : "Zaloguj przez Keycloak"}
+              {active() ? "Wyloguj SSO" : `Zaloguj przez ${loginProvider}`}
             </button>
             <p>
               Użyj tokenu autora lub recenzenta. Po odświeżeniu strony podaj go

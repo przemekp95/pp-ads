@@ -26,7 +26,13 @@ assert deployments.keys() == ports.keys(), "expected three separate Deployments"
 services = specs("Service")
 assert services.keys() == {*ports, "pp-oracle"}
 assert specs("NetworkPolicy")["deny-all"] == dict(podSelector={}, policyTypes=["Ingress", "Egress"])
-oracle, = specs("Pod")["pp-demo"]["containers"]
+oracle_pod = specs("Pod")["pp-demo"]
+oracle, = oracle_pod["containers"]
+bootstrap, = [v["configMap"] for v in oracle_pod["volumes"] if v["name"] == "bootstrap"]
+assert {v["key"]: v["path"] for v in bootstrap.get("items", [])} == {
+    name: name for name in ("init.sh", "catalog.txt", "bootstrap.txt", "ingest.txt")
+}, "D15 must require catalog and media schema before starting Oracle"
+
 assert oracle["name"] == "oracle" and oracle["imagePullPolicy"] == "Never"
 assert services["pp-oracle"]["selector"] == {"app": "pp-oracle"}
 for name, port in ports.items():
@@ -46,11 +52,11 @@ for name, port in ports.items():
         assert container[probe]["tcpSocket"]["port"] == "http"
     env = {item["name"]: item for item in container["env"]}
     ready = container["readinessProbe"]
+    assert spec.get("minReadySeconds", 0) >= 4, f"{name} must remain ready before retiring old pods"
+    stop = container.get("lifecycle", {}).get("preStop", {})
+    drain = stop.get("sleep", {}).get("seconds", 0)
+    assert 5 <= drain < pod.get("terminationGracePeriodSeconds", 30), f"{name} needs time to drain and stop"
     if name == "pp-hub":
-        assert spec.get("minReadySeconds", 0) >= 4, "Hub must remain ready before retiring old pods"
-        stop = container.get("lifecycle", {}).get("preStop", {})
-        drain = stop.get("sleep", {}).get("seconds", 0)
-        assert 5 <= drain < pod.get("terminationGracePeriodSeconds", 30), "Hub needs time to drain and stop"
         assert ready["tcpSocket"]["port"] == "http"
         assert env["SERVER_ADDRESS"]["value"] == "0.0.0.0"
         assert len(env) == 1

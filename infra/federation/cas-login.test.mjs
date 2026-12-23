@@ -1,3 +1,4 @@
+import { createServer } from "node:https";
 import { provePanel } from "./panel-proof.mjs";
 import { setTimeout as wait } from "node:timers/promises";
 import test from "node:test";
@@ -7,7 +8,46 @@ import { localCas, service, validate } from "./cas.mjs";
 
 test("Apereo CAS issues and consumes service-bound tickets once", async (t) => {
   const ca = readFileSync("ca.pem");
-  const panel = await provePanel(t);
+  const issuer = "https://127.0.0.1:19443/cas";
+  const targetFor = (state) => service + "?state=" + state;
+  const panel = await provePanel(t, {
+    issuer,
+    name: "CAS",
+    submit: 'button[type="submit"],input[type="submit"]',
+    browser: {
+      env: {
+        ...process.env,
+        HOME: process.cwd() + "/browser",
+        XDG_CONFIG_HOME: process.cwd() + "/browser/.config",
+      },
+    },
+    login: (state) =>
+      issuer + "/login?" + new URLSearchParams({ service: targetFor(state) }),
+  });
+  const server = createServer(
+    { key: readFileSync("test.key"), cert: readFileSync("test.pem") },
+    async (req, res) => {
+      if (
+        req.headers.host !== "127.0.0.1:19444" ||
+        req.method !== "GET" ||
+        !req.url.startsWith("/callback?")
+      )
+        return res.writeHead(404).end();
+      const params = new URL(req.url, service).searchParams;
+      const state = params.get("state");
+      await panel.callback(res, state, async () => {
+        const user = await validate(ca, params.get("ticket"), targetFor(state));
+        if (!user) throw Error();
+        return {
+          user,
+          tenant: user === "alice" ? "a" : "b",
+          role: user === "alice" ? "author" : "reviewer",
+        };
+      });
+    },
+  );
+  await new Promise((r) => server.listen(19444, "127.0.0.1", r));
+  t.after(() => server.close());
   async function login(username, target = service) {
     const password = process.env.CAS_AUTHN_ACCEPT_USERS.split(",")
       .find((s) => s.startsWith(username + "::"))
@@ -47,11 +87,12 @@ test("Apereo CAS issues and consumes service-bound tickets once", async (t) => {
       performance.now() - issued < 3000,
       "replay check outside ticket TTL",
     );
-    await panel({
-      user: verified,
-      tenant: user === "alice" ? "a" : "b",
-      role: user === "alice" ? "author" : "reviewer",
-    });
+    await panel.login(
+      user,
+      process.env.CAS_AUTHN_ACCEPT_USERS.split(",")
+        .find((s) => s.startsWith(user + "::"))
+        .split("::")[1],
+    );
     t.diagnostic(user + " accepted once");
   }
   const expired = await login("bob");

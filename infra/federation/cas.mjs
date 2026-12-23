@@ -50,9 +50,13 @@ export function localCas(ca, path, body, cookie = "") {
     req.end(body);
   });
 }
-export async function validate(ca, ticket) {
+export async function validate(ca, ticket, target = service) {
   if (!/^ST-[A-Za-z0-9._-]{1,2048}$/.test(ticket)) return null;
-  const query = new URLSearchParams({ service, ticket, format: "JSON" });
+  const query = new URLSearchParams({
+    service: target,
+    ticket,
+    format: "JSON",
+  });
   const response = await localCas(ca, "p3/serviceValidate?" + query);
   if (response.status !== 200) return null;
   return validatedUser(JSON.parse(response.data));
