@@ -212,7 +212,9 @@ export function HousePanel() {
       setBusy(false);
     }
   }
+  const [generation, remount] = useState(0);
   function open(value?: House | "new") {
+    remount((previous) => previous + 1);
     select(value);
     setDirty(false);
     setConfirm(false);
@@ -375,7 +377,7 @@ export function HousePanel() {
                 </p>
               </section>
             ) : (
-              <section key={item ? item.id + item.version : "new"}>
+              <section key={generation}>
                 <h2>
                   {item ? labels[item.status] : "Nowy szkic"}
                   {item && <span>Wersja {item.version}</span>}
