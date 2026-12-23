@@ -1,17 +1,22 @@
-import { Ads, migrateAds } from "./ads.js";
-import { Campaign, migrate } from "./campaign.js";
+import { StreamModule } from "./stream/index.js";
+import {
+  AdsModule,
+  migrateAds,
+  migrate,
+  connect,
+  health,
+} from "./ads/index.js";
 import "reflect-metadata";
 import { Module, Controller, Get } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import express from "express";
-import { connect, health } from "./db.js";
 @Controller("api")
 class Api {
   @Get("health") check() {
     return health();
   }
 }
-@Module({ controllers: [Api, Campaign, Ads] })
+@Module({ controllers: [Api], imports: [AdsModule, StreamModule] })
 class App {}
 async function start() {
   await connect();

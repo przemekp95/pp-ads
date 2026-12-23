@@ -1,3 +1,4 @@
+import { decision, impressionUrl } from "../../../packages/contracts/index.js";
 import { Play, MonitorPlay, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 export function Player({ stream }: { stream: boolean }) {
@@ -58,8 +59,8 @@ export function Player({ stream }: { stream: boolean }) {
         signal: AbortSignal.timeout(400),
       });
       if (!r.ok || v !== video.current) throw Error();
-      const data = await r.json();
-      if (data.reason) {
+      const data = decision(await r.json());
+      if (data.reason !== undefined) {
         why(data.reason);
         return film();
       }
@@ -70,8 +71,10 @@ export function Player({ stream }: { stream: boolean }) {
       why("Rezerwacja");
       status("Reklama · 10 s");
       v.src = media;
-      const url = doc.querySelector("Impression")?.textContent;
-      if (!url?.startsWith(`${location.origin}/api/impression/`)) throw Error();
+      const url = impressionUrl(
+        doc.querySelector("Impression")?.textContent,
+        location.origin,
+      );
       let active = true;
       let timer: number;
       const arm = () => {

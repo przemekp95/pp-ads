@@ -2,6 +2,8 @@
 set -eu
 
 actionlint
+gitleaks git --redact --no-banner --log-opts="HEAD" .
+gitleaks git --redact --no-banner --staged .
 python3 -B ./.codex/check-adrs.py
 ./.codex/audit-dependencies
 for check in lint format:check typecheck test build; do

@@ -1,3 +1,4 @@
+import type { Settings } from "../../../packages/contracts/index.js";
 import {
   BadRequestException,
   Body,
@@ -35,7 +36,7 @@ export class Campaign {
   @Get("campaign") get() {
     return transaction(current);
   }
-  @Post("campaign") save(@Body() data: typeof defaults) {
+  @Post("campaign") save(@Body() data: Settings) {
     const { budget, cpm, cap } = data ?? {};
     if (
       ![budget, cpm, cap].every((n) => Number.isSafeInteger(n) && n > 0) ||

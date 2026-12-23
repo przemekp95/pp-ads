@@ -7,11 +7,15 @@ import {
   Orbit,
 } from "lucide-react";
 import { Report } from "./Report.js";
-import { Player } from "./Player.js";
+import { Player } from "./stream/index.js";
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useState } from "react";
 import "./style.css";
-type Settings = { budget: number; cpm: number; cap: number };
+import {
+  type Settings,
+  campaign,
+  film,
+} from "../../packages/contracts/index.js";
 export async function api(path: string, data?: unknown) {
   const r = await fetch(
     `/api/${path}`,
@@ -38,6 +42,13 @@ function App() {
   useEffect(() => {
     document.title = stream ? "Orbita · PP Stream" : "Studio kampanii · PP Ads";
   }, [stream]);
+  const [title, setTitle] = useState("Orbita");
+  useEffect(() => {
+    void api("stream/film")
+      .then(film)
+      .then((item) => setTitle(item.title))
+      .catch(() => setTitle("Orbita"));
+  }, []);
   const [saving, save] = useState(false);
   useEffect(() => {
     const change = () => view(location.hash === "#stream");
@@ -52,7 +63,7 @@ function App() {
   const load = useCallback(async (path: string, data?: unknown, label = "") => {
     save(true);
     try {
-      set(await api(path, data));
+      set(campaign(await api(path, data)));
       if (path === "reset") bump((n) => n + 1);
       msg(label);
       ask(false);
@@ -99,7 +110,7 @@ function App() {
       <main>
         <div className="top">
           <div>
-            <h1>{stream ? "Orbita" : "Studio kampanii"}</h1>
+            <h1>{stream ? title : "Studio kampanii"}</h1>
             <p>
               {stream
                 ? "Animacja · 1 min 30 s · Bez dźwięku"
