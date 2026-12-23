@@ -1,10 +1,14 @@
+import { localOracle } from "../dist/packages/contracts/local-oracle.js";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { sign } from "../dist/packages/contracts/sign.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import db from "oracledb";
-const origin = "http://127.0.0.1:4317";
+const origin =
+  process.env.PP_PROOF === "1"
+    ? "http://127.0.0.1:4318"
+    : "http://127.0.0.1:4317";
 const video = readFileSync(".local/media/spot.webm");
 async function post(path, data, expected = 201, v, actor) {
   const response = await fetch(origin + "/api/v1/" + path, {
@@ -76,7 +80,11 @@ try {
   assert.deepEqual(await post("decisions/media", signed), video);
   if (process.argv.includes("--browser"))
     await promisify(execFile)(process.execPath, ["tests/avod.mjs"], {
-      env: { PATH: process.env.PATH, HOME: process.env.HOME },
+      env: {
+        PP_PROOF: process.env.PP_PROOF,
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+      },
     });
   await change("pause");
   assert.deepEqual(await post("decisions", signed), selected);
@@ -89,7 +97,7 @@ try {
   const c = await db.getConnection({
     user: "PP_DEMO",
     password: process.env.DB_PASS,
-    connectString: "127.0.0.1:15317/FREEPDB1",
+    connectString: localOracle(process.env.PP_DB_CONNECT),
   });
   try {
     for (const [item, reason] of [

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-const origin = "http://127.0.0.1:4317";
+const origin =
+  process.env.PP_PROOF === "1"
+    ? "http://127.0.0.1:4318"
+    : "http://127.0.0.1:4317";
 const root = origin + "/api/v1/campaigns";
 const author = process.env.AUTHOR_TOKEN,
   reviewer = process.env.REVIEWER_TOKEN;
