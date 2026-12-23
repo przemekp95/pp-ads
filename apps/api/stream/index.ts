@@ -1,3 +1,4 @@
+import { BreakIssuer } from "./break.js";
 import { Controller, Get, Module, NotFoundException } from "@nestjs/common";
 import db from "oracledb";
 import { film } from "../../../packages/contracts/index.js";
@@ -23,5 +24,5 @@ class Catalog {
     }
   }
 }
-@Module({ controllers: [Catalog] })
+@Module({ controllers: [Catalog, BreakIssuer] })
 export class StreamModule {}

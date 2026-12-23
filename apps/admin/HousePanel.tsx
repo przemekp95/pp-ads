@@ -146,8 +146,8 @@ function Settings({
         {text("url", "Adres docelowy", "https://pp.example/spot")}
         {text("publisher", "Wydawca", "PP Stream")}
         {text("placement", "Miejsce emisji", "pre-roll")}
-        {text("category", "Kategoria", "Sport")}
-        {text("content", "Treść", "film")}
+        {text("category", "Kategoria", "science")}
+        {text("content", "Treść", "orbita")}
         {(["start", "end"] as const).map((key) => (
           <label key={key}>
             {key === "start" ? "Początek" : "Koniec"} (UTC)

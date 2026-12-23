@@ -85,8 +85,9 @@ jobs:
           mkdir -p .local/media
           ffmpeg -loglevel error -f lavfi -i color=size=960x540:rate=24:duration=10 -c:v libvpx-vp9 -deadline realtime .local/media/spot.webm
           bash scripts/roles.sh
-          PP_PROFILE=local node --env-file=.local/db.env --env-file=.local/stream.env --env-file=.local/roles.env dist/apps/api/main.js &
+          PP_PROFILE=local node --env-file=.local/db.env --env-file=.local/stream.env --env-file=.local/roles.env --env-file=.local/issuer.env dist/apps/api/main.js &
           server=$!
           trap 'kill "$server" || true' EXIT
           curl --silent --show-error --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4317/api/health
           npm run house:http
+          npm run decision:test
