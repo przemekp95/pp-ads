@@ -1,0 +1,44 @@
+{
+  "name": "pp-ads",
+  "private": true,
+  "packageManager": "npm@11.19.1",
+  "scripts": {
+    "lint": "biome lint apps tests scripts",
+    "format:check": "prettier --check apps tests scripts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "tsc && vite build apps/admin --outDir ../../dist/web --emptyOutDir",
+    "start": "PP_PROFILE=local node --env-file=.local/db.env dist/apps/api/main.js",
+    "db": "bash scripts/db.sh",
+    "demo": "npm run db && npm run media && npm run build && npm start",
+    "media": "bash scripts/media.sh && ffmpeg -loglevel error -y -ss 2 -i .local/media/film.webm -frames:v 1 .local/media/cover.jpg",
+    "e2e": "node tests/views.mjs && node tests/health.mjs && node tests/form.mjs && node tests/fallback.mjs && node tests/play.mjs && node tests/concurrency.mjs && node --env-file=.local/db.env tests/demo.mjs"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/core": "^12.7.6",
+    "@nestjs/platform-express": "^12.7.6",
+    "express": "^5.3.0",
+    "lucide-react": "^1.96.0",
+    "motion": "^15.0.3",
+    "oracledb": "^26.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "@types/oracledb": "^26.1.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5"
+  },
+  "type": "module"
+}

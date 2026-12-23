@@ -1,7 +1,39 @@
 # PP Ads i PP Stream
 
-Prywatne monorepo PP Solutions P.S.A. dla platformy reklamowej, VOD i kanału OTT 24/7. Obecny etap obejmuje plan i backlog. Aplikacja czeka na implementację.
+Prywatne monorepo PP Solutions P.S.A. dla platformy reklamowej, VOD i kanału OTT 24/7. Działa lokalne demo CSAI z księgowaniem w Oracle. Obowiązuje [rejestr D0](docs/D0.md). Sprzedaż pozostaje zablokowana.
 
 [Plan i warunki wydania](PLAN.md) · [Projekt](https://github.com/users/przemekp95/projects/3/views/1) · [Zadania](https://github.com/przemekp95/pp-ads/issues) · [Kamienie milowe](https://github.com/przemekp95/pp-ads/milestones)
 
 Zacznij od [lokalnego środowiska](https://github.com/przemekp95/pp-ads/issues/1) oraz [decyzji produktowych](https://github.com/przemekp95/pp-ads/issues/5). Przed zamknięciem zadania dołącz wynik weryfikacji i dowody bez danych klientów. Wdrożenie i sprzedaż wymagają odrębnych autoryzacji.
+
+## Uruchomienie lokalne
+
+Wymagane Node 24.22.3, npm 11.19.1, Docker Compose v2 i FFmpeg. Uruchom `npm ci`, potem `npm run demo`. Otwórz http://127.0.0.1:4317. Test po uruchomieniu wykonuje `node tests/health.mjs`. Zatrzymaj API przez Ctrl+C i bazę przez `docker compose --env-file .local/db.env stop`. Zachowaj plik .local/db.env razem z wolumenem Oracle. Przy konflikcie sieci ustaw wolną podsieć w PP_ADS_SUBNET.
+
+Szablony base i npm z przemekp95/pipeline-templates, rewizja 658b1f6. Pełna kontrola `./.codex/verify` wymaga Python 3 i actionlint.
+
+FFmpeg musi obsługiwać drawtext i libvpx-vp9. Zainstaluj font DejaVu Sans. Pierwsze uruchomienie pobiera obraz Oracle Free, generuje losowe dane użytkownika lokalnego, tworzy tabele i renderuje dwa nieme materiały syntetyczne. Kolejne uruchomienia używają lokalnych plików. Używaj dokładnie adresu 127.0.0.1, bez proxy. Nie wystawiaj portów publicznie.
+
+## Pokaz w pięć minut
+
+1. **0–1 min.** Wybierz Reset demo i Wyczyść dane. To usuwa historię tej lokalnej kampanii. Sprawdź 0,04 zł, CPM 20 zł i limit jednej emisji. Zapisz, przeładuj stronę i sprawdź wartości.
+2. **1–2 min.** Włącz symulację utraty odpowiedzi. Wybierz A i Odtwórz. Po pierwszej klatce spotu panel pokaże 0,02 zł. Klient zignoruje pierwszą odpowiedź i powtórzy POST. Wydatki nie wzrosną, licznik duplikatów wyniesie 1. Rozwiń VAST. Po 10 s ruszy Orbita.
+3. **2–3 min.** Wyłącz symulację i ponów odtwarzanie A. Limit sesji oznacza przejście od razu do filmu. Przycisk Ponów potwierdzenie ponawia ostatni sygnał bez dodatkowego kosztu.
+4. **3–4 min.** Wybierz B, odtwórz spot i film. Wydano 0,04 zł. Wybierz C. Brak budżetu oznacza film bez reklamy. Ustawienia są zablokowane przy aktywnych rezerwacjach lub obciążeniach do resetu.
+5. **4–5 min.** Po resecie zablokuj w narzędziach deweloperskich żądanie */api/decision i uruchom film. Sprawdź zerowe wydatki, przywróć żądania. Rezerwacja bez potwierdzenia wygasa po 30 sekundach.
+
+## Testy
+
+Przy uruchomionym demo wykonaj w drugim terminalu `npx playwright install chromium`, `bash tests/media.sh` oraz `npm run e2e`. Testy E2E resetują lokalną kampanię. Nie używaj panelu równolegle. Nagrania są w .local/form, .local/play i .local/proof. Pliki .local/ad.xml, .local/trace.json i .local/media/SHA256SUMS służą do kontroli przebiegu. Pełny test Oracle i Chromium działa lokalnie. Podstawowa bramka CI uruchamia testy jednostkowe bez instancji Oracle.
+
+Profil lokalny używa sesji A, B i C, jednego spotu i lokalnego adresu VAST. Kwoty to symulacja rozliczenia kampanii własnej. Brak płatności, SSAI i funkcji produkcyjnych opisanych w dalszych etapach. Zobacz [ADR 0001](docs/adr/0001-local-demo.md).
+
+## Dwa widoki demo
+
+[PP Ads](http://127.0.0.1:4317/#ads) pokazuje podgląd, formularz, rozliczenie i narzędzia testowe. [PP Stream](http://127.0.0.1:4317/#stream) udostępnia film w ciemnym widoku. Użyj nawigacji na górze, aby zmienić widok bez restartu odtwarzacza. Odświeżenie strony pobiera zapisane ustawienia. Wersja demonstracyjna ma jeden film i trzy sesje. Test `node tests/views.mjs` sprawdza widoki bez zmiany salda.
+
+### Projekt i licencje
+
+- [Number Ticker w 21st.dev](https://21st.dev/@dillionverma/components/number-ticker) Dilliona Vermy. Wersja lokalna na podstawie [kodu Magic UI](https://github.com/magicuidesign/magicui/blob/9a682744230f85cda16d61bce15ba7c4d99248ec/apps/www/registry/magicui/number-ticker.tsx), [MIT](apps/admin/public/MagicUI-LICENSE.txt). Adaptacja dla polskich liczników, ograniczenia ruchu i czytników ekranu. Kwoty pochodzą bezpośrednio z API i pozostają statyczne.
+- Instrument Sans, plik dostarczony z Taste Skill, [SIL Open Font License](apps/admin/public/OFL.txt). Ikony lucide-react i animacje Motion z pakietów npm. Okładka Orbity to własna grafika SVG. Brak zdalnych fontów i skryptów w czasie odtwarzania.
+- Wskazówki projektowe z Impeccable, Frontend Design i Taste Skill. W repozytorium pozostają implementacja i opis produktu, bez zależności wykonawczej od skilli.
