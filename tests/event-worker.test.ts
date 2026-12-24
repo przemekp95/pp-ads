@@ -1,3 +1,4 @@
+import db from "oracledb";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -39,3 +40,40 @@ test("invalid claims never reach Oracle or invalidate retry bounds", async () =>
     await assert.rejects(runEventBatch(options), RangeError);
   }
 });
+
+for (const size of [1, 100]) {
+  test(`exhausted claims use a single audited batch for ${size} rows`, async (t) => {
+    const rows = Array.from({ length: size }, (_, i) => [
+      String(i),
+      "t",
+      "c",
+      "AdReserved",
+      5 + i,
+      "processing",
+      0,
+    ]);
+    const writes: unknown[][] = [];
+    let calls = 0;
+    const connection = {
+      async execute() {
+        calls++;
+        return {
+          resultSet: { getRows: async () => rows, close: async () => {} },
+        };
+      },
+      async executeMany(sql: string, binds: unknown[]) {
+        assert.match(sql, /status='dead'/);
+        assert.match(sql, /insert into ad_event_history/i);
+        writes.push(binds);
+      },
+      async commit() {},
+      async close() {},
+    };
+    t.mock.method(db, "getConnection", async () => connection);
+    assert.deepEqual(await claimEvents({ batchSize: size }), []);
+    assert.equal(calls, 1);
+    assert.deepEqual(writes, [
+      rows.map(([id, , , , attempt]) => ({ id, attempt })),
+    ]);
+  });
+}
