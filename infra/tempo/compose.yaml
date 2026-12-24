@@ -1,0 +1,42 @@
+services:
+  tempo:
+    image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./tempo.yaml:/etc/tempo.yaml:ro
+    networks:
+      default:
+        ipv4_address: 10.245.118.3
+    tmpfs:
+      - /var/tempo:uid=10001,gid=10001,size=256m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+  grafana:
+    image: grafana/grafana:12.1.0@sha256:6ac590e7cabc2fbe8d7b8fc1ce9c9f0582177b334e0df9c927ebd9670469440f
+    networks:
+      default:
+        ipv4_address: 10.245.118.2
+    volumes:
+      - ./grafana.yaml:/etc/grafana/provisioning/datasources/tempo.yaml:ro
+      - ./provider.yaml:/etc/grafana/provisioning/dashboards/pp.yaml:ro
+      - ./trace.json:/tmp/pp/trace.json:ro
+    tmpfs:
+      - /var/lib/grafana:uid=472,gid=0,size=128m
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+networks:
+  default:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.245.118.0/28

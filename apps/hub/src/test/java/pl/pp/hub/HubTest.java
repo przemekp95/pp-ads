@@ -11,7 +11,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = "PP_PROOF=1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties = {"PP_PROOF=1", "PP_TEMPO=1"}, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HubTest {
     @LocalServerPort int port;
     private final HttpClient client = HttpClient.newHttpClient();
@@ -84,6 +84,7 @@ class HubTest {
         String child = result.headers().firstValue("traceparent").orElse("");
         assertTrue(child.matches("00-" + trace + "-[0-9a-f]{16}-01"));
         assertFalse(child.contains("aaaaaaaaaaaaaaaa"));
+        assertTrue(output.getOut().contains("PP_TIME " + trace + " " + child.substring(36, 52) + " "));
         var metrics = client.send(HttpRequest.newBuilder(URI.create(base + "/metrics")).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(200, metrics.statusCode());

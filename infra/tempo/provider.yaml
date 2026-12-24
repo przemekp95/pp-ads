@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: pp-demo
+    type: file
+    options:
+      path: /tmp/pp
