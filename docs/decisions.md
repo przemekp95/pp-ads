@@ -35,9 +35,13 @@ Do próby #14 użyj osobnego Oracle Free na 127.0.0.1:1521/FREEPDB1 ze schematam
 
 ## Wybór z wielu partii
 
+Oracle sprawdza aktualną wersję, status, kontekst oraz okno UTC w indeksie HOUSE_TARGET_RANK. Daty wejściowe mają kanoniczny format ISO o długości 24 znaków. W najwyższej grupie priorytetu wybiera do ośmiu identyfikatorów według malejącego budżetu i rosnącego SHA-256 z wystąpienia oraz identyfikatora kampanii. Dopiero dla nich odczytuje dokument i wylicza salda. Licznik pp_campaign_top_tier_max_rows mierzy największą liczebność grupy w procesie. pp_campaign_scan_max_rows mierzy wiersze przekazane do aplikacji.
+
+Budżet ogranicza z góry różnicę między planem a wydatkami. Jeżeli zwycięzca ma tryb fast i zerowe wykorzystanie, osiąga tę granicę. Pominięta kampania nie może wygrać także przy remisie skrótem. Jeżeli pobrano całą najwyższą grupę, wystarczy dowolny uprawniony zwycięzca tej grupy. W pozostałych przypadkach ponawiamy pełny wybór, także dla niższych priorytetów. Osiem to rozmiar próby, bez limitu kampanii. Pełny odczyt nadal może przekroczyć 150 ms, np. przy wielu kampaniach z pacingiem even.
+
 Dla jednego kontekstu i chwili Oracle serwer przechowuje tylko bieżącą partię i dotychczasowego zwycięzcę. Porównuje priorytet, różnicę między planem a wydatkami, następnie dotychczasowy skrót identyfikatora wystąpienia i kampanii. Kolejność partii nie zmienia zwycięzcy. Ranking w aplikacji ma koszt O(n) i pamięć O(256). Nie jest to oszacowanie pracy optymalizatora Oracle ani kosztu transferu danych.
 
-Po blokadzie zawsze następuje nowy odczyt. Wyłącznie dla całej puli krótszej niż jedna partia, w trybie fast i wewnątrz wszystkich okien emisji, można ponownie wykorzystać wynik. Muszą zgadzać się wszystkie sześć pól każdego wiersza w tej samej kolejności, a kontekst musi pozostać ważny. Ta pamięć istnieje tylko podczas jednego wyboru. Dla większych pul i pacingu even ponawiany jest ranking.
+Po blokadzie zawsze następuje nowy odczyt. Wyłącznie dla całej puli krótszej niż jedna partia, w trybie fast i wewnątrz wszystkich okien emisji, można ponownie wykorzystać wynik. Muszą zgadzać się wszystkie pola każdego wiersza, w tym dostępna liczebność grupy, w tej samej kolejności, a kontekst musi pozostać ważny. Ta pamięć istnieje tylko podczas jednego wyboru. Dla większych pul i pacingu even ponawiany jest ranking.
 
 Do odtworzenia na niezależnym Oracle Free uruchom `npm run build`, potem `node tests/campaign-scale.mjs`. Dane syntetyczne. Sprawdź również `node tests/reservations.mjs --isolated` dla konkurencji o budżet. Nie kieruj testów na bazę wydawcy.
 
@@ -45,7 +49,7 @@ Do odtworzenia na niezależnym Oracle Free uruchom `npm run build`, potem `node 
 
 W lokalnym profilu pomiarowym Prometheus zbiera pp_campaign_scans_total, pp_campaign_scans_over_500_total, pp_campaign_scan_max_rows, pp_campaign_rechecks_reused_total i pp_campaign_choices_over_150ms_total. Ostatni licznik obejmuje cały wybór z blokadą i rewalidacją, bez zapisu rezerwacji i transportu HTTP. Alarm PPCampaignScanSlow wskazuje wzrost licznika w ciągu minuty. Sprawdź liczbę dopasowań, plan zapytania i czas oczekiwania na blokadę. Samo przekroczenie 500 nie jest błędem.
 
-### Próba Oracle Free po usunięciu limitu
+### Pomiar historyczny przed optymalizacją w #62
 
 Trzy wywołania choose dla każdego rozmiaru. Jednostką jest ms. Pomiar obejmuje drugi odczyt pod blokadą. W tej serii równolegle działały inne kontrole lokalne. Pierwsze wywołanie uwzględnia rozgrzanie zapytania. Nie wyznaczamy percentyli z trzech próbek.
 
@@ -60,3 +64,16 @@ Trzy wywołania choose dla każdego rozmiaru. Jednostką jest ms. Pomiar obejmuj
 Wygrała wskazana kampania o najwyższym priorytecie. Sprawdzono także remis między pierwszym i ostatnim identyfikatorem, pojedyncze dopasowanie kategorii wśród 10 000 kampanii oraz dwie równoczesne próby zajęcia ostatnich 20 010 mikro-PLN. Powstała jedna rezerwacja. Kolejność wierszy SQL nie jest gwarantowana. Osobny deterministyczny test kursora wymusza zwycięstwo w drugiej partii i zmianę lidera pod blokadą.
 
 Plan szacowany na syntetycznej bazie bez historii emisji pokazał RANGE SCAN dla HOUSE_HEAD_VERSION i AD_HOLD_CONTACTS oraz pełny skan indeksu AD_HOLD_BALANCE. Zweryfikować ponownie przy licznych rezerwacjach. Przy 10 000 pełnych dopasowań czas samego wyboru przekracza 150 ms. Nie jest to dowód osiągnięcia SLO ani pomiar przepustowości HTTP. Przed etapem R zmierzyć koszt pobierania JSON i zawężania puli na profilu wydawcy.
+
+### Powtórzenie po dodaniu HOUSE_TARGET_RANK
+
+Na osobnej instancji Oracle Free, na bazie 9871a13 ze zmianami #62,
+dla 10 000 kampanii z pojedynczym liderem zmierzono 2,71 / 3,03 / 1,96 ms.
+Każdy wybór wykonał cztery wywołania execute i dwa pobrania kursora.
+Lider oczekujący na rozpoczęcie okna dał 4,83 ms. Pełny remis dał
+42,24 ms, a wybór po zajęciu budżetu lidera 104,73 ms. Test sprawdził
+drugie miejsce niezależnym skrótem dla wszystkich pozostałych kandydatów.
+Próba z rezerwacją mierzy sam wybór, bez przygotowania stanu i obliczenia
+wzorca. Maksimum grupy wynosiło 10 000, maksimum odebranych wierszy 8.
+Licznik wyborów powyżej 150 ms wyniósł zero. Są to krótkie pomiary
+syntetyczne bez równoległego ruchu 320 cykli/s.
