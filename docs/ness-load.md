@@ -28,3 +28,16 @@ Uruchom `bash kube-soak.sh trial` z nowym katalogiem wynikowym. Skrypt nie tworz
 Próbę uruchomiono o 07:15:45 UTC z 77 146 zwolnieniami. Na starcie PSI I/O full avg60 wynosiło 11,06% na hoście i 5,33% w VM. O 07:16:23 UTC k6 zgłosił wyczerpanie 8 VU i timeouty decyzji oraz zwolnienia. Tym samym próba nie spełnia warunku braku błędów. Końcowe liczniki i stan księgi wymagają odczytu po zakończeniu. Profil nie obejmuje JMeter, odtwarzacza HLS ani płatnych emisji. Pełny [test równoległy](ness-duration.md) pozostaje wymagany.
 
 Po review skrypt dodatkowo sprawdza cel obu HPA. Gdy stan księgi po 10 s jest niespójny, zapisuje drugi odczyt po kolejnych 60 s w plikach expired.*. Pozwala to odróżnić opóźnienie wygaszenia od dłuższej rozbieżności. Pierwszy wynik pozostaje negatywny. Zmiana dotyczy kolejnych uruchomień. Próbę rozpoczętą o 07:15 uruchomiono przed zmianą.
+
+## Otwarcie sesji w PP Ads
+
+W lokalnym teście wariantów `node --import tsx tests/ness-pool.mjs` uruchamia Oracle Free na losowym porcie, porównuje cztery nowe pule w kolejności A B B A. Każda próba to 16 równoległych operacji po dwa SELECT 1, potem powtórzenie. Mierzymy wyłącznie oczekiwanie na połączenie. Limit 6 sesji pozostaje bez zmian.
+
+| Profil | Start puli w ms | Maks. pierwsza seria w ms | Maks. druga seria w ms |
+| --- | ---: | ---: | ---: |
+| A · min 1 | 0,69 | 228,76 | 1,71 |
+| B · min 6 i pobranie wszystkich przed startem | 136,53 | 1,95 | 2,07 |
+| B | 127,25 | 2,42 | 1,26 |
+| A | 0,58 | 133,51 | 1,70 |
+
+Samo ustawienie min 6 w pierwszym eksperymencie dawało zero otwartych sesji natychmiast po createPool i do 140,31 ms przy pierwszym pobraniu. Dlatego dedykowany proces Ads czeka na wszystkie sesje przed nasłuchem. Przy awarii zwalnia pobrane sesje i nie zgłasza gotowości. Dwie repliki Ads utrzymają 12 sesji, dodatkowa podczas aktualizacji może chwilowo podnieść tę liczbę do 18. Stream i inne procesy mają osobne pule. Wariant wspólnego demo zachowuje min 1. Wycofanie przez powrót do poprzedniego obrazu. Nie zmieniono trwałości zapisu ani progów. Zmiana nie wpływa na już uruchomiony dwugodzinny k6.

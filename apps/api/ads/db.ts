@@ -5,14 +5,33 @@ export async function closeAdsPool() {
   await adsPool?.close(5);
   adsPool = undefined;
 }
-export async function connect() {
+// Thin pools can return from createPool before poolMin sessions are usable.
+// Hold each checkout until all slots have been acquired, before listening.
+export async function prepareSessions(pool: db.Pool) {
+  const sessions: db.Connection[] = [];
+  try {
+    for (let i = 0; i < pool.poolMax; i++)
+      sessions.push(await pool.getConnection());
+  } finally {
+    await Promise.all(sessions.map((session) => session.close()));
+  }
+}
+export async function connect(prepare = false) {
   adsPool = await db.createPool({
     user: "PP_DEMO",
     password: process.env.DB_PASS,
     connectString: localOracle(process.env.PP_DB_CONNECT),
-    poolMin: 1,
+    poolMin: prepare ? 6 : 1,
     poolMax: 6,
   });
+  if (prepare) {
+    try {
+      await prepareSessions(adsPool);
+    } catch (error) {
+      await closeAdsPool();
+      throw error;
+    }
+  }
   await transaction(async (c) => {
     await c.execute(
       "create table if not exists schema_version (version number primary key)",
