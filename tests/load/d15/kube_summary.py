@@ -3,14 +3,14 @@ import json
 import sys
 
 
-def validate(metrics, rate):
+def validate(metrics, rate, seconds=30):
     cycles = metrics["iterations"]["count"]
     return (
-        rate * 30 <= cycles <= rate * 30 + 1
+        rate * seconds <= cycles <= rate * seconds + 1
         and metrics["checks"]["passes"] == metrics["http_reqs"]["count"] == 3 * cycles
         and metrics["http_req_failed"]["value"] == 0
         and metrics["checks"]["fails"] == 0
-        and metrics["dropped_iterations"]["count"] == 0
+        and metrics.get("dropped_iterations", {}).get("count") == 0
         and metrics["decision_ms"]["p(95)"] <= 300
     )
 
@@ -19,8 +19,19 @@ if __name__ == "__main__":
     with open(sys.argv[1]) as file:
         data = json.load(file)["metrics"]
     print(sys.argv[2], sys.argv[3], data["iterations"]["count"], data["checks"]["fails"],
-          data["dropped_iterations"]["count"],
+          data.get("dropped_iterations", {}).get("count", "missing"),
           *(round(data["decision_ms"][key], 2) for key in ("p(50)", "p(95)", "p(99)", "max")),
           *sys.argv[4:])
     if not validate(data, int(sys.argv[2])):
         sys.exit(1)
+
+
+def soak_ok(metrics, releases):
+    decision = metrics["decision_ms"]
+    return (
+        validate(metrics, 4, seconds=7200)
+        and releases == metrics["iterations"]["count"]
+        and decision["p(95)"] <= 150
+        and decision["p(99)"] <= 300
+        and decision["max"] <= 400
+    )
