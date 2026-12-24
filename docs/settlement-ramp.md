@@ -1,0 +1,63 @@
+# #62 • Which limit did the autoscaler hit?
+
+## Reproducible development test
+
+Use the isolated [K3s settlement fixture](kube-settle.md) only. One node, 4 vCPU, 8 GiB, volatile disk overlay, Oracle Free, 768 MiB USERS and UNDO, 256 MiB redo groups, one active synthetic campaign per placement, 10 billion micro-PLN daily and total per campaign. No production traffic. Copy tests/load/d15 including settle-cycle.js to the disposable guest. Run bash test-capacity.sh and the Python tests first. The short ramp reuses connections within each step. Each k6 launch starts new clients.
+
+- Keep Oracle running. Remove HPAs, scale both deployments to one, restart Ads and Stream, then wait for readiness and termination of old pods. For HPA apply the benchmark copy with maximum 4, minimum 1 and CPU target 40% of 100m for each service. Record ready and desired replicas, pod memory, system wait deltas and times around each step. Use a single local k6 process.
+- Export PP_DISPOSABLE=pp-hpa and PP_MIX=three. Run `./kube-settle.sh fresh-directory step 96 64` immediately for the cold application case. For a separate warm run restart as above and use fresh directories with rates 24, 48, 96, 160, 192, 208, 224, 240, 256, 288, 320, 384, 448, 500. The first two 10 s steps warm the services. Do not use the single-campaign warm command for the three-campaign test. Every step has the same fail-fast thresholds. A short cold step may end before a scaling decision.
+- Check every signed request, fill, first acknowledgement and duplicate receipt, total postings, per-placement spend counts and report reconciliation. Mixed snapshots append pre, mid and post counts in that order. Failed steps may post more than the number of completed k6 iterations. Wait for 60 s hold expiry and the background sweep before new trials. Keep failed observations. Never recover them by adding counts to completed iterations.
+- Run settlement-plan.sql after traffic using the existing disposable diagnostic session. It checks the most recent matching cursor. Use a dedicated test database. Never grant catalog access to application users.
+
+## Paired generator check
+
+Use one ready Ads and one Stream pod. Both clients use the same local-only port forwards on 127.0.0.1 ports 4321 and 4322, pinned to the guest services. No parallel traffic. Both run one client, 40 pre-roll cycles at nominal 250 ms intervals with a fresh session per cycle, four POSTs per cycle. The final confirmation is an intentional replay. Use synthetic fixtures only. Set PP_PROOF=1, PP_DISPOSABLE=pp-hpa, PP_WINDOW=10s, PP_RAMP=1 and PP_MIX=single. With an absolute D pointing to tests/load/d15, run in a fresh private directory.
+
+1. Save a reconciled single-mode settlement-snapshot.mjs from the Ads pod as start.compare.
+2. Run `k6 run --no-usage-report -q --out json=points.json --summary-export=compare.json "$D/settle-loopback.js"`. Save mid.compare in the same way.
+3. Run `jmeter -n -t "$D/settle.jmx" -l compare.jtl -j compare.jlog`. Save end.compare.
+4. Run `python3 -B "$D/check_pair.py"`. Require 40 successful cycles, 40 debits and 800,000 micro-PLN per tool. No new releases. Compare nearest-rank decision percentiles. JMeter measures the Java client call, k6 uses HTTP duration. The 10 s pacing check allows 5% scheduling variation and prints the actual elapsed time and HTTP/s. This low-rate probe does not establish parity at saturation.
+
+## Diagnosis and changes
+
+At baseline all three campaign heads were in file 24, block 75. After the failure at 240/s the holder reported by ORA-40097 blocked other decisions at lockedTime. Oracle-wide TX waits grew by 23.811 session-seconds in the HPA abort and 6.859 in the separate fixed abort. These are aggregate waits across sessions, not request durations. Four Ads pods each have six pool slots, sharing a single database. The binder locks a campaign head before reranking and reserving. More processes cannot make those critical sections concurrent for the same campaign. Keep both the lock and the recheck.
+
+A separate failed experiment with HPA capped at two pods and 250m target CPU showed a blocker waiting on buffers during the second eligibility query for over 900 ms. Cursor 86mhcjkq442av read AD_HOLD with a full scan, in addition to the session contact index. The new query drives from the bounded list of active campaigns and uses the existing AD_HOLD_BALANCE range index. Cursor gbvb8jcm6msm1 showed both range scans. Check the actual cursor within two minutes of traffic. Oracle may disregard hints. Removing the full scan did not by itself eliminate stalls.
+
+Separating campaign rows on disk did not remove the throughput limit. A diagnostic PP_K6_POOL=2 image also failed at 160/s. Both changes were reverted. The shipped code keeps six pool slots. A separate wait involved a file header. To test segment allocation independent of file size, we reserved 16 MiB per growing heap and normal index (ten segments, 160 MiB requested). This is an observed improvement on one node with a changing dataset. It does not isolate a unique root cause.
+
+For the preallocated profile only, use a fresh, disposable PP_DEMO database in the guest with at least 192 MiB free in USERS. Seed three campaigns and run a low-rate mixed step (4/s) to materialize the segments. Stop traffic and reconcile before running `PP_DISPOSABLE=pp-hpa bash prepare-settlement.sh` once. The helper uses the existing local database administrator inside pp-demo. DDL commits per segment. If interrupted or partially applied, discard the guest and recreate it. Never apply this to a persistent database. Use the same allocation for every profile. Reverting the application needs no schema migration.
+
+## Short-run evidence on the first guest
+
+Initial code 68319bc, then an Ads image with the range-scan change. Every series used the same three seeded campaigns on this guest. Each step had 64 preallocated clients except the separate generator check. Positions were verified via Oracle counts. Per-step distribution assertions were added after the initial HPA baseline. All failures remained failures. Memory from Metrics Server is sampled, not a peak.
+
+| Profile | Last pass/s | Decision p95 / p99 there, ms | First failure/s | Missed starts | Failed checks |
+|---|---:|---|---:|---:|---:|
+| Original, fixed one | 224 | 18.59 / 36.19 | 240 | 228 | 3 |
+| Original, HPA 1–4 | 224 | 14.83 / 22.47 | 240 | 192 | 22 |
+| Index, fixed one | 160 | 11.26 / 20.26 | 192 | 2 | 0 |
+| Index, HPA 1–4 | 192 | 16.48 / 25.93 | 208 | 124 | 22 |
+| Index and allocated space, fixed one | 320 | 11.08 / 19.09 | 352 | 9 | 0 |
+| Index and allocated space, HPA 1–4 | 208 | 6.83 / 9.49 | 224 | 9 | 0 |
+
+Original 96/s after service restart, p95/p99 in ms, fixed 7.78/88.67 and HPA 6.29/34.24. Both stayed at one replica in that 10 s window. After 24 and 48/s warmup the 96/s values were 7.36/8.94 and 10.08/17.37 respectively. HPA had four Ads pods by the end. At 224/s after allocation, Ads was 4/4 and Stream 2/4. Over that failed step Oracle accumulated 23.74 session-seconds of TX waits. This is correlated with the scale-out and does not prove that the scale-out caused the pause. Repeating 352/s on fixed one with a private 96-VU override still missed 354 starts. Extra clients could not restore throughput.
+
+Oracle after all first-guest trials, aborted requests, sweep and probe reconciled 76,145 debits and 204 zero-cost releases. All totals were 1,522,900,000 micro-PLN. Direct 100-request probe SQL call counts for select / confirm / replay were 6 / 3 / 2 with respective median SQL durations of 4.40 / 1.55 / 0.74 ms. Max pool acquisition in a 16-request replay burst was 0.07 ms. Responses were 121 / 160 / 159 bytes, all no-store. Replays with identity and gzip requested showed 159 bytes each, medians 1.98 / 1.92 ms without content encoding.
+
+Before the index change, the paired 4/s comparison passed 40/40 cycles each, no errors or extra charges. k6 measured 9.999 s, 16.00 HTTP/s and decision p95/p99 12.19/12.57 ms. JMeter measured 10.238 s, 15.63 HTTP/s and 13.56/15.41 ms. Each added exactly 800,000 micro-PLN. The small timing difference includes JMeter's first sampler startup.
+
+## Repeat on a clean second guest
+
+Same VM size, new overlay, same dataset definition and preallocation helper. Use the unchanged infra/d15/hpa (1–2) for this comparison instead of the earlier 1–4 benchmark. After 320/s continue at 352, 384, 416, 448, 480 and 500 only while green.
+
+| Services | Cold 96/s p95 / p99 | Warm 96/s p95 / p99 | Warm 240/s p95 / p99 | Last pass | First failure |
+|---|---|---|---|---|---|
+| One each | 6.96 / 53.18 | 5.69 / 6.68 | 7.24 / 21.08 | 320/s | 352/s |
+| HPA 1–2 | 6.82 / 28.87 | 6.75 / 8.68 | 7.34 / 10.85 | 240/s | 256/s |
+
+Times in milliseconds. Both cold runs ended on one replica. With HPA, two pods per service were ready at 240/s. All 2,400 cycles passed. At 256/s ten Oracle row-lock errors named the same blocking transaction. Oracle-wide TX waits grew 11.364 session-seconds. k6 dropped 202 starts. At fixed 320/s all 3,201 cycles passed (p95 15.23, p99 26.36 ms). At 352/s there were 143 missed starts even though all received HTTP checks passed. Do not equate any of these rates with viewers. The twice observed fixed 320/s step and the 240/s HPA step are short-run observations only. The guests had different histories and the runs were sequential.
+
+R remains open. Missing proof includes sustained 500 decisions/s, 1,000 tracking events/s, cold and warm CDN versus origin, 1,000 viewers for one hour, 1,500 viewers for five minutes and 500 viewers for 72 hours with bounded backlog. No thresholds were changed. No cloud resources or payments. Use the local proof only for Development.
+
+Final paired check on the second guest gave k6 9.999 s, 16.00 HTTP/s and decision p95/p99 7.84/8.19 ms. JMeter gave 10.160 s, 15.75 HTTP/s and 9.64/12.98 ms. Both passed 40 cycles, 160 requests and 40 duplicate acknowledgements with no errors and 800,000 micro-PLN each. After the final 100-request probe, 36,618 holds reconciled as 36,575 debits and 43 releases. Ledger, balance, daily total and report matched at 731,500,000 micro-PLN. No real money moved.
