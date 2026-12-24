@@ -1,7 +1,7 @@
 import { missingObjects } from "./bootstrap.js";
-import { lockedTime, oracleMillis } from "./clock.js";
+import { oracleMillis } from "./clock.js";
 import { NotFoundException } from "@nestjs/common";
-import type db from "oracledb";
+import db from "oracledb";
 import { finalizeHold, type FinalState } from "./reservations.js";
 
 export async function migrateLedger(c: db.Connection) {
@@ -22,29 +22,57 @@ export async function recordSettlement(
   occ: string,
   target: FinalState,
 ) {
-  const stamp = await lockedTime(c, campaign, 2);
-  const hold = (
-    await c.execute<["held" | FinalState, number]>(
-      "select state,expires_ms from ad_hold where occurrence=:occ and campaign_id=:campaign",
-      { occ, campaign },
-    )
-  ).rows?.[0];
-  if (!hold) throw new NotFoundException();
-
-  const duplicate =
-    finalizeHold(hold[0], target, hold[1], stamp) === "duplicate";
-  if (!duplicate) {
-    await c.execute(
-      `declare
-        amount ad_hold.micros%type;
-       begin
-        update ad_hold set state=:target where occurrence=:occ returning micros into amount;
+  // Keep the lock, clock sample and hold read in order on Oracle.
+  const result = await c.execute<{
+    stamp: number;
+    state: "held" | FinalState | null;
+    expires: number;
+    applied: number;
+  }>(
+    `declare
+      head_version number;
+      previous_state ad_hold.state%type;
+      deadline ad_hold.expires_ms%type;
+      amount ad_hold.micros%type;
+      now_ms number;
+    begin
+      :applied:=0;
+      begin
+        select version into head_version from house_campaign where id=:campaign for update wait 2;
+        select ${oracleMillis} into now_ms from dual;
+        select state,expires_ms,micros into previous_state,deadline,amount from ad_hold
+          where occurrence=:occ and campaign_id=:campaign;
+      exception when no_data_found then
+        :state:=null;
+        return;
+      end;
+      :state:=previous_state;
+      :stamp:=now_ms;
+      :expires:=deadline;
+      if previous_state='held' and deadline>now_ms then
+        update ad_hold set state=:target where occurrence=:occ;
         insert into ad_settlement(occurrence,result_state,debit_micros,recorded_ms)
-          values (:occ,:target,case when :target='spent' then amount else 0 end,:stamp);
-       end;`,
-      { occ, target, stamp },
-    );
-  }
+          values (:occ,:target,case when :target='spent' then amount else 0 end,now_ms);
+        :applied:=1;
+      end if;
+    end;`,
+    {
+      campaign,
+      occ,
+      target,
+      applied: { dir: db.BIND_OUT, type: db.NUMBER },
+      stamp: { dir: db.BIND_OUT, type: db.NUMBER },
+      state: { dir: db.BIND_OUT, type: db.STRING, maxSize: 16 },
+      expires: { dir: db.BIND_OUT, type: db.NUMBER },
+    },
+  );
+  const hold = result.outBinds;
+  if (!hold?.state) throw new NotFoundException();
+  // Check Oracle's transition against the domain rule before the caller commits.
+  const duplicate =
+    finalizeHold(hold.state, target, hold.expires, hold.stamp) === "duplicate";
+  if (hold.applied !== (duplicate ? 0 : 1))
+    throw Error("Unexpected settlement transition");
   return duplicate;
 }
 export async function receipt(

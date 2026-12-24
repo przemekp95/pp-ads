@@ -93,7 +93,7 @@ async function measure(n) {
       ms: performance.now() - start,
       bytes: JSON.stringify(result).length,
     });
-    assert.equal(queries, 7);
+    assert.equal(queries, 6);
     return queries;
   } finally {
     spy.mock.restore();

@@ -164,17 +164,22 @@ export async function reserve(
   c: db.Connection,
   context: BreakContext,
   choice: Awaited<ReturnType<typeof choose>>,
+  fingerprint: string,
 ) {
   const { result, hold } = choice;
   if (!result.fill || !hold) throw Error("Missing priced decision");
   const { micros, stamp } = hold;
   await c.execute(
     `begin
+    insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:occ,:fp,:outcome,:reason);
     insert into ad_hold(occurrence,campaign_id,version,micros,day_key,session_id,created_ms,expires_ms) values (:occ,:campaign,:v,:micros,:dayKey,:sid,:stamp,:expires);
     insert into ad_outbox(occurrence,event_type,created_ms) values (:occ,'reserved',:stamp);
     end;`,
     {
       occ: context.occurrence,
+      fp: fingerprint,
+      outcome: JSON.stringify(result),
+      reason: choice.reason,
       campaign: result.campaign,
       v: result.version,
       micros,

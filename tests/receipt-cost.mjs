@@ -73,7 +73,7 @@ try {
     queries.length = 0;
     const choice = await post(origin, "decisions", signed);
     assert.equal(choice.fill, true);
-    assert.equal(queries.length, 7);
+    assert.equal(queries.length, 6);
     if (i === 1 || i === 21)
       console.log(
         "decision",

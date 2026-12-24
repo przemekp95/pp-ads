@@ -91,22 +91,23 @@ export class Decisions {
       const { result, reason } = choice;
       authenticate(signed);
       try {
-        await c.execute(
-          "insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:id,:fp,:outcome,:reason)",
-          {
-            id: context.occurrence,
-            fp: signed.signature,
-            outcome: JSON.stringify(result),
-            reason,
-          },
-        );
+        if (result.fill) await reserve(c, context, choice, signed.signature);
+        else
+          await c.execute(
+            "insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:id,:fp,:outcome,:reason)",
+            {
+              id: context.occurrence,
+              fp: signed.signature,
+              outcome: JSON.stringify(result),
+              reason,
+            },
+          );
       } catch (error) {
         if ((error as db.DBError).errorNum !== 1) throw error;
         const winner = await replay(c, signed);
         if (!winner) throw error;
         return winner;
       }
-      if (result.fill) await reserve(c, context, choice);
       authenticate(signed);
       return result;
     });
