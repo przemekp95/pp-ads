@@ -56,40 +56,41 @@ export function rank(
       return reject(price.code ?? "invalid_balance");
     },
   );
-  const ranked = eligible.flatMap(
-    ({ house, spent, resumedAtMs, spentAtResumeMicros }) => {
-      let planned = house.budget;
-      if (house.pace === "even") {
-        const curve = pacing({
-          startMs: Date.parse(house.start),
-          endMs: Date.parse(house.end),
-          nowMs: now,
-          budgetMicros: house.budget,
-          spentMicros: spent,
-          costMicros: house.cpm * 10,
-          resumedAtMs,
-          spentAtResumeMicros,
-        });
-        if (!curve.allowed) {
-          reason = "pacing";
-          return [];
-        }
-        planned = curve.targetMicros;
+  let best: { house: House; gap: number; tie: Buffer } | undefined;
+  for (const { house, spent, resumedAtMs, spentAtResumeMicros } of eligible) {
+    let planned = house.budget;
+    if (house.pace === "even") {
+      const curve = pacing({
+        startMs: Date.parse(house.start),
+        endMs: Date.parse(house.end),
+        nowMs: now,
+        budgetMicros: house.budget,
+        spentMicros: spent,
+        costMicros: house.cpm * 10,
+        resumedAtMs,
+        spentAtResumeMicros,
+      });
+      if (!curve.allowed) {
+        reason = "pacing";
+        continue;
       }
-      const tie = createHash("sha256")
-        .update(context.occurrence)
-        .update(house.id)
-        .digest();
-      return [{ house, gap: planned - spent, tie }];
-    },
-  );
-  ranked.sort(
-    (a, b) =>
-      b.house.priority - a.house.priority ||
-      b.gap - a.gap ||
-      a.tie.compare(b.tie),
-  );
-  const house = ranked[0]?.house;
+      planned = curve.targetMicros;
+    }
+    const tie = createHash("sha256")
+      .update(context.occurrence)
+      .update(house.id)
+      .digest();
+    const gap = planned - spent;
+    if (
+      !best ||
+      (house.priority - best.house.priority ||
+        gap - best.gap ||
+        best.tie.compare(tie)) > 0
+    ) {
+      best = { house, gap, tie };
+    }
+  }
+  const house = best?.house;
   if (!house?.spot) return { result: { fill: false }, reason };
   return {
     result: {
