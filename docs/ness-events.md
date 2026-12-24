@@ -21,7 +21,7 @@ Stop all old writers. Take and verify a restorable database snapshot. Run one mi
 
 ## Local acceptance sample
 
-- 240 events drained in 273 ms. Six previous receipts plus 240 new receipts matched 246 done rows. The first 20-item page serialized to 2,443 bytes before the role flag.
+- 240 events drained in 273 ms. The updated test measures one and 24 rows before the burst, reaching 271 done rows before the poison-row check. See [active worker results](settlement-ramp.md#active-event-workers-on-oracle-free-62). The first 20-item page serialized to 2,443 bytes before the role flag.
 - Playback snapshot had 8 reserves, 7 confirmed impressions, 7 completions, 8 settlements, one pause and one budget exhaustion. Every count matched completed processing and receipts. The separate migration and expiry test covered AdReservationExpired.
 - Prometheus reported Ads down while Stream and Hub stayed up. The alert cleared on recovery. Tempo verified a seven-span trace and a separate one-span worker trace. This is batch visibility, not an end-to-end span per message.
 - The independent ledger exercise recovered eight receipts and one debit after a consumer pause. The two-firm API check denied cross-company replay and invalidated the revoked session. No live advertiser information was used.

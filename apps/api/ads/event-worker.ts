@@ -37,11 +37,10 @@ async function history(
   );
 }
 
-async function take({
-  batchSize = 6,
-  leaseSeconds = 30,
-  maxAttempts = 5,
-}: WorkerOptions) {
+async function take(
+  { batchSize = 32, leaseSeconds = 30, maxAttempts = 5 }: WorkerOptions,
+  local = false,
+) {
   if (
     !Number.isInteger(batchSize) ||
     batchSize < 1 ||
@@ -58,9 +57,9 @@ async function take({
   return transaction(async (c) => {
     // SKIP LOCKED acquires row locks on fetch. Avoid prefetching work for other workers.
     const { resultSet } = await c.execute<
-      [string, string, string, string, number, string]
+      [string, string, string, string, number, string, number]
     >(
-      `select event_id,tenant_id,campaign_id,event_type,attempts,status
+      `select event_id,tenant_id,campaign_id,event_type,attempts,status,next_ms
  from ad_outbox where (status in ('pending','retry') and next_ms<=${oracleMillis})
  or (status='processing' and lease_ms<=${oracleMillis})
  order by case when status='processing' then lease_ms when next_ms=0 then created_ms else next_ms end,created_ms,event_id for update skip locked`,
@@ -71,7 +70,42 @@ async function take({
     const rows = await resultSet
       .getRows(batchSize)
       .finally(() => resultSet.close());
+    // A fresh Oracle-only projection needs no cross-transaction lease. The
+    // fetch locks fence ownership until receipt, history and ACK commit together.
+    // Reclaimed work and replay still use the token and idempotent receipt path.
+    if (
+      local &&
+      rows.length &&
+      rows.every((r) => r[5] === "pending" && r[4] === 0 && r[6] === 0)
+    ) {
+      try {
+        await c.executeMany(
+          `declare
+          stamp number;
+        begin
+          select ${oracleMillis} into stamp from dual;
+          update ad_outbox set status='done',attempts=1,next_ms=stamp,last_error=null
+            where event_id=:id and status='pending' and attempts=0;
+          if sql%rowcount<>1 then raise_application_error(-20063,'Stale event'); end if;
+          insert into ad_event_receipt(event_id,tenant_id,campaign_id,event_type,processed_ms)
+            values(:id,:tenant,:campaign,:kind,stamp);
+          insert into ad_event_history(event_id,action,at_ms,attempt) values(:id,'claimed',stamp,1);
+          insert into ad_event_history(event_id,action,at_ms,attempt) values(:id,'done',stamp,1);
+        end;`,
+          rows.map(([id, tenant, campaign, kind]) => ({
+            id,
+            tenant,
+            campaign,
+            kind,
+          })),
+        );
+      } catch (cause) {
+        throw new ProjectionError("Batch projection failed", { cause });
+      }
+      return { events: [], dead: 0, maxAttempts, projected: rows.length };
+    }
     const events: ClaimedEvent[] = [];
+    const claims = [];
     let dead = 0;
     for (const [
       eventId,
@@ -93,21 +127,13 @@ async function take({
         continue;
       }
       const ownerToken = randomUUID();
-      await c.execute(
-        `update ad_outbox set status='processing',attempts=attempts+1,
- owner_token=:token,lease_ms=${oracleMillis}+:duration where event_id=:id`,
-        {
-          id: eventId,
-          token: ownerToken,
-          duration: Math.round(leaseSeconds * 1000),
-        },
-      );
-      await history(
-        c,
-        eventId,
-        status === "processing" ? "reclaimed" : "claimed",
-        attempts + 1,
-      );
+      claims.push({
+        id: eventId,
+        token: ownerToken,
+        duration: Math.round(leaseSeconds * 1000),
+        act: status === "processing" ? "reclaimed" : "claimed",
+        attempt: attempts + 1,
+      });
       events.push({
         eventId,
         tenantId,
@@ -117,7 +143,17 @@ async function take({
         ownerToken,
       });
     }
-    return { events, dead, maxAttempts };
+    if (claims.length)
+      await c.executeMany(
+        `begin
+      update ad_outbox set status='processing',attempts=attempts+1,
+        owner_token=:token,lease_ms=${oracleMillis}+:duration where event_id=:id;
+      insert into ad_event_history(event_id,action,at_ms,attempt)
+        values(:id,:act,${oracleMillis},:attempt);
+    end;`,
+        claims,
+      );
+    return { events, dead, maxAttempts, projected: 0 };
   });
 }
 
@@ -169,11 +205,24 @@ export function ackEvent(event: ClaimedEvent) {
   return finish(event, "done");
 }
 
+class ProjectionError extends Error {}
+
 export async function runEventBatch(options: WorkerOptions = {}) {
-  const { events, dead, maxAttempts } = await take(options);
+  let fallback = false;
+  const { events, dead, maxAttempts, projected } = await take(
+    options,
+    !options.beforeReceipt && !options.afterReceipt,
+  ).catch((error) => {
+    if (!(error instanceof ProjectionError)) throw error;
+    // The failed transaction is closed before reclaiming. Isolate a poison row
+    // and handle pre-existing receipts (including manual replay) individually.
+    fallback = true;
+    return take(options);
+  });
   const totals = {
-    claimed: events.length,
-    acked: 0,
+    claimed: events.length + projected,
+    fallback,
+    acked: projected,
     retried: 0,
     dead,
     stale: 0,
