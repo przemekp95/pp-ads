@@ -8,6 +8,8 @@ import {
   PosterStart,
   post,
   settle,
+  confirmSpot,
+  playedThrough,
   emit,
   type Placement,
 } from "./Playback.js";
@@ -15,13 +17,14 @@ function playSpot(
   video: HTMLVideoElement,
   blob: Blob,
   signal: AbortSignal,
-  onFrame: () => void,
+  onFrame: () => () => Promise<void>,
 ) {
   return new Promise<void>((resolve) => {
     const url = URL.createObjectURL(blob);
     video.src = url;
     let timer: number;
     let done = false;
+    let complete: (() => Promise<void>) | undefined;
     function finish() {
       if (done) return;
       done = true;
@@ -45,10 +48,20 @@ function playSpot(
       timer = window.setTimeout(finish, 3500);
     }
     const frame = video.requestVideoFrameCallback(() => {
-      if (!done && !signal.aborted && video.currentSrc === url) onFrame();
+      if (!done && !signal.aborted && video.currentSrc === url)
+        complete = onFrame();
     });
     signal.addEventListener("abort", finish, { once: true });
-    video.onended = video.onerror = finish;
+    video.onerror = finish;
+    video.onended = () => {
+      if (
+        !signal.aborted &&
+        video.currentSrc === url &&
+        playedThrough(video.played, 0, video.duration)
+      )
+        void complete?.();
+      finish();
+    };
     video.onpause = () => clearTimeout(timer);
     video.onplay = arm;
     video.ontimeupdate = () => {
@@ -118,7 +131,7 @@ export function Rolls({ lab = false, lang = "pl" }: PlayerProps) {
           await playSpot(spot, blob, signal, () => {
             reservation = undefined;
             note("Pierwsza klatka");
-            void settle(signed, true, loss, placement, report);
+            return confirmSpot(signed, loss, placement, report);
           });
         } else note("Brak reklamy");
       } catch {

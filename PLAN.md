@@ -454,3 +454,11 @@ Zachować tag 627dba3, D0 Production NO-GO i wszystkie bramki produkcyjne.
 - [IMA i GAM](docs/ima.md). W Lab zachować niezależny tryb offline. Oddzielnie sprawdzić własny VAST z IMA, awarię i wznowienie treści oraz publiczny tag testowy Google. Konto GAM i komercyjna emisja poza odbiorem demo.
 - [AWS AdTech](docs/ness-aws.md). Porównać dostarczanie VOD i live, SSAI, awarie, koszt i obserwowalność. Sprawdzić lokalnie diagram i istniejące testy infrastruktury. Bez provisioningu.
 - Film EN na syntetycznych materiałach ma wskazywać wersje nagrań, symulatory, lokalne próby i ograniczenia. D0 Production i sprzedaż pozostają zamknięte do osobnej decyzji.
+
+## Zdarzenia PP Ads po D15 — lokalne D0 Development
+
+Zakres zatwierdzony na bazie wzorców ORGON. Koszt nowych usług 0 zł. Bez zmian tagu demonstracyjnego i bramek D0 Production.
+
+- P0 po #20 i ścieżce rozliczeń. Oracle zapisuje zdarzenie wraz z operacją biznesową. Księgowanie pozostaje synchroniczne. Dwa workery mają rozdzielać partię, odzyskiwać zadania po utracie dzierżawy, odrzucać stary ACK i utrzymywać jeden skutek na identyfikator. Po pięciu niepowodzeniach zdarzenie trafia do DLQ. Odbiór obejmuje migrację, siedem typów, utratę ACK, ponowienie i zgodność księgi.
+- P1 po P0. Panel Event Processing, historia, uprawnienia, audyt ponowienia, Prometheus, Grafana, Tempo i alarmy. Zatrzymanie konsumenta nie może zatrzymać decyzji ani zmienić salda po wznowieniu. SQS, SNS i EventBridge wyłącznie w projekcie AWS.
+- P2 po P1. Odmowa podglądu i ponowień między firmami, unieważnienie sesji, test konkurencyjnego replay i uzgodnienie raportu z Oracle. Wyniki lokalne w [scenariuszu Ness](docs/ness-events.md). #62 nadal wymaga osobnego pomiaru obciążenia całego systemu z obsługą kolejki.

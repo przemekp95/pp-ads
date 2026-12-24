@@ -5,7 +5,10 @@ erDiagram
     HOUSE_REVISION ||--o| AD_CURVE : "campaign_id, version"
     HOUSE_REVISION ||..o{ AD_HOLD : "campaign_id, version"
     AD_CHOICE ||--o| AD_HOLD : occurrence
-    AD_HOLD ||--o| AD_OUTBOX : occurrence
+    AD_HOLD |o..o{ AD_OUTBOX : occurrence
+    HOUSE_CAMPAIGN ||..o{ AD_OUTBOX : campaign_id
+    AD_OUTBOX ||..o{ AD_EVENT_HISTORY : event_id
+    AD_OUTBOX ||--o| AD_EVENT_RECEIPT : event_id
     AD_HOLD ||--o| AD_SETTLEMENT : occurrence
     PP_MEMBER ||..o{ PP_LOGIN : principal_id
 
@@ -50,7 +53,11 @@ erDiagram
         varchar2 state
     }
     AD_OUTBOX {
-        varchar2 occurrence PK, FK
+        varchar2 event_id PK
+        varchar2 occurrence FK
+        varchar2 campaign_id FK
+        varchar2 tenant_id
+        varchar2 status
         varchar2 event_type
         number created_ms
     }

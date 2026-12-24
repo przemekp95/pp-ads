@@ -32,6 +32,48 @@
           "legendFormat": "{{instance}}"
         }
       ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Zdarzenia w kolejce Oracle",
+      "datasource": { "type": "prometheus", "uid": "pp-local" },
+      "gridPos": { "x": 0, "y": 16, "w": 24, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{__name__=~\"pp_outbox_(pending|processing|retry|dead)\",job=\"pp-local\"}",
+          "legendFormat": "{{__name__}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Opóźnienie najstarszego zadania po terminie (s)",
+      "datasource": { "type": "prometheus", "uid": "pp-local" },
+      "gridPos": { "x": 0, "y": 23, "w": 24, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pp_outbox_due_seconds{job=\"pp-local\"}",
+          "legendFormat": "sekundy"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Próby przetwarzania i błędy partii od restartu",
+      "datasource": { "type": "prometheus", "uid": "pp-local" },
+      "gridPos": { "x": 0, "y": 30, "w": 24, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{__name__=~\"pp_outbox_.*_total\",job=\"pp-local\"}",
+          "legendFormat": "{{__name__}}"
+        }
+      ]
     }
   ]
 }

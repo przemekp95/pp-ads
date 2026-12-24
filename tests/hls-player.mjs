@@ -71,6 +71,8 @@ try {
       });
     if (path.startsWith("/api/v1/decisions/")) {
       events.push([path.split("/").pop(), req.postDataJSON().position]);
+      if (path.endsWith("/complete"))
+        return route.fulfill({ json: { completed: true } });
       if (events.length === 1 && !simulation) return route.abort();
       return route.fulfill({
         json: { state: "spent", duplicate: events.length === 2 },
@@ -79,14 +81,25 @@ try {
     return route.abort();
   });
   await p.goto("http://127.0.0.1:4322/");
+  const lastCompletion = p.waitForResponse(
+    (r) =>
+      r.url().endsWith("/complete") &&
+      r.request().postDataJSON().position === "post",
+    { timeout: 45000 },
+  );
   await p.getByText("Odtwórz").click();
   await p.locator("video").evaluate((v) => {
     v.playbackRate = 2;
   });
   await p.getByText("Koniec", { exact: true }).waitFor({ timeout: 42000 });
   assert.deepEqual(
-    events,
+    events.filter(([action]) => action !== "complete"),
     ["pre", "pre", "mid", "post"].map((pos) => ["confirm", pos]),
+  );
+  await lastCompletion;
+  assert.deepEqual(
+    events.filter(([action]) => action === "complete"),
+    ["pre", "mid", "post"].map((pos) => ["complete", pos]),
   );
   console.log("SSAI fixture playback completed, 3 positions + 1 retry");
   simulation = true;

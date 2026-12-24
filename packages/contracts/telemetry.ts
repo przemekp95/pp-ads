@@ -45,7 +45,11 @@ export function traceHeaders() {
   };
 }
 
-export function telemetry(service: "ads" | "stream" | "demo", pod: boolean) {
+export function telemetry(
+  service: "ads" | "stream" | "demo",
+  pod: boolean,
+  localMetrics?: () => Promise<string>,
+) {
   const counts = [0, 0, 0, 0, 0];
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     if (req.url === "/metrics") {
@@ -69,7 +73,12 @@ export function telemetry(service: "ads" | "stream" | "demo", pod: boolean) {
           `pp_http_requests_total{service="${service}",status="${i + 1}xx"} ${value}\n`,
         );
       });
-      res.end();
+      if (service === "ads" && localMetrics)
+        void localMetrics().then(
+          (body) => res.end(body),
+          () => res.end(),
+        );
+      else res.end();
       return;
     }
     const header = req.headers.traceparent;

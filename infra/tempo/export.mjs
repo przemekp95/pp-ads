@@ -151,6 +151,74 @@ export async function publish(dir, trace, root, start, end, events) {
     }
   }
   const body = payload(trace, root, start, end, events, times);
+  await send(trace, body, 7);
+}
+
+export async function publishBatch(dir) {
+  assert.match(dir, /^\.local\/ness\.[A-Za-z0-9]+$/);
+  assert.ok(
+    process.env.PP_PROOF === "1" &&
+      process.env.PP_PROFILE === "local" &&
+      process.env.PP_TEMPO === "1",
+  );
+  const batch = readFileSync(dir + "/ads.log", "utf8")
+    .split("\n")
+    .findLast((line) => line.startsWith('{"service":"ads","kind":"outbox",'));
+  assert.ok(batch, "Missing measured outbox batch for Tempo");
+  const row = JSON.parse(batch);
+  await send(row.trace, batchPayload(row), 1);
+}
+
+export function batchPayload(row) {
+  assert.ok(
+    row.service === "ads" &&
+      row.kind === "outbox" &&
+      id(row.trace, 32) &&
+      id(row.span, 16),
+  );
+  assert.ok(
+    Number.isSafeInteger(row.start) &&
+      Number.isSafeInteger(row.end) &&
+      row.start > 0 &&
+      row.end >= row.start,
+  );
+  assert.equal(typeof row.failed, "boolean");
+  const attributes = ["claimed", "acked", "retried", "dead", "stale"].map(
+    (key) => {
+      assert.ok(Number.isSafeInteger(row[key]) && row[key] >= 0);
+      return { key: "outbox." + key, value: { intValue: String(row[key]) } };
+    },
+  );
+  return {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [
+            { key: "service.name", value: { stringValue: "pp-ads" } },
+          ],
+        },
+        scopeSpans: [
+          {
+            scope: { name: "pp-ness" },
+            spans: [
+              {
+                traceId: row.trace,
+                spanId: row.span,
+                name: row.failed ? "outbox batch failure" : "outbox batch",
+                kind: 5,
+                startTimeUnixNano: row.start + "000000",
+                endTimeUnixNano: row.end + "000000",
+                attributes,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+async function send(trace, body, count) {
   curl(
     [
       "-H",
@@ -186,7 +254,7 @@ export async function publish(dir, trace, root, start, end, events) {
         })),
       ),
     );
-    if (spans.length !== 7) continue;
+    if (spans.length !== count) continue;
     for (const group of body.resourceSpans)
       for (const expected of group.scopeSpans[0].spans) {
         const actual = spans.find((s) => hex(s.spanId) === expected.spanId);
@@ -202,15 +270,20 @@ export async function publish(dir, trace, root, start, end, events) {
         );
         assert.equal(
           actual.kind,
-          [null, "SPAN_KIND_INTERNAL", "SPAN_KIND_SERVER", "SPAN_KIND_CLIENT"][
-            expected.kind
-          ],
+          [
+            null,
+            "SPAN_KIND_INTERNAL",
+            "SPAN_KIND_SERVER",
+            "SPAN_KIND_CLIENT",
+            null,
+            "SPAN_KIND_CONSUMER",
+          ][expected.kind],
         );
         assert.deepEqual(actual.attributes ?? [], expected.attributes ?? []);
         assert.equal(actual.startTimeUnixNano, expected.startTimeUnixNano);
         assert.equal(actual.endTimeUnixNano, expected.endTimeUnixNano);
       }
-    console.log("Tempo verified", trace, "7 spans");
+    console.log("Tempo verified", trace, count, "spans");
     return;
   }
   throw Error("Tempo did not return the full trace");
