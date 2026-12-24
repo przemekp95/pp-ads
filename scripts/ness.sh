@@ -20,6 +20,8 @@ monitor_phase(){
   return 1
 }
 cleanup(){
+  stop "${recovery:-}"
+  stop "${tv:-}"
   stop "${monitor:-}"
   stop "${ads:-}"; stop "${stream:-}"; stop "${hub:-}"
   if [[ -n ${oracle:-} ]]; then docker rm -fv "$oracle" >/dev/null; fi
@@ -93,6 +95,18 @@ if [[ ${PP_MEASURE:-0} == 1 ]]; then
   wait "$monitor"
   monitor=
   grep -E '^(READY|DOWN|RECOVERED|Grafana)' "$dir/monitor.log"
+fi
+if [[ ${PP_FAST:-0} == 1 ]]; then
+  [[ -z $(ss -lntH sport = :18921) ]] || exit 1
+  node tests/dash.mjs
+  bash infra/fast/prepare.sh
+  node infra/fast/server.mjs >"$dir/tv.log" 2>&1 & tv=$!
+  curl -fs --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:18921/guide >/dev/null
+  kill -0 "$tv"
+  node infra/fast/e2e.mjs
+  clean_node tests/ness-report.mjs 13
+  source infra/fast/recover.sh
+  echo 'PP TV http://127.0.0.1:18921/'
 fi
 if [[ ${1:-} == --show ]]; then
   echo 'Open http://127.0.0.1:4322/#lab or http://127.0.0.1:4322/#lab-hls; Ctrl+C to stop.'

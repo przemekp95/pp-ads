@@ -89,3 +89,27 @@ A wrong debit, missing authorization, loss of a segment on failover, or a failed
 ### Live inspection
 
 Switch the Lab to EN during playback. Expand the VAST XML panel to show a separate demo template with identifiers and destinations removed. In SSAI, open Session manifest after playback starts. Compare the actual segment order and discontinuities against the first-frame events. Segment paths are replaced with ordinal labels. A reservation, a charge and an acknowledged duplicate have different ledger effects.
+
+## Broadcast and integrations • local extension after v0.1.0-ness-demo
+
+Start with the [standard local prerequisites](ness.md). Run the checks sequentially because Hub tests and Ness share port 18093. Allow the private Oracle rehearsal to finish before joining manually. All media and monetary amounts are synthetic.
+
+```bash
+npm ci
+npm run media
+npm --prefix infra/fast ci --ignore-scripts
+npm --prefix infra/fast audit
+node --test infra/fast/channel.test.mjs infra/mediacms/adapter.test.mjs
+./.codex/verify
+PP_FAST=1 bash scripts/ness.sh --show
+```
+
+Open [PP TV](http://127.0.0.1:18921/) in two tabs and click Watch live. Each player gets its own session header. Show the common programme position, guide and the return to programme after a break. Stop with Ctrl+C. To use the original walkthrough leave PP_FAST unset.
+
+**What to say.** “PP Stream provides the cleared Orbita source. Eyevinn moves a single HLS window even when nobody watches. Each viewer joins that window independently. The server asks PP Stream for a signed break and forwards it to PP Ads through the Stream API. Only a selected creative matching our prepared source byte for byte can replace five two-second slots. A request for a playlist or a prefetched segment does not trigger a debit. The browser reports a presented frame, and the same reservation is used on retry.”
+
+**What to inspect.** The automated run compares segment numbers within one segment, checks both receipts and explicitly repeats each confirmation. The first reconciliation after the standard outage test has three mid-rolls. After both FAST viewers the panel, independent REST client and Oracle must agree on five mid-rolls and 100000 synthetic micro-PLN. The other campaigns are unchanged. /guide follows the live edge. The on-screen guide follows buffered playback. The schedule divides a 90-second loop into three chapters with a ten-second replacement window at the end of each. One decision is shared across playlist reloads for a given break and viewer. The next break gets a fresh decision in the same session, so frequency caps still apply. The recovery test starts another viewer while Ads is down. Programme segments play, Ads returns and a subsequent break in that player should bring the mid-roll count to six. Confirmations are local browser evidence, not proof against a hostile viewer.
+
+**Separate demonstrations.** Show [RxPlayer DASH](dash-fast.md), [Spring Boot with WireMock](hub-fast.md) and [ffplayout](ffplayout.md). Explain why retrying a failed withdrawal must not allow an older publish event to win. WireMock is a simulator. The [MediaCMS rehearsal](mediacms.md) passed a local upload and metadata read-back on the pinned image. This covers the API boundary only. The original tagged recording predates these additions.
+
+**Decision record.** [Eyevinn Channel Engine](https://github.com/Eyevinn/channel-engine) 5.2.0, Apache-2.0, supports Node 24 and muxed HLS TS. The [published package](https://www.npmjs.com/package/eyevinn-channel-engine) showed registry activity in November 2026. Keep it in an optional local npm profile. Its public manifest API is sufficient so the upstream listener stays disabled. Bind only loopback, use fixed local destinations and never expose the upstream control plane. Pin hls-vodtolive 4.1.10 because 4.2.0 removed the utils.js import used by this engine. Override hls-truncate's node-fetch to 2.7.0 to address the [redirect header advisory](https://github.com/advisories/GHSA-r683-j2x4-v87g). Re-run audit and playback on lock changes. A clean advisory result is not a full security review. Keep the synthetic TS encoding aligned at 24 fps and 48 frames per GOP. No live ingest, cue-driven SCTE-35, redundant playout, 72-hour evidence, commercial rights enforcement or production sign-off is implied.

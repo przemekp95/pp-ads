@@ -448,3 +448,10 @@ Każdy identyfikator prowadzi do zadania z zakresem, kryteriami i dowodem. Kolum
 | [C4.2](https://github.com/przemekp95/pp-ads/issues/72) | Potwierdź realizację i rozrachunek zamówienia U7 | [C4.1](https://github.com/przemekp95/pp-ads/issues/71) |
 | [C4.3](https://github.com/przemekp95/pp-ads/issues/73) | Podejmij decyzję go/no-go dla pełnej produkcji | [C4.2](https://github.com/przemekp95/pp-ads/issues/72) |
 | [C4.4](https://github.com/przemekp95/pp-ads/issues/74) | Otwórz ruch etapami i przekaż system do utrzymania | [C4.3](https://github.com/przemekp95/pp-ads/issues/73) |
+
+## Rozszerzenie Ness po v0.1.0-ness-demo • lokalne, 0 zł
+
+Zachować tag 627dba3, D0 Production NO-GO i wszystkie bramki produkcyjne.
+1. P0 (#38, #39, #43) • Eyevinn z syntetycznym materiałem Stream, jedna ramówka PP TV, dwa niezależne odtwarzacze ze wspólnymi numerami segmentów. Dla każdej emisji decyzja Ads, potwierdzenie po klatce, ponowienie bez drugiego obciążenia. Równolegle Hub z dwiema syntetycznymi usługami WireMock HTTP.
+2. P1 po P0 • EPG teraz/następnie z pozycji programu, prawa i metadane, publikacja oraz wycofanie, awaria, powtórzenie, utrata odpowiedzi i odwrócenie kolejności. RxPlayer MPEG-DASH obok HLS. Odbiór wymaga osobnego dowodu odtwarzania każdego formatu.
+3. P2 • osobny lokalny MediaCMS, odbiór API na rzeczywistym obiekcie, ffplayout z przejściem między pozycjami i dekodowaniem wyjścia. Tunarr wyłącznie jako odniesienie dla ramówki. Przegląd wersji, utrzymania, licencji, bezpieczeństwa i SSAI przed adopcją. Testy adapterów nie zastępują odbioru dostawcy. Bez deklaracji zgodności z systemami CANAL+.

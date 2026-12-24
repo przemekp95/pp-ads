@@ -60,3 +60,7 @@ Model relacyjny i ryzyko konfliktu dokumentu z kluczem można pokazać na podsta
 ## Lab po angielsku
 
 Wybierz EN w PP Ads Lab. Język nawigacji, przycisków, komunikatów i osi zdarzeń zmienia się także podczas seansu. PL przywraca polskie etykiety. Sam film i kreacje pozostają w języku materiału źródłowego. Rozwiń VAST XML pod odtwarzaczem. To osobny szablon demonstracyjny ze schowanymi identyfikatorami, adresami i potwierdzeniem. W SSAI po rozpoczęciu odtwarzania rozwiń Session manifest. Podgląd pochodzi z bieżącej sesji i zachowuje kolejność znaczników, czas trwania oraz przerwy. Zamiast adresów segmentów widoczne są ich kolejne numery. Oś podaje rodzaj zdarzenia również tekstem. Przekazanie materiału do odtwarzacza nie jest jeszcze potwierdzeniem pierwszej klatki.
+
+## Rozszerzenie lokalne PP TV
+
+Po instalacji zależności wykonaj `npm --prefix infra/fast ci --ignore-scripts` oraz `./.codex/verify`. Port 18921 musi być wolny. Uruchom `PP_FAST=1 bash scripts/ness.sh --show` i poczekaj na komunikat Open. Otwórz [PP TV](http://127.0.0.1:18921/) w dwóch kartach. Kliknij Watch live w obu i porównaj program, EPG oraz przerwę. W PP Stream wybierz MPEG-DASH, a następnie wróć do HLS. [Angielski scenariusz i granice pokazu](ness-interview.md#broadcast-and-integrations--local-extension-after-v010-ness-demo). Nagranie 627dba3 dokumentuje wyłącznie bazowe wydanie.
