@@ -116,3 +116,48 @@
   padding: 0;
   color: inherit;
 }
+.lab li {
+  border-left: 3px solid currentColor;
+  padding-left: 10px;
+  line-height: 1.45;
+}
+.lab li[data-kind="reservation"] {
+  color: #8acbff;
+}
+.lab li[data-kind="charge"] {
+  color: #60dfbf;
+}
+.lab li[data-kind="duplicate"] {
+  color: #ffd27f;
+}
+.lab li[data-kind="error"] {
+  color: #ff9797;
+}
+.lab summary {
+  cursor: pointer;
+  line-height: 1.5;
+  color: var(--accent);
+}
+.lab pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  background: #10151d;
+  color: #eef6ff;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.lab .lab-top button {
+  background: #19212e;
+  color: #fff;
+  padding: 8px 12px;
+}
+.lab .lab-top button[aria-pressed="true"] {
+  color: #111;
+  background: var(--accent);
+}
+.lab :is(summary, button, a):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}

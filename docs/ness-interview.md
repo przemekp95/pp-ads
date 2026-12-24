@@ -85,3 +85,7 @@ A k6 cycle requests a context, a decision and a release. Report the offered rate
 
 **What would you block before release?**
 A wrong debit, missing authorization, loss of a segment on failover, or a failed latency gate warrants investigation. The 72-hour test, external integration acceptance, financial close and operational approvals remain separate requirements. Local AWS tests and the Okta contract do not establish deployment or real provider acceptance.
+
+### Live inspection
+
+Switch the Lab to EN during playback. Expand the VAST XML panel to show a separate demo template with identifiers and destinations removed. In SSAI, open Session manifest after playback starts. Compare the actual segment order and discontinuities against the first-frame events. Segment paths are replaced with ordinal labels. A reservation, a charge and an acknowledged duplicate have different ledger effects.

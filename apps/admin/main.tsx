@@ -63,6 +63,11 @@ function navigate(hash: string) {
 function App() {
   const [hash, view] = useState(current);
   const lab = hash === "#lab" || hash === "#lab-hls";
+  const [language, setLanguage] = useState<"pl" | "en">("pl");
+  const en = lab && language === "en";
+  useEffect(() => {
+    document.documentElement.lang = en ? "en" : "pl";
+  }, [en]);
   const avod = hash === "#avod";
   const multi =
     hash === "#rolls" ||
@@ -124,7 +129,7 @@ function App() {
       className={lab ? "app cinema laboratory" : stream ? "app cinema" : "app"}
     >
       <header>
-        <nav aria-label="Widok">
+        <nav aria-label={en ? "View" : "Widok"}>
           <div className="brand">
             <Orbit size={30} />
             PP Solutions
@@ -161,7 +166,7 @@ function App() {
                     navigate("#campaigns");
                   }}
                 >
-                  Kampanie
+                  {en ? "Campaigns" : "Kampanie"}
                 </button>
               )}
               <button
@@ -184,7 +189,7 @@ function App() {
               PP Ads Lab
             </button>
           )}
-          <span className="local">Demo lokalne</span>
+          <span className="local">{en ? "Local demo" : "Demo lokalne"}</span>
         </nav>
       </header>
       <main>
@@ -192,9 +197,18 @@ function App() {
           <p role="status">Ten profil nie udostępnia panelu PP Ads.</p>
         ) : lab ? (
           enableLab ? (
-            <Lab key={hash} hls={hash === "#lab-hls"} />
+            <Lab
+              lang={language}
+              change={setLanguage}
+              key={hash}
+              hls={hash === "#lab-hls"}
+            />
           ) : (
-            <p role="status">Lab jest niedostępny w tym profilu.</p>
+            <p role="status">
+              {en
+                ? "Lab is unavailable in this profile."
+                : "Lab jest niedostępny w tym profilu."}
+            </p>
           )
         ) : media ? (
           <MediaPanel />

@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { MonitorPlay } from "lucide-react";
 import type { Signed } from "../../../packages/contracts/break.js";
 
-import { PlaybackBar, PosterStart, post, settle, emit } from "./Playback.js";
+import {
+  type PlayerState,
+  type PlayerProps,
+  PlaybackBar,
+  PosterStart,
+  post,
+  settle,
+  emit,
+} from "./Playback.js";
 type Slot = {
   position: "pre" | "mid" | "post";
   start: number;
@@ -30,11 +38,26 @@ export function frameTracker<T extends { start: number; end: number }>(
   };
 }
 
+const segmentPath = /^\/hls\/[a-f0-9]{64}\.ts$/;
+// Only display the tags emitted by our VOD packager. Never forward arbitrary metadata.
+const previewTag =
+  /^(?:#EXTM3U|#EXT-X-(?:VERSION:\d{1,2}|TARGETDURATION:\d{1,4}|PLAYLIST-TYPE:VOD|INDEPENDENT-SEGMENTS|DISCONTINUITY|ENDLIST)|#EXTINF:\d{1,4}(?:\.\d{1,6})?,)$/;
+export function previewPlaylist(text: string) {
+  let index = 0;
+  return text
+    .split(/\r?\n/)
+    .flatMap((line) => {
+      if (segmentPath.test(line)) return [`[segment-${++index}.ts]`];
+      return !line || previewTag.test(line) ? [line] : [];
+    })
+    .join("\n");
+}
+
 export function localPlaylist(text: string, origin: string) {
   return text
     .split(/\r?\n/)
     .map((line) => {
-      if (/^\/hls\/[a-f0-9]{64}\.ts$/.test(line)) return origin + line;
+      if (segmentPath.test(line)) return origin + line;
       if (line === "" || (line.startsWith("#") && !/URI\s*=/i.test(line)))
         return line;
       throw Error("Invalid segment");
@@ -42,11 +65,11 @@ export function localPlaylist(text: string, origin: string) {
     .join("\n");
 }
 
-export function HlsPlayer({ lab = false }: { lab?: boolean }) {
+export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
   const video = useRef<HTMLVideoElement>(null);
   const cleanup = useRef(() => {});
   useEffect(() => () => cleanup.current(), []);
-  const [state, status] = useState("Gotowy");
+  const [state, status] = useState<PlayerState>("Gotowy");
   const [busy, lock] = useState(false);
   const [loss, simulate] = useState(false);
   async function start() {
@@ -105,14 +128,7 @@ export function HlsPlayer({ lab = false }: { lab?: boolean }) {
       if (!active) return finish();
       const text = localPlaylist(session.playlist, location.origin);
       if (lab) {
-        const playlist = session.playlist
-          .split(/\r?\n/)
-          .filter((line) =>
-            /^(?:#EXTM3U|#EXT-X-(?:VERSION:\d+|TARGETDURATION:\d+|PLAYLIST-TYPE:VOD|INDEPENDENT-SEGMENTS|DISCONTINUITY|ENDLIST)|#EXTINF:[\d.]+,)$/.test(
-              line,
-            ),
-          )
-          .join("\n");
+        const playlist = previewPlaylist(session.playlist);
         emit("HLS", "Playlista HLS", response, playlist);
       }
       const url = URL.createObjectURL(
@@ -184,7 +200,8 @@ export function HlsPlayer({ lab = false }: { lab?: boolean }) {
     <section className="player">
       <h2>
         <MonitorPlay />
-        Podgląd emisji <span>SSAI · HLS</span>
+        {lang === "en" ? "Playback preview" : "Podgląd emisji"}{" "}
+        <span>SSAI · HLS</span>
       </h2>
       <div className="screen">
         <video
@@ -196,9 +213,15 @@ export function HlsPlayer({ lab = false }: { lab?: boolean }) {
           poster="/orbita.svg"
           aria-label="Orbita"
         />
-        {!busy && <PosterStart start={start} label="Odtwórz" />}
+        {!busy && (
+          <PosterStart
+            start={start}
+            label={lang === "en" ? "Play" : "Odtwórz"}
+          />
+        )}
       </div>
       <PlaybackBar
+        lang={lang}
         state={state}
         busy={busy}
         loss={loss}

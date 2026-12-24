@@ -56,3 +56,7 @@ Osobne uruchomienie `PP_MEASURE=1 bash scripts/ness.sh` po zatrzymaniu pokazu do
 - **Jak wygląda test długotrwały?** Pokaż raport z docs/load-d15.md. Oddziel wynik HTTP i limity opóźnień od poprawności rozliczenia. Wygasła rezerwacja nie jest potwierdzeniem reklamy. Podaj liczbę wyświetlonych klatek, przerw i czasu startu. Próbę dwugodzinną wykonuj oddzielnie od pokazu na żywo.
 
 Model relacyjny i ryzyko konfliktu dokumentu z kluczem można pokazać na podstawie [audytu Oracle](oracle-audit.md).
+
+## Lab po angielsku
+
+Wybierz EN w PP Ads Lab. Język nawigacji, przycisków, komunikatów i osi zdarzeń zmienia się także podczas seansu. PL przywraca polskie etykiety. Sam film i kreacje pozostają w języku materiału źródłowego. Rozwiń VAST XML pod odtwarzaczem. To osobny szablon demonstracyjny ze schowanymi identyfikatorami, adresami i potwierdzeniem. W SSAI po rozpoczęciu odtwarzania rozwiń Session manifest. Podgląd pochodzi z bieżącej sesji i zachowuje kolejność znaczników, czas trwania oraz przerwy. Zamiast adresów segmentów widoczne są ich kolejne numery. Oś podaje rodzaj zdarzenia również tekstem. Przekazanie materiału do odtwarzacza nie jest jeszcze potwierdzeniem pierwszej klatki.

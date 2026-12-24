@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, pp-ads-ness]
     timeout-minutes: 5
     outputs:
       documentation: ${{ steps.plan.outputs.documentation }}

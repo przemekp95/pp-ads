@@ -10,7 +10,7 @@ async function diagnostic(path: "health" | "lab/vast") {
     await response.body?.cancel();
     return;
   }
-  return JSON.parse((await boundedBody(response, 1024)).toString("utf8"));
+  return JSON.parse((await boundedBody(response, 4096)).toString("utf8"));
 }
 async function hubOnline() {
   const response = await fetch("http://127.0.0.1:18093/metrics", {
@@ -36,7 +36,15 @@ export async function inspectLab() {
     /^\d\d:\d\d:\d\d$/.test(xml.duration) &&
     Number.isSafeInteger(xml.creatives) &&
     xml.creatives > 0
-      ? { duration: xml.duration, creatives: xml.creatives }
+      ? {
+          duration: xml.duration,
+          creatives: xml.creatives,
+          xml:
+            typeof xml.xml === "string" &&
+            !/https?:|[?&]|[0-9a-f]{24}/i.test(xml.xml)
+              ? xml.xml
+              : undefined,
+        }
       : undefined;
   return { hub, ads: health?.database === "Oracle", vast };
 }

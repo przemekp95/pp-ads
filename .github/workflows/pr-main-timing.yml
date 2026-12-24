@@ -11,7 +11,7 @@ permissions:
 jobs:
   report:
     if: github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.id == github.event.repository.id
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, pp-ads-ness]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
