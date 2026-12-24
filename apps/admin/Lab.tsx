@@ -6,7 +6,7 @@ import {
   previewHls,
   previewXml,
 } from "./labLocale.js";
-import { useEffect, useState } from "react";
+import { useEffect, useCallback, useRef, useState } from "react";
 import { Ima, Rolls, HlsPlayer } from "./stream/index.js";
 import "./lab.css";
 
@@ -36,6 +36,7 @@ type Entry = {
   trace?: string;
   oracle?: Total;
 };
+const pageSize = 50;
 function Session({
   hls,
   lang,
@@ -48,10 +49,21 @@ function Session({
   lang: Language;
 }) {
   const en = lang === "en";
+  const log = useRef<Entry[]>([]);
   const [events, setEvents] = useState<Entry[]>([]);
+  const [oracle, setOracle] = useState<Total>();
+  const [requestId, setRequestId] = useState<string>();
+  const [paused, setPaused] = useState(false);
+  // A new session and its first receipt can arrive before React renders.
+  const live = useRef(true);
+  const show = useCallback((end: number) => {
+    const entries = log.current;
+    live.current = end >= entries.length;
+    setPaused(!live.current);
+    setEvents(entries.slice(Math.max(0, end - pageSize), end).reverse());
+  }, []);
   const [playlist, setPlaylist] = useState("");
   useEffect(() => {
-    let seq = 0;
     function receive(e: Event) {
       if (!(e instanceof CustomEvent)) return;
       const d = e.detail;
@@ -64,7 +76,7 @@ function Session({
       if (hls && typeof d.playlist === "string")
         setPlaylist(previewHls(d.playlist));
       const entry: Entry = {
-        id: ++seq,
+        id: log.current.length + 1,
         time: new Date().toLocaleTimeString("pl-PL"),
         kind: d.kind,
         message: d.message,
@@ -82,9 +94,17 @@ function Session({
           reconciled: d.reconciled,
         };
       }
-      setEvents((previous) => [entry, ...previous.slice(0, 49)]);
+      log.current.push(entry);
+      if (entry.oracle) setOracle(entry.oracle);
+      if (entry.trace) setRequestId(entry.trace);
+      if (live.current) show(log.current.length);
     }
     function reset() {
+      log.current = [];
+      live.current = true;
+      setPaused(false);
+      setOracle(undefined);
+      setRequestId(undefined);
       setEvents([]);
       setPlaylist("");
     }
@@ -94,7 +114,7 @@ function Session({
       window.removeEventListener("pp:session-start", reset);
       window.removeEventListener("pp:player", receive);
     };
-  }, [hls]);
+  }, [hls, show]);
   return (
     <div className="lab-body">
       {ima ? (
@@ -107,7 +127,7 @@ function Session({
       <aside aria-label={en ? "Playback diagnostics" : "Diagnostyka seansu"}>
         <dl>
           <dt>Oracle</dt>
-          <dd>{balance(events.find((e) => e.oracle)?.oracle, lang)}</dd>
+          <dd>{balance(oracle, lang)}</dd>
           <dt>HLS</dt>
           <dd>
             {hls ? (
@@ -133,8 +153,7 @@ function Session({
           <dt>Trace</dt>
           <dd>
             <code>
-              {events.find((e) => e.trace)?.trace ??
-                (en ? "No request ID" : "Brak ID żądania")}
+              {requestId ?? (en ? "No request ID" : "Brak ID żądania")}
             </code>
           </dd>
         </dl>
@@ -149,6 +168,31 @@ function Session({
                 ? "Uruchom test pre-roll online."
                 : "Tu zobaczysz zdarzenia pre-roll, mid-roll i post-roll."}
           </p>
+        )}
+        {events.length > 0 && (
+          <div className="lab-pages">
+            {events[0].id > pageSize && (
+              <button
+                type="button"
+                onClick={() => show(events[0].id - pageSize)}
+              >
+                {en ? "Older" : "Starsze"}
+              </button>
+            )}
+            <span>
+              {events.at(-1)?.id}–{events[0].id}
+            </span>
+            {paused && (
+              <button
+                type="button"
+                onClick={() =>
+                  show(Math.min(log.current.length, events[0].id + pageSize))
+                }
+              >
+                {en ? "Newer" : "Nowsze"}
+              </button>
+            )}
+          </div>
         )}
         <ol aria-live="polite">
           {events.map((event) => (
