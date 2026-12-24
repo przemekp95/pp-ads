@@ -14,6 +14,16 @@ try {
     if (url.pathname.endsWith("/confirm")) receipts.push(response);
   });
   await page.goto("http://127.0.0.1:4322/#hls");
+  // Sample presented frames independently of the player's billing callbacks.
+  const rendered = await page.locator("video").evaluateHandle((video) => {
+    const intervals = new Set();
+    function frame(_, { mediaTime }) {
+      intervals.add(Math.floor(mediaTime / 2));
+      video.requestVideoFrameCallback(frame);
+    }
+    video.requestVideoFrameCallback(frame);
+    return intervals;
+  });
   await page.evaluate(() =>
     document.addEventListener(
       "playing",
@@ -44,6 +54,22 @@ try {
   );
   assert.equal(segments.length, offline ? 6 : 21);
   assert.ok(segments.every((s) => s === 200));
+  assert.deepEqual(
+    data.breaks.map(({ start, end }) => [start, end]),
+    offline
+      ? []
+      : [
+          [0, 10],
+          [16, 26],
+          [32, 42],
+        ],
+  );
+  const intervals = await rendered.evaluate((seen) => [...seen]);
+  assert.deepEqual(
+    intervals,
+    Array.from({ length: segments.length }, (_, i) => i),
+  );
+  console.log("Presented frames in", intervals.length, "two-second intervals");
   assert.equal(receipts.length, expected.length);
   for (const [i, r] of receipts.entries()) {
     const receipt = await r.json();

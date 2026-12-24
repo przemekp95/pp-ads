@@ -116,3 +116,17 @@
     padding: 16px;
   }
 }
+.house .campaign-audit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 8px 12px;
+  overflow-wrap: anywhere;
+}
+.house .campaign-audit dt {
+  color: var(--soft);
+}
+.house .campaign-audit dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -73,9 +73,11 @@ if [[ ${PP_MEASURE:-0} == 1 ]]; then
   monitor_phase READY
   clean_node --env-file="$dir/stream.env" tests/trace-live.mjs "$dir" --100
 fi
+node --import tsx --test tests/hls.mjs
 clean_node --env-file="$dir/stream.env" tests/ness-seed.mjs
 node tests/rolls.mjs
 node tests/ness-hls.mjs
+clean_node tests/ness-report.mjs 6
 stop "$ads"; ads=
 node tests/ness-hls.mjs --offline
 if [[ -n ${monitor:-} ]]; then monitor_phase DOWN; fi
@@ -84,6 +86,7 @@ start_ads
 node tests/ness-hls.mjs
 clean_node tests/plsql.mjs >"$dir/plsql.txt"
 clean_node tests/ness-balance.mjs
+clean_node tests/ness-report.mjs 11
 if [[ ${PP_MEASURE:-0} == 1 ]]; then
   clean_node tests/receipt-cost.mjs
   wait "$monitor"

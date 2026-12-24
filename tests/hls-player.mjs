@@ -40,6 +40,11 @@ try {
         contentType: "text/html",
         body: '<body><script type="module" src="/fixture.js"></script></body>',
       });
+    if (path === "/media/film.webm")
+      return route.fulfill({
+        contentType: "video/webm",
+        body: readFileSync(".local/media/film.webm"),
+      });
     if (path === "/fixture.js")
       return route.fulfill({
         contentType: "application/javascript",
@@ -51,7 +56,10 @@ try {
           ...session,
           breaks: session.breaks.map((slot) => ({
             ...slot,
-            signed: { position: slot.position },
+            signed: {
+              position: slot.position,
+              context: { expires: Date.now() + 60000 },
+            },
           })),
         },
       });
@@ -80,6 +88,37 @@ try {
     ["pre", "pre", "mid", "post"].map((pos) => ["confirm", pos]),
   );
   console.log("SSAI fixture playback completed, 3 positions + 1 retry");
+  events.length = 0;
+  await p.getByText("Odtwórz").click();
+  await p.getByText("pre · Duplikat · bez dopłaty").waitFor({ timeout: 5000 });
+  await p.locator("video").evaluate((v) => {
+    v.pause();
+    v.currentTime = 13;
+  });
+  await p.waitForFunction(() => !document.querySelector("video").seeking);
+  await p.clock.setFixedTime(new Date(Date.now() + 61000));
+  await p.locator("video").evaluate((v) => {
+    void v.play().catch(() => {});
+  });
+  await p.waitForFunction(
+    () => {
+      const v = document.querySelector("video");
+      return (
+        v.currentSrc.endsWith("/media/film.webm") &&
+        v.currentTime > 3 &&
+        v.currentTime < 5 &&
+        !v.paused
+      );
+    },
+    null,
+    { timeout: 4000 },
+  );
+  assert.deepEqual(events, [
+    ["confirm", "pre"],
+    ["confirm", "pre"],
+    ["release", "mid"],
+    ["release", "post"],
+  ]);
 } finally {
   await b.close();
 }

@@ -92,11 +92,12 @@ export function HlsPlayer() {
     lock(true);
     record({});
     status("Przygotowanie HLS…");
-    const fallback = () => {
+    const fallback = (offset = 0) => {
       if (!active) return;
       cleanup.current();
       lock(false);
       v.src = "/media/film.webm";
+      v.currentTime = offset;
       status("Film · Orbita · bez HLS");
       void v.play().catch(() => status("Uruchom film w odtwarzaczu"));
     };
@@ -118,16 +119,35 @@ export function HlsPlayer() {
         new Blob([text], { type: "application/vnd.apple.mpegurl" }),
       );
       const hls = new Hls();
+      // Immutable VOD playlist. Once any decision expires, continue on the
+      // original film timeline, excluding the ad seconds already played.
+      const expires = Math.min(
+        ...session.breaks.map((slot) => slot.signed.context.expires),
+      );
+      const expired = () => {
+        if (Date.now() < expires) return false;
+        const time = v.currentTime;
+        const ads = session.breaks.reduce(
+          (sum, { start, end }) =>
+            sum + Math.max(0, Math.min(time, end) - start),
+          0,
+        );
+        fallback(Math.max(0, time - ads));
+        return true;
+      };
+      v.onplay = expired;
       let callback: number;
       const frame: VideoFrameRequestCallback = (_, meta) => {
         if (!active) return;
         if (!v.paused && !v.seeking) {
+          if (expired()) return;
           const slot = tracker.frame(meta.mediaTime);
           status(slot ? `Reklama · ${slot.position}` : "Film · Orbita");
         }
         callback = v.requestVideoFrameCallback(frame);
       };
       stop = () => {
+        v.onplay = null;
         v.cancelVideoFrameCallback(callback);
         hls.destroy();
         URL.revokeObjectURL(url);
@@ -137,7 +157,7 @@ export function HlsPlayer() {
         status("Koniec");
         lock(false);
       };
-      v.onerror = fallback;
+      v.onerror = () => fallback();
       hls.on(Hls.Events.ERROR, (_, error) => {
         if (error.fatal) fallback();
       });

@@ -20,6 +20,8 @@ try {
       "create table ad_hold(occurrence varchar2(36) primary key,campaign_id varchar2(36),state varchar2(10),micros number,expires_ms number)",
     );
     await migrateLedger(c);
+    await c.execute("create table house_campaign(id varchar2(36) primary key)");
+    await c.execute("insert into house_campaign values ('empty')");
     await c.execute(`insert all
  into ad_hold values('1','A','spent',7,0)
  into ad_hold values('2','A','released',3,0)
@@ -31,6 +33,18 @@ try {
     await migrateReporting(c);
   });
   assert.equal((await read()).freshness, "pending");
+  await transaction(async (c) => {
+    const empty = await readReport(c, "empty");
+    assert.equal(empty.freshness, "fresh");
+    assert.equal(empty.reconciled, true);
+    assert.equal(empty.holds, 0);
+    assert.equal(empty.spentMicros, 0);
+    assert.equal((await readReport(c, "unknown")).freshness, "pending");
+    await c.execute("insert into ad_hold values('5','empty','held',9,0)");
+    assert.equal((await readReport(c, "empty")).freshness, "pending");
+    await markReportDirty(c, "empty");
+    assert.equal((await readReport(c, "empty")).freshness, "pending");
+  });
   await Promise.all([refreshReports(), refreshReports()]);
   const bad = await read();
   assert.equal(bad.mismatches, 2);
