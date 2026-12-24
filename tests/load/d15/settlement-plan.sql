@@ -13,8 +13,8 @@ begin
   select sql_id, child_number into cursor_id, child_id
   from v$sql
   where parsing_schema_name='PP_DEMO' and sql_text like 'with eligible as (%'
-    and instr(sql_text,'used_total')>0 and executions>0
-    and instr(sql_text,'leading(e a) use_nl(a) index(a ad_hold_balance)')>0
+    and instr(sql_fulltext,'used_total')>0 and executions>0
+    and instr(sql_fulltext,'leading(e a) use_nl(a) index(a ad_hold_balance)')>0
     and last_active_time >= sysdate - 2/1440
   order by last_active_time desc, executions desc fetch first 1 row only;
   select count(case when object_name='AD_HOLD_BALANCE' and operation='INDEX'

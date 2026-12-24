@@ -94,7 +94,7 @@ async function measure(n) {
       ms: performance.now() - start,
       bytes: JSON.stringify(result).length,
     });
-    assert.equal(queries, 6);
+    assert.equal(queries, 5);
     return queries;
   } finally {
     spy.mock.restore();
@@ -199,7 +199,7 @@ try {
     "execute",
     async function (sql, ...args) {
       const response = await real.call(this, sql, ...args);
-      if (sql.startsWith("select fingerprint")) expired = true;
+      if (sql.includes("a.fingerprint,a.outcome into :stamp")) expired = true;
       return response;
     },
   );

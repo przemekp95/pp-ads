@@ -55,6 +55,9 @@ try {
       "create table house_revision(campaign_id varchar2(36) references house_campaign(id),version number not null,spot_id varchar2(36) references house_spot(id),payload clob not null check(payload is json),primary key(campaign_id,version))",
     );
     await c.execute(
+      "create index house_target_rank on house_revision(json_value(payload,'$.priority' returning number))",
+    );
+    await c.execute(
       "insert into house_campaign(id,version) values ('example',3)",
     );
     await c.execute("insert into house_spot values ('clip',empty_blob())");
@@ -80,6 +83,15 @@ try {
     ]);
   });
   await migrateHouse();
+  await transaction(async (c) => {
+    const index = await c.execute(
+      "select column_name from user_ind_columns where index_name='HOUSE_TARGET_RANK' order by column_position",
+    );
+    assert.deepEqual(
+      index.rows.map(([name]) => name).join(","),
+      "STATUS,PUBLISHER,CONTENT,CATEGORY,PLACEMENT,PRIORITY,BUDGET,START_MS,END_MS,CAMPAIGN_ID,VERSION",
+    );
+  });
   await migrateHouse();
   assert.deepEqual(await getHouse(first.id), current);
   assert.deepEqual(await listHouse(0, 20, first.id), [

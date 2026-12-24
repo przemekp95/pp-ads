@@ -78,6 +78,7 @@ jobs:
         shell: bash
         run: |
           node --import tsx --test --test-concurrency=1 tests/house-normalization.mjs tests/house-upgrade.mjs tests/event-normalization.mjs tests/ledger-normalization.mjs
+          node tests/campaign-scale.mjs
           node --env-file=.local/stream.env tests/stream-normalization.mjs
           npm run house:store
           if ! command -v ffprobe || ! command -v ffmpeg; then

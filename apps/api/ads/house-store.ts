@@ -38,7 +38,12 @@ export async function migrateHouse() {
     await create(`create table if not exists house_spot (
  id varchar2(36) primary key, video blob not null)`);
     await create(revisionDDL);
-    await upgradeHouse(c);
+    // Oracle drops payload-based indexes with the legacy column.
+    const createRank = (await upgradeHouse(c))
+      ? await missingObjects(c)
+      : create;
+    await createRank(`create index if not exists house_target_rank on house_revision(
+      status,publisher,content,category,placement,priority,budget,start_ms,end_ms,campaign_id,version)`);
     await create(`create trigger if not exists house_revision_immutable
 before update on house_revision
 begin raise_application_error(-20041,'Immutable house revision'); end;`);

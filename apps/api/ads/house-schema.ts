@@ -122,4 +122,5 @@ export async function upgradeHouse(c: db.Connection) {
  end;`);
   if (state.has("PAYLOAD"))
     await c.execute("alter table house_revision drop column payload");
+  return state.has("PAYLOAD");
 }
