@@ -1,0 +1,38 @@
+# PP Ads i PP Stream • pokaz techniczny
+
+## Start od pustej bazy
+
+W katalogu pp-ads na przygotowanym Linuksie potrzebne są Node i npm z repozytorium, Playwright Chromium, JDK 17, Maven 3.9, Docker z lokalnym obrazem Oracle z compose.yaml, Bash, ss, curl, OpenSSL, bwrap, prlimit, FFmpeg z libvpx i libx264, ffprobe, font DejaVu Sans oraz narzędzia repozytorium z README. Wymagane wolne porty 1521, 4321, 4322 i 18093. Lokalny profil 4317 może działać równolegle. Używaj tylko syntetycznych mediów. Przy braku obrazu skrypt przerywa próbę.
+
+```bash
+npm ci
+npm run media
+./.codex/check quick
+./.codex/verify
+bash scripts/ness.sh --show
+```
+
+Przygotuj pokaz kilka minut wcześniej. Poczekaj na końcowy komunikat Open. Bez flagi --show próba automatycznie kończy procesy i usuwa tylko własny kontener z wolumenem testowym. W trybie pokazu zakończ Ctrl+C. Katalog .local/ness.* zawiera prywatne logi. Nie pokazuj plików środowiska, ruchu z podpisami ani nagłówków autoryzacji.
+
+## Nawigacja i uprawnienia
+
+- Widz korzysta z 4322/#stream, #rolls lub #hls. Starszy #avod to osobny podgląd bez księgowania. W profilu łączonym 4317 pozostaje starszy odtwarzacz. Tryb Lab wymaga lokalnej próby Ness i nie jest dostępny w podach.
+- PP Ads otwiera 4321/#ads z raportem starszego scenariusza. Kampanie na 4321/#campaigns wymagają odpowiedniej roli. Filtry obejmują bieżącą stronę. Recenzent może zobaczyć raport kampanii i podgląd spotu. Media na 4322/#media mają odrębne uprawnienia. Loguj się przed udostępnieniem ekranu. Nie kopiuj uprawnień między usługami.
+- PP Ads Lab pokazuje stan Stream i Ads oraz dostępność metryk Huba. Podgląd VAST opisuje niezależny szablon demonstracyjny. HLS opisuje bieżącą playlistę. Wartość Oracle dotyczy kampanii z ostatniego potwierdzenia, a trace wskazuje identyfikator żądania. Nowy seans zeruje widok diagnostyczny. Tylko porównanie panelu, REST i tabel przez test daje niezależne uzgodnienie.
+- Uruchom seans klawiaturą w obu trybach. Przejdź do PP Ads, odśwież, wróć przez Wstecz. Przed pokazem skrypt sprawdza te trasy w Chromium przy 1280 × 720 i 390 × 844. Bez aktywnej emisji dodatkowe testy kontrolowanych błędów UI to `node tests/report-ui.mjs`, `node tests/operator-ui.mjs` i `node tests/players-ui.mjs`. Przy uruchomionym --show można osobno uruchomić `node tests/lab-ui.mjs` (symulowane odpowiedzi).
+
+## Dodatkowe dowody
+
+Osobne uruchomienie `PP_MEASURE=1 bash scripts/ness.sh` po zatrzymaniu pokazu dokłada 21 zwolnień do pomiaru raportu po sprawdzeniu salda. Potrzebne lokalne obrazy z infra/observability/verify.sh. Prometheus i Grafana monitorują trzy lokalne usługi przez czas próby w osobnej sieci. Wiersze READY, DOWN i RECOVERED mają pokazać kolejno 0, 1 i 0 aktywnych alarmów. Program sprawdza również 100 niezależnych śladów HTTP. W trakcie --show można uruchomić `bash tests/load/d15/run.sh` po przygotowaniu JMeter według docs/load-d15.md.
+
+## Granice pokazu
+
+- Zgoda D0 Development obejmuje tylko lokalny pokaz. W K3s przećwiczono rollback różnych obrazów Ads, Stream i Huba. Patrz docs/kube-d15.md, także opis przerw w dostępie. Pozostaje odbiór integracji partnerów.
+- SSAI ma jeden wariant H.264 bez audio i 12 sekund syntetycznego filmu. Segmenty żyją w pamięci jednego procesu. Po wygaśnięciu podpisu przy wznowieniu odtwarzacz przechodzi na materiał WebM bez dalszych reklam. Czas odtwarzania pomniejsza o odtworzone bloki reklamowe. Ochrona treści, ABR, DASH, DRM i obsługa urządzeń wymagają dalszych prac.
+- Pokaz mierzy pierwszą klatkę i deduplikację. Podpisany kontekst nie stanowi niezależnego dowodu odtworzenia. Brakuje produkcyjnej autoryzacji raportu, pełnych zdarzeń, kliknięć, korekt i rozrachunku. Profil XML testowany osobno. Odbiór U5 pozostaje otwarty.
+- Lokalne próby CI opisano w docs/ci-variants.md. Synteza CDK jest lokalna. Bez autoryzacji nie uruchamiać AWS, sprzedaży ani produkcji.
+
+
+## Lab po angielsku
+
+Wybierz EN w PP Ads Lab. Język nawigacji, przycisków, komunikatów i osi zdarzeń zmienia się także podczas seansu. PL przywraca polskie etykiety. Sam film i kreacje pozostają w języku materiału źródłowego. Rozwiń VAST XML pod odtwarzaczem. To osobny szablon demonstracyjny ze schowanymi identyfikatorami, adresami i potwierdzeniem. W SSAI po rozpoczęciu odtwarzania rozwiń Session manifest. Podgląd pochodzi z bieżącej sesji i zachowuje kolejność znaczników, czas trwania oraz przerwy. Zamiast adresów segmentów widoczne są ich kolejne numery. Oś podaje rodzaj zdarzenia również tekstem. Przekazanie materiału do odtwarzacza nie jest jeszcze potwierdzeniem pierwszej klatki.

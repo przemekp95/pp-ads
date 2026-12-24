@@ -2,7 +2,11 @@
 
 **Cel zatwierdzony — produkt do codziennego użytkowania.** Demo jest pierwszym przyrostem tej samej aplikacji. Od początku rozwijamy wspólny kod panelu, odtwarzacza, własnego adserwera, migracji Oracle i raportów. Do pilota promujemy wersjonowane artefakty po testach, bez osobnej implementacji pokazowej. Już pierwsze wydanie produkcyjne musi obsłużyć własne kampanie PP Solutions i płacące firmy zewnętrzne, od rejestracji po uzgodnioną wypłatę i fakturę. SaaS dla kolejnych wydawców i white-label pozostają opcjami późniejszymi.
 
-**Stan prac.** Powstał plan. Nie ma jeszcze dowodów działania systemu, akceptacji wydawcy ani zgody na wydatki lub start. Najpierw warto zademonstrować jedno poprawnie rozliczone odtworzenie i jego powtórzenie po utracie odpowiedzi. Największą niewiadomą produkcyjną jest wiarygodność pomiaru przy SSAI i przewijaniu.
+**Stan 23 grudnia 2026.** D0 Development zatwierdzone, D0 Production otwarte, sprzedaż NO-GO. [Rejestr 17 decyzji](docs/D0.md) określa zakres i ograniczenia. Lokalne demo obejmuje kampanie, podpisany wybór oraz osobny test pomiaru. Pełny zakres pierwszego wydania i wszystkie kryteria §§6–9 pozostają wymagane.
+
+**Limit 0 zł nowych wydatków.** Lokalny Docker i profil Kubernetes, Oracle Free z próbą odtworzenia, testowe Keycloak OIDC, k6 i syntetyczne dane. Development działa bez AWS. Decyzja właściciela dla Ness utrzymuje lokalny Oracle Free oraz lokalne mocki AWS. Nie korzystamy z konta AWS ani z usług chmurowych w testach. Wyłącznie bezkosztowe sandboxy z uprawnieniami. Skala, cennik, retencja i dostawcy są konfigurowalnymi hipotezami. Test AWS do 300 zł i pilot do 300 zł/mies. pozostają propozycjami do sprawdzenia. Żadna kwota nie jest autoryzowana. Obowiązują dotychczasowe templates. PR-y i merge po odnowieniu limitu Actions, review i wszystkich kontrolach.
+
+**Zależności.** #5 zamyka decyzje techniczne. #7 i #8 prowadzą lokalne próby Oracle i SSO. #9 obejmuje dwa odtwarzalne profile lokalne. #81–83 zachowują pełne kryteria docelowe i blokują #80, które blokuje #68 i sprzedaż. Zakupy, umowy, publikacja, start produkcji oraz realne płatności zawsze wymagają osobnej zgody.
 
 **Pełny zakres obowiązkowy** — PP Stream jako pierwszy klient niezależnego PP Ads, biblioteka i rzeczywiste integracje dostawców, AVOD oraz broadcasting OTT 24/7 z odtwarzaniem wstecz. Sekcje 2–4 opisują ścieżkę reklamową. Sekcje 5–9 rozszerzają ją do dwóch regionów i pełnej obsługi mediów. Żaden moduł nie jest opcjonalny.
 
@@ -14,7 +18,7 @@
 
 **Hipotezy zakresu demo** — jeden wydawca, web VOD, sprzedaż bezpośrednia CPM, PLN, jeden linearny spot na przerwę, własny odtwarzacz lub kontrolowana integracja z telemetrią. Polska/EOG, jeden region UE, dwie strefy. Na etapie demo bez aukcji RTB, live, DRM, aplikacji TV, zewnętrznych skryptów i automatycznego wystawiania faktur. Zmiana któregokolwiek założenia wymaga ponownej estymacji. Pilot wewnętrzny poprzedza ograniczoną sprzedaż zewnętrzną. Oba etapy są obowiązkowe przed pełnym otwarciem.
 
-**D0, właściciel produktu i lider techniczny** — podpisać profil urządzeń, prawa do treści i dystrybucji, definicję emisji i korekt, dopuszczalne identyfikatory, godzinę zamknięcia, kalendarz kampanii, dopuszczalny koszt i obsadę dyżuru. Zmierzyć długość sesji, bitrate i szczyty na próbie syntetycznej. Brak uzgodnienia pomiaru blokuje płatne emisje. Demo może działać na fikcyjnej stawce.
+**D0 Production, właściciel produktu i lider techniczny** — podpisać profil urządzeń, prawa do treści i dystrybucji, definicję emisji i korekt, dopuszczalne identyfikatory, godzinę zamknięcia, kalendarz kampanii, dopuszczalny koszt i obsadę dyżuru. Zmierzyć długość sesji, bitrate i szczyty na próbie syntetycznej. Brak uzgodnienia pomiaru blokuje płatne emisje. Demo może działać na fikcyjnej stawce.
 
 ## 2. Kryteria lokalnej integracji
 
@@ -25,11 +29,50 @@ Na czas pokazu wybrać równomiernie udostępniony już w całości budżet test
 
 ## 3. Architektura i wybory do sprawdzenia
 
-**Uzgodnione — jedno repozytorium, modularny monolit.** Jeden backend wystawia oddzielne kontrakty PP Ads i PP Stream. Oba produkty mają własne granice danych i uprawnienia. Wspólne repozytorium umożliwia zmianę kontraktu, klienta i testów w jednym przeglądzie. Proces roboczy można skalować oddzielnie bez rozdzielania projektu na mikroserwisy.
+**D15 Development • zatwierdzona architektura hybrydowa.** Jedno monorepo. PP Ads, PP Stream i Media Integration Hub mają niezależne wydania i wycofania. Wspólny start dema służy do regresji w trakcie migracji. [Decyzja i kolejność przełączeń](docs/adr/0003-hybrid.md).
+
+### Priorytet demonstracji technicznej
+[Instrukcja pokazu i granice odbioru](docs/ness.md). Priorytety w GitHub Projects odzwierciedlają etykiety D15-P0, D15-P1 i D15-P2.
+
+Najpierw #84–86 oraz równolegle wycinek #28–36. Na odizolowanych danych odtworzyć CSAI i SSAI HLS z trzema przerwami, sprawdzić klatki, utratę ACK, zwolnienie, restart, porównanie księgi z raportem i awarię PP Ads. Odbiór wymaga powtórki od czystej instalacji. Potem #92, #62, #89, #61, #81, #90, #87, #88 i warunkowo #91. Zależności pełnego odbioru obowiązują nadal. Demonstracja wycinka nie zamyka zadań produktowych. Broadcasting i sprzedaż pozostają w pierwszym wydaniu.
+
+| Zadanie | Cel | Wymaga |
+|---|---|---|
+| [#84](https://github.com/przemekp95/pp-ads/issues/84) | [D15.1] Rozdziel uruchomienia PP Ads i PP Stream | #6, #8 |
+| [#85](https://github.com/przemekp95/pp-ads/issues/85) | [D15.2] Wydziel Media Integration Hub w Java i Spring Boot | #19, #20, #21 |
+| [#86](https://github.com/przemekp95/pp-ads/issues/86) | [D15.3] Sprawdź kontrakt i odtwarzanie po zatrzymaniu PP Ads | #14, #84 |
+| [#87](https://github.com/przemekp95/pp-ads/issues/87) | [D15.4 • P1] Uruchom Jenkins i GitLab CI z szablonami PP | #84, #85 |
+| [#88](https://github.com/przemekp95/pp-ads/issues/88) | [D15.5 • P1] Zweryfikuj Apereo CAS i SAML 2.0 | #8 |
+| [#89](https://github.com/przemekp95/pp-ads/issues/89) | [D15.6 • P1] Powiąż ślady żądań w trzech usługach | #84, #85 |
+| [#90](https://github.com/przemekp95/pp-ads/issues/90) | [D15.7 • P1] Sprawdź AWS CDK lokalnie bez provisioningu | #84, #85 |
+| [#91](https://github.com/przemekp95/pp-ads/issues/91) | [D15.8 • P2] Odbierz Okta po potwierdzeniu bezpłatnego dostępu | #88 |
+| [#92](https://github.com/przemekp95/pp-ads/issues/92) | [D15.9 • P0] Przećwicz trzy usługi w lokalnym Kubernetes | #9, #84, #85 |
+
+**P0**
+1. #85 Maven verify uruchamia JUnit, Mockito i Spock/Groovy oraz wykrywa zmianę relacji w obu kontraktach A/B.
+2. #84–85 trzy niezależnie wersjonowane artefakty. Start, restart i cofnięcie każdego bez restartu pozostałych. Próba N i N−1. Jeden właściciel zapisu na każdym etapie migracji.
+3. #92 po bazowym #9. Trzy lokalne Deploymenty, osobne pody, Services, readiness i liveness. Udokumentować rolling update, rollback, skalowanie 1→2→1 i ciągłość żądań.
+4. #86 timeout, 5xx, zły kontrakt, brak reklamy i zanik połączenia. Film postępuje, zero błędnych obciążeń. Utrata odpowiedzi po zapisie i ponowienie dają dokładnie jedno obciążenie. Po powrocie reklamy wracają.
+5. #62 k6 i JMeter na identycznych profilach. Zachować raporty RPS, p95, p99, błędów i uzgodnienia z Oracle. Pełne obciążenie zgodnie z R.
+6. #81 PL/SQL Oracle, plany wykonania, odczyty logiczne i p95 na dwóch skalach przed i po optymalizacji, identyczne salda.
+
+**P1**
+7. #87 rzeczywiste przebiegi Jenkins i GitLab CI na tym samym SHA z bramką wspólnych templates, pozytywny i celowo błędny test w obu.
+8. #88 Apereo CAS i SAML 2.0. Dwie firmy, wylogowanie, role, odrzucenie replay, złego odbiorcy, nieważnego podpisu i przekroczenia czasu. Regresja OIDC.
+9. #89 → #61 ślady Stream → Ads i Hub → Stream dla 100 prób przy pełnym próbkowaniu. Powiązać retry i błędy bez PII, przetestować brak kolektora. Prometheus i Grafana mają pokazać decyzje, opóźnienie i awarię wraz z alarmem i ustąpieniem.
+10. #90 testy lokalne SDK S3 obejmują ograniczenia ról i prefiksów, zaginione ACK, idempotencję i błędy przy odciętej sieci. Lokalny synth CDK i testy dwóch regionów bez poświadczeń i deploy. Prywatność, IAM, szyfrowanie, alarmy i kopie. Celowo publiczny zasobnik ma oblać test.
+
+**P2**
+11. #91 Okta wymaga potwierdzenia dostępności i uprawnień do bezpłatnego środowiska. Do tego czasu odbiór zablokowany. Dowodem są rzeczywiste próby MFA, odmowy roli, wylogowania i odwołania konta.
+12. #83 pełne wdrożenie AWS po osobnej zgodzie. Wymaga pomiaru kosztu, próby dwóch regionów, restore i rollbacku. Teraz wyłącznie przygotowanie, bez provisioningu. Lokalny test nie zastępuje wdrożenia.
+
+Dodatkowy nakład D15 do ponownego oszacowania po pierwszej próbie trzech usług. Robocza rezerwa 8–16 osobotygodni na przeniesienie integracji, testy i narzędzia ponad bazowy plan, bez czasu oczekiwania na dostęp. Nie sumować powtórnie pozycji ujętych w R i F. Limit nowych wydatków 0 zł. Osoby odpowiedzialne za backend, integracje i platformę utrzymują osobne procedury wycofania. Pozostałe warunki D0 nie zmieniają się.
+
 
 | Planowana ścieżka | Odpowiedzialność |
 |---|---|
-| `apps/api` | Jeden punkt uruchomienia NestJS, autoryzacja, publiczne API i moduły domenowe |
+| `apps/api` | Profile NestJS Ads i Stream z osobnymi poświadczeniami i wersjami |
+| `apps/hub` | Java, Spring Boot, kontrakty dostawców i wymiana mediów |
 | `apps/admin`, `apps/advertiser`, `apps/stream` | Panele administracji i reklamodawcy oraz interfejs widza |
 | `apps/worker` | FFmpeg, eksporty, zadania asynchroniczne i obsługa kolejek |
 | `packages/ad-server`, `campaigns`, `billing`, `payments` | Decyzje, limity, rezerwacje i księga. Jedna transakcja Oracle dla operacji na saldzie |
@@ -39,7 +82,7 @@ Na czas pokazu wybrać równomiernie udostępniony już w całości budżet test
 
 Ścieżki opisują przyszłą implementację. CI uruchamia kontrole dotkniętych aplikacji i ich zależności. Zmiana wspólnego kontraktu wymaga testów obu stron. Wydanie wymaga pełnych prób E2E i dowodów z sekcji 6–9.
 
-- **Rdzeń** — modułowy monolit [NestJS](https://github.com/nestjs/nest) i TypeScript, panel [React](https://react.dev/), osobny proces roboczy dla mediów i eksportów. Wspólna transakcja decyzji i salda upraszcza kontrolę współbieżności. Prostszy serwer HTTP wystarczy do demonstracji, lecz panel, walidacja i uprawnienia uzasadniają moduły. Wydzielać usługę dopiero po pomiarze niezależnego skalowania lub awarii. Przed zamrożeniem sprawdzić wspierany Node LTS, wersje zależności, licencje i obciążenie puli połączeń.
+- **Rdzeń** — modułowy rdzeń PP Ads [NestJS](https://github.com/nestjs/nest) i TypeScript, panel [React](https://react.dev/), osobny proces roboczy dla mediów i eksportów. Wspólna transakcja decyzji i salda upraszcza kontrolę współbieżności. Prostszy serwer HTTP wystarczy do demonstracji, lecz panel, walidacja i uprawnienia uzasadniają moduły. Kolejne podziały, broker i dodatkowe bazy wymagają pomiarów i osobnego uzasadnienia. Przed zamrożeniem sprawdzić wspierany Node LTS, wersje zależności, licencje i obciążenie puli połączeń.
 - **Baza** — [Oracle AI Database Free](https://www.oracle.com/database/free/faq/) lokalnie ma limit 2 CPU dla procesów pierwszoplanowych, 2 GB SGA + PGA i 12 GB danych użytkownika. Brak wsparcia i poprawek bezpieczeństwa wyklucza ją z proponowanej produkcji. Izolować od sieci publicznej. Zweryfikować [node-oracledb Thin](https://node-oracledb.readthedocs.io/en/latest/user_guide/installation.html), TLS, typy liczbowe, migracje i zachowanie blokad na docelowej wersji. Nie zakładać zgodności funkcji Free i SE2.
 - **Decyzja po prototypie** — Oracle jest wymagany. Wycenić [RDS Oracle SE2 License Included](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Oracle.Concepts.Licensing.html) z Multi-AZ. EE tylko przy wykazanej potrzebie i potwierdzonym BYOL wraz z prawami do instancji zapasowej. Odbiór na wybranej edycji Oracle obejmuje test salda, odtworzenia i opóźnień. Sprawdzić dostępność klasy, wersji i wsparcia w regionie przed zakupem.
 - **Media** — [FFmpeg HLS](https://ffmpeg.org/ffmpeg-formats.html#hls-2) i ffprobe w ograniczonym procesie bez sieci. Transkodować przed emisją, wymuszać klatki kluczowe na granicach, kontrolować wynik, wersjonować obiekty. Sam czas segmentu nie gwarantuje cięcia. Sprawdzić prawa do kodeków, konfiguracji binarnej i dystrybucji.
@@ -254,11 +297,15 @@ Każdy identyfikator prowadzi do zadania z zakresem, kryteriami i dowodem. Kolum
 
 | ID | Zadanie | Wymaga |
 |---|---|---|
-| [F.1](https://github.com/przemekp95/pp-ads/issues/5) | Zamknij decyzje wejściowe D0 i odpowiedzialności | — |
+| [F.1](https://github.com/przemekp95/pp-ads/issues/5) | Zatwierdź D0 Development | — |
 | [F.2](https://github.com/przemekp95/pp-ads/issues/6) | Rozdziel moduły monolitu i wprowadź kontrole CI | [D.1](https://github.com/przemekp95/pp-ads/issues/1) |
-| [F.3](https://github.com/przemekp95/pp-ads/issues/7) | Potwierdź docelową edycję i trwałość Oracle | [F.1](https://github.com/przemekp95/pp-ads/issues/5), [D.1](https://github.com/przemekp95/pp-ads/issues/1) |
-| [F.4](https://github.com/przemekp95/pp-ads/issues/8) | Zaprojektuj ochronę danych, kont i treści | [F.1](https://github.com/przemekp95/pp-ads/issues/5), [F.2](https://github.com/przemekp95/pp-ads/issues/6) |
-| [F.5](https://github.com/przemekp95/pp-ads/issues/9) | Odtwórz środowiska z CDK i sprawdź koszt platformy | [F.3](https://github.com/przemekp95/pp-ads/issues/7), [F.4](https://github.com/przemekp95/pp-ads/issues/8) |
+| [F.3](https://github.com/przemekp95/pp-ads/issues/7) | Sprawdź trwałość i odtworzenie Oracle Free lokalnie | [F.1](https://github.com/przemekp95/pp-ads/issues/5), [D.1](https://github.com/przemekp95/pp-ads/issues/1) |
+| [F.4](https://github.com/przemekp95/pp-ads/issues/8) | Sprawdź lokalne SSO i granice dostępu | [F.1](https://github.com/przemekp95/pp-ads/issues/5), [F.2](https://github.com/przemekp95/pp-ads/issues/6) |
+| [F.5](https://github.com/przemekp95/pp-ads/issues/9) | Odtwórz lokalne profile Docker i Kubernetes bez AWS | [F.3](https://github.com/przemekp95/pp-ads/issues/7), [F.4](https://github.com/przemekp95/pp-ads/issues/8) |
+| [F.3.P](https://github.com/przemekp95/pp-ads/issues/81) | Docelowa edycja i trwałość Oracle | #7, #5, #1 |
+| [F.4.P](https://github.com/przemekp95/pp-ads/issues/82) | Ochrona, IAM i decyzje prawne | #8, #5, #6, #88 |
+| [F.5.P](https://github.com/przemekp95/pp-ads/issues/83) | CDK, dwa środowiska i koszty po zgodzie | #9, #7, #8, #84, #85, #90, #92 |
+| [D0.P](https://github.com/przemekp95/pp-ads/issues/80) | Odbiór formalny przed pilotem i sprzedażą | #5, #81, #82, #83 |
 
 ### [A1 decyzja i panel, backend](https://github.com/przemekp95/pp-ads/milestone/3)
 
@@ -286,7 +333,7 @@ Każdy identyfikator prowadzi do zadania z zakresem, kryteriami i dowodem. Kolum
 | [I.1](https://github.com/przemekp95/pp-ads/issues/19) | Zdefiniuj dwa kontrakty wymiany mediów | [M.1](https://github.com/przemekp95/pp-ads/issues/15) |
 | [I.2](https://github.com/przemekp95/pp-ads/issues/20) | Zabezpiecz webhooki i zapis zdarzeń | [I.1](https://github.com/przemekp95/pp-ads/issues/19) |
 | [I.3](https://github.com/przemekp95/pp-ads/issues/21) | Obsłuż ponowienia i uzgadnianie stanu | [I.2](https://github.com/przemekp95/pp-ads/issues/20) |
-| [I.4](https://github.com/przemekp95/pp-ads/issues/22) | Odbierz oba adaptery z dostawcami | [I.3](https://github.com/przemekp95/pp-ads/issues/21), [M.4](https://github.com/przemekp95/pp-ads/issues/18) |
+| [I.4](https://github.com/przemekp95/pp-ads/issues/22) | Odbierz oba adaptery z dostawcami | #21, #18, #85 |
 
 ### [S1 VOD, media i frontend](https://github.com/przemekp95/pp-ads/milestone/6)
 
@@ -314,7 +361,7 @@ Każdy identyfikator prowadzi do zadania z zakresem, kryteriami i dowodem. Kolum
 
 | ID | Zadanie | Wymaga |
 |---|---|---|
-| [S2.1](https://github.com/przemekp95/pp-ads/issues/35) | Podłącz PP Stream do bieżących decyzji PP Ads | [S1.5](https://github.com/przemekp95/pp-ads/issues/27), [A2.7](https://github.com/przemekp95/pp-ads/issues/34) |
+| [S2.1](https://github.com/przemekp95/pp-ads/issues/35) | Podłącz PP Stream do bieżących decyzji PP Ads | #27, #34, #86 |
 | [S2.2](https://github.com/przemekp95/pp-ads/issues/36) | Zachowaj ciągłość filmu przy błędach reklam | [S2.1](https://github.com/przemekp95/pp-ads/issues/35) |
 | [S2.3](https://github.com/przemekp95/pp-ads/issues/37) | Odbierz AVOD na urządzeniach i sprawdź dostępność | [S2.2](https://github.com/przemekp95/pp-ads/issues/36) |
 
@@ -370,19 +417,19 @@ Każdy identyfikator prowadzi do zadania z zakresem, kryteriami i dowodem. Kolum
 
 | ID | Zadanie | Wymaga |
 |---|---|---|
-| [R.1](https://github.com/przemekp95/pp-ads/issues/61) | Wdróż pomiar SLO i alarmy jakości odtwarzania | [F.5](https://github.com/przemekp95/pp-ads/issues/9) |
-| [R.2](https://github.com/przemekp95/pp-ads/issues/62) | Zmierz wydajność i stabilność pod obciążeniem | [R.1](https://github.com/przemekp95/pp-ads/issues/61), [S2.3](https://github.com/przemekp95/pp-ads/issues/37), [B2.5](https://github.com/przemekp95/pp-ads/issues/46) |
+| [R.1](https://github.com/przemekp95/pp-ads/issues/61) | Wdróż pomiar SLO i alarmy jakości odtwarzania | #9, #89 |
+| [R.2](https://github.com/przemekp95/pp-ads/issues/62) | Zmierz wydajność i stabilność pod obciążeniem | #61, #37, #46, #86 |
 | [R.3](https://github.com/przemekp95/pp-ads/issues/63) | Przeprowadź audyt bezpieczeństwa i prywatności | [I.4](https://github.com/przemekp95/pp-ads/issues/22), [S2.3](https://github.com/przemekp95/pp-ads/issues/37), [B2.5](https://github.com/przemekp95/pp-ads/issues/46), [C3.6](https://github.com/przemekp95/pp-ads/issues/60) |
 | [R.4](https://github.com/przemekp95/pp-ads/issues/64) | Odtwórz system z kopii poza kontem produkcyjnym | [R.1](https://github.com/przemekp95/pp-ads/issues/61), [I.4](https://github.com/przemekp95/pp-ads/issues/22), [S2.3](https://github.com/przemekp95/pp-ads/issues/37), [B2.5](https://github.com/przemekp95/pp-ads/issues/46), [C3.6](https://github.com/przemekp95/pp-ads/issues/60) |
 | [R.5](https://github.com/przemekp95/pp-ads/issues/65) | Przećwicz utratę źródła i adserwera od ingestu po raport | [R.1](https://github.com/przemekp95/pp-ads/issues/61), [I.4](https://github.com/przemekp95/pp-ads/issues/22), [S2.3](https://github.com/przemekp95/pp-ads/issues/37), [B2.5](https://github.com/przemekp95/pp-ads/issues/46), [C3.6](https://github.com/przemekp95/pp-ads/issues/60) |
 | [R.6](https://github.com/przemekp95/pp-ads/issues/66) | Przełącz region pod obciążeniem i wróć bez podwójnego zapisu | [R.2](https://github.com/przemekp95/pp-ads/issues/62), [R.4](https://github.com/przemekp95/pp-ads/issues/64), [R.5](https://github.com/przemekp95/pp-ads/issues/65) |
-| [R.7](https://github.com/przemekp95/pp-ads/issues/67) | Przećwicz rollback, dyżur i odbiór techniczny | [R.3](https://github.com/przemekp95/pp-ads/issues/63), [R.6](https://github.com/przemekp95/pp-ads/issues/66) |
+| [R.7](https://github.com/przemekp95/pp-ads/issues/67) | Przećwicz rollback, dyżur i odbiór techniczny | #63, #66, #87 |
 
 ### [P pilot, właściciel wydania](https://github.com/przemekp95/pp-ads/milestone/15)
 
 | ID | Zadanie | Wymaga |
 |---|---|---|
-| [P.1](https://github.com/przemekp95/pp-ads/issues/68) | Wdróż ograniczony pilot PP po autoryzacji | [R.7](https://github.com/przemekp95/pp-ads/issues/67), [C3.6](https://github.com/przemekp95/pp-ads/issues/60) |
+| [P.1](https://github.com/przemekp95/pp-ads/issues/68) | Wdróż ograniczony pilot PP po autoryzacji | [R.7](https://github.com/przemekp95/pp-ads/issues/67), [C3.6](https://github.com/przemekp95/pp-ads/issues/60), [D0.P](https://github.com/przemekp95/pp-ads/issues/80) |
 | [P.2](https://github.com/przemekp95/pp-ads/issues/69) | Odbierz produkt z użytkownikami podczas 30 dni emisji | [P.1](https://github.com/przemekp95/pp-ads/issues/68) |
 | [P.3](https://github.com/przemekp95/pp-ads/issues/70) | Zdecyduj o dopuszczeniu ograniczonej sprzedaży | [P.2](https://github.com/przemekp95/pp-ads/issues/69) |
 

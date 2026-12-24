@@ -1,0 +1,37 @@
+{
+  "title": "PP • lokalny ruch HTTP",
+  "uid": "pp-local-http",
+  "schemaVersion": 39,
+  "time": { "from": "now-30m", "to": "now" },
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Żądania na sekundę według klasy odpowiedzi",
+      "datasource": { "type": "prometheus", "uid": "pp-local" },
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 9 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service, status) (rate(pp_http_requests_total{job=\"pp-local\"}[5m]))",
+          "legendFormat": "{{service}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Dostępność odczytu metryk (1 oznacza sukces)",
+      "datasource": { "type": "prometheus", "uid": "pp-local" },
+      "gridPos": { "x": 0, "y": 9, "w": 24, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"pp-local\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    }
+  ]
+}

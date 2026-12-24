@@ -1,3 +1,7 @@
+import { migrateBalances } from "./balances.js";
+import { migrateReporting } from "./reporting.js";
+import { migrateLedger, receipt, recordSettlement } from "./ledger.js";
+import type { FinalState } from "./reservations.js";
 import {
   Body,
   ConflictException,
@@ -8,15 +12,10 @@ import {
   StreamableFile,
 } from "@nestjs/common";
 import db from "oracledb";
-import type {
-  BreakContext,
-  Outcome,
-  Result,
-  Signed,
-} from "../../../packages/contracts/break.js";
+import type { Result, Signed } from "../../../packages/contracts/break.js";
 import { verify } from "../../../packages/contracts/sign.js";
-import { transaction } from "./db.js";
-import { rank } from "./rank.js";
+import { transaction, withConnection } from "./db.js";
+import { choose, reserve, migrateHolds } from "./reservations.js";
 
 export function migrateDecisions() {
   return transaction(async (c) => {
@@ -26,6 +25,10 @@ export function migrateDecisions() {
  outcome varchar2(1000) not null,
  reason varchar2(80) not null,
  created_at timestamp with time zone default systimestamp not null)`);
+    await migrateHolds(c);
+    await migrateLedger(c);
+    await migrateReporting(c);
+    await migrateBalances(c);
   });
 }
 
@@ -50,66 +53,70 @@ async function replay(
   if (row[0] !== signature) throw new ConflictException();
   return JSON.parse(row[1]);
 }
-async function choose(
-  c: db.Connection,
-  context: BreakContext,
-): Promise<Outcome> {
-  // This preview never charges. A1.3 owns reservations and the live balance.
-  const rows =
-    (
-      await c.execute<[string]>(
-        `select r.payload from house_campaign h join house_revision r
- on r.campaign_id=h.id and r.version=h.version
- where json_value(r.payload,'$.status')='running'
- order by h.id fetch first 501 rows only`,
-        {},
-        { fetchInfo: { PAYLOAD: { type: db.STRING } } },
-      )
-    ).rows ?? [];
-  if (rows.length > 500)
-    return { result: { fill: false }, reason: "preview_capacity" };
-  return rank(
-    context,
-    rows.map(([payload]) => ({
-      house: JSON.parse(payload),
-      spent: 0,
-      dailySpent: 0,
-      contacts: 0,
-    })),
-    Date.now(),
-  );
-}
 @Controller("api/v1/decisions")
 export class Decisions {
-  @Post() select(@Body() signed: Signed) {
+  private settle(signed: Signed, target?: FinalState) {
+    const { occurrence } = authenticate(signed);
+    return withConnection(async (c) => {
+      const saved = await replay(c, signed);
+      if (!saved?.fill) throw new NotFoundException();
+      if (!target) return receipt(c, saved.campaign, occurrence);
+      const duplicate = await recordSettlement(
+        c,
+        saved.campaign,
+        occurrence,
+        target,
+      );
+      // Release the campaign before reading history. If the read fails, the
+      // same occurrence replays the committed result without charging again.
+      await c.commit();
+      return receipt(c, saved.campaign, occurrence, duplicate);
+    });
+  }
+  @Post("confirm") confirm(@Body() signed: Signed) {
+    return this.settle(signed, "spent");
+  }
+  @Post("release") release(@Body() signed: Signed) {
+    return this.settle(signed, "released");
+  }
+  @Post("report") report(@Body() signed: Signed) {
+    return this.settle(signed);
+  }
+  @Post() async select(@Body() signed: Signed) {
     const context = authenticate(signed);
-    return transaction(async (c) => {
+    const outcome = await transaction(async (c) => {
       const cached = await replay(c, signed);
       if (cached) return cached;
-      const { result, reason } = await choose(c, context);
+      const choice = await choose(c, context);
+      const { result, reason } = choice;
       authenticate(signed);
       try {
-        await c.execute(
-          "insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:id,:fp,:outcome,:reason)",
-          {
-            id: context.occurrence,
-            fp: signed.signature,
-            outcome: JSON.stringify(result),
-            reason,
-          },
-        );
-        return result;
+        if (result.fill) await reserve(c, context, choice, signed.signature);
+        else
+          await c.execute(
+            "insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:id,:fp,:outcome,:reason)",
+            {
+              id: context.occurrence,
+              fp: signed.signature,
+              outcome: JSON.stringify(result),
+              reason,
+            },
+          );
       } catch (error) {
         if ((error as db.DBError).errorNum !== 1) throw error;
         const winner = await replay(c, signed);
         if (!winner) throw error;
         return winner;
       }
+      authenticate(signed);
+      return result;
     });
+    authenticate(signed);
+    return outcome;
   }
   @Post("media") media(@Body() signed: Signed) {
     authenticate(signed);
-    return transaction(async (c) => {
+    return withConnection(async (c) => {
       const saved = await replay(c, signed);
       if (!saved?.fill) throw new NotFoundException();
       const row = (
@@ -120,6 +127,7 @@ export class Decisions {
         )
       ).rows?.[0];
       if (!row) throw new NotFoundException();
+      authenticate(signed);
       return new StreamableFile(row[0], { type: "video/webm" });
     });
   }

@@ -1,12 +1,37 @@
+import { localOracle } from "../../../packages/contracts/local-oracle.js";
 import db from "oracledb";
-export async function connect() {
-  await db.createPool({
+let adsPool: db.Pool | undefined;
+export async function closeAdsPool() {
+  await adsPool?.close(5);
+  adsPool = undefined;
+}
+// Thin pools can return from createPool before poolMin sessions are usable.
+// Hold each checkout until all slots have been acquired, before listening.
+export async function prepareSessions(pool: db.Pool) {
+  const sessions: db.Connection[] = [];
+  try {
+    for (let i = 0; i < pool.poolMax; i++)
+      sessions.push(await pool.getConnection());
+  } finally {
+    await Promise.all(sessions.map((session) => session.close()));
+  }
+}
+export async function connect(prepare = false) {
+  adsPool = await db.createPool({
     user: "PP_DEMO",
     password: process.env.DB_PASS,
-    connectString: "127.0.0.1:15317/FREEPDB1",
-    poolMin: 1,
+    connectString: localOracle(process.env.PP_DB_CONNECT),
+    poolMin: prepare ? 6 : 1,
     poolMax: 6,
   });
+  if (prepare) {
+    try {
+      await prepareSessions(adsPool);
+    } catch (error) {
+      await closeAdsPool();
+      throw error;
+    }
+  }
   await transaction(async (c) => {
     await c.execute(
       "create table if not exists schema_version (version number primary key)",
@@ -17,11 +42,16 @@ export async function connect() {
   });
 }
 export async function transaction<T>(fn: (c: db.Connection) => Promise<T>) {
-  const c = await db.getConnection();
-  try {
+  return withConnection(async (c) => {
     const value = await fn(c);
     await c.commit();
     return value;
+  });
+}
+export async function withConnection<T>(fn: (c: db.Connection) => Promise<T>) {
+  const c = await db.getConnection();
+  try {
+    return await fn(c);
   } finally {
     await c.close();
   }

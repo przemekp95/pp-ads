@@ -1,0 +1,11 @@
+groups:
+  - name: pp-demo
+    interval: 1s
+    rules:
+      - alert: PPAdsUnavailable
+        expr: up{job="pp-local",instance="127.0.0.1:4321"} == 0
+        for: 1s
+        labels:
+          severity: warning
+        annotations:
+          summary: 'PP Ads nie odpowiada w profilu lokalnym'

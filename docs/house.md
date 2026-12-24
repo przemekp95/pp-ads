@@ -33,7 +33,7 @@ Każdy udany POST zwraca 201 i zapisany obiekt. Do kolejnych zmian używaj adres
 
 | POST    | Rola                     | Stan wejściowy            | Wynik                                                |
 | ------- | ------------------------ | ------------------------- | ---------------------------------------------------- |
-| edit    | autor                    | draft                     | draft, zastąpienie pól z zachowaniem spotu           |
+| edit    | autor                    | draft, paused             | draft, ponowna akceptacja po pauzie, zastąpienie pól z zachowaniem spotu           |
 | spot    | autor                    | draft                     | draft, surowe ciało video/webm, VP9, 10 s, do 10 MiB |
 | approve | recenzent inny niż autor | draft ze spotem           | approved                                             |
 | start   | autor                    | approved, paused          | running, również dla przyszłego terminu              |
@@ -54,4 +54,4 @@ GET kolekcji zwraca tablicę od najnowszych kampanii. GET `/{id}` zwraca bieżą
 
 W v1 dodawaj tylko zgodne rozszerzenia. Klient powinien tolerować nowe opcjonalne pola odpowiedzi. Zmiany niezgodne kieruj do v2. Proponowany okres równoległego wsparcia wynosi co najmniej 90 dni od publikacji następcy i instrukcji migracji. Oznacz wycofywane operacje jako `deprecated` w OpenAPI, podaj datę wyłączenia i sprawdź migrację panelu oraz pozostałych odbiorców przed usunięciem v1.
 
-W profilu demonstracyjnym użyj pojedynczej ścieżki WebM VP9, 960 × 540, 240 klatek, 10 s. Limit offset wynosi 999999. Historia nieznanego UUID daje 404, a strona poza zakresem istniejącej kampanii daje pustą listę. Parametry dat zapisuj w UTC z milisekundami. Adres https://pp.example/ jest przeznaczony do prób lokalnych, właściwa domena wymaga potwierdzenia. Stan running oznacza włączenie w zadanym oknie. Sam zapis harmonogramu nie obsługuje jeszcze wyboru spotu.
+W profilu demonstracyjnym użyj pojedynczej ścieżki WebM VP9, 960 × 540, 240 klatek, 10 s. Limit offset wynosi 999999. Historia nieznanego UUID daje 404, a strona poza zakresem istniejącej kampanii daje pustą listę. Parametry dat zapisuj w UTC z milisekundami. Adres https://pp.example/ jest przeznaczony do prób lokalnych, właściwa domena wymaga potwierdzenia. Stan running oznacza włączenie w zadanym oknie. Po edycji w pauzie odśwież akceptację i ponownie uruchom kampanię. Zmiana CPM dotyczy nowych decyzji. Obniżenie budżetu lub dziennego limitu poniżej wykorzystania z rezerwacjami zwraca 409.

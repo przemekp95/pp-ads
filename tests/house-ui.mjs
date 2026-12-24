@@ -4,7 +4,11 @@ const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
-  await page.goto("http://127.0.0.1:4317/#campaigns");
+  await page.goto(
+    process.env.PP_PROOF === "1"
+      ? "http://127.0.0.1:4318/#campaigns"
+      : "http://127.0.0.1:4317/#campaigns",
+  );
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
   const name = `Spot ${Date.now()}`;

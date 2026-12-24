@@ -1,0 +1,16 @@
+stages: [verify]
+
+verify:
+  stage: verify
+  tags: [pp-ads-local]
+  timeout: 20m
+  variables:
+    GIT_STRATEGY: clone
+    GIT_DEPTH: "0"
+  script:
+    - git rev-parse HEAD && test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
+    - 'sh infra/ci/verify.sh'
+  artifacts:
+    when: always
+    paths: [ci-report.txt]
+    expire_in: 7 days

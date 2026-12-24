@@ -1,0 +1,306 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mock } from "node:test";
+import db from "oracledb";
+import { connect, transaction } from "../dist/apps/api/ads/db.js";
+import {
+  createHouse,
+  updateHouse,
+  migrateHouse,
+} from "../dist/apps/api/ads/house-store.js";
+import { advance } from "../dist/apps/api/ads/house-rules.js";
+import { Decisions, migrateDecisions } from "../dist/apps/api/ads/decisions.js";
+import { sign } from "../dist/packages/contracts/sign.js";
+import { readFileSync } from "node:fs";
+const api = new Decisions(),
+  category = randomUUID();
+const fields = {
+  name: "Proof",
+  publisher: "PP Stream",
+  placement: "pre-roll",
+  category,
+  content: "orbita",
+  start: new Date(Date.now() - 60000).toISOString(),
+  end: new Date(Date.now() + 3600000).toISOString(),
+  priority: 90,
+  cpm: 2001,
+  budget: 20010,
+  daily: 20010,
+  pace: "fast",
+  cap: 2,
+  url: "https://pp.example/test",
+};
+const ids = new Map();
+async function change(h, action, data) {
+  const next = await updateHouse(
+    h.id,
+    h.version,
+    (x) =>
+      advance(x, action, action === "approve" ? "reviewer" : "author", data),
+    action === "spot" ? readFileSync(".local/media/spot.webm") : undefined,
+  );
+  ids.set(h.id, next);
+  return next;
+}
+async function campaign(patch = {}) {
+  let h = await createHouse({ ...fields, ...patch }, "author");
+  ids.set(h.id, h);
+  for (const a of ["spot", "approve", "start"]) h = await change(h, a);
+  return h;
+}
+function issue(session = randomUUID(), scope = "session") {
+  return sign(
+    {
+      publisher: fields.publisher,
+      category,
+      content: fields.content,
+      placement: fields.placement,
+      session,
+      scope,
+      occurrence: randomUUID(),
+      rights: true,
+      expires: Date.now() + 60000,
+      maxSeconds: 10,
+      codecs: ["vp9"],
+    },
+    process.env.ISSUER_KEY,
+  );
+}
+async function measure(n) {
+  const exec = db.Connection.prototype.execute;
+  let databaseMs = 0;
+  const spy = mock.method(
+    db.Connection.prototype,
+    "execute",
+    async function (...args) {
+      const t = performance.now();
+      try {
+        return await exec.apply(this, args);
+      } finally {
+        databaseMs += performance.now() - t;
+      }
+    },
+  );
+  const start = performance.now();
+  try {
+    const result = await api.select(issue());
+    assert.equal(result.fill, true);
+    const queries = spy.mock.callCount();
+    console.log({
+      n,
+      queries,
+      databaseMs,
+      ms: performance.now() - start,
+      bytes: JSON.stringify(result).length,
+    });
+    assert.equal(queries, 6);
+    return queries;
+  } finally {
+    spy.mock.restore();
+  }
+}
+const isolated = process.argv.includes("--isolated");
+const close = isolated
+  ? await (await import("../infra/federation/oracle.mjs")).isolatedOracle()
+  : async () => db.getPool().close(0);
+if (isolated)
+  process.env.ISSUER_KEY = randomUUID().replaceAll("-", "").repeat(2);
+else await connect();
+try {
+  await migrateHouse();
+  await migrateDecisions();
+  const last = await campaign();
+  const fail = issue();
+  const real = db.Connection.prototype.execute;
+  const fault = mock.method(
+    db.Connection.prototype,
+    "execute",
+    function (sql, ...args) {
+      if (sql.includes("insert into ad_outbox"))
+        sql = sql.replace(
+          "insert into ad_outbox",
+          "raise_application_error(-20066,'outbox failure'); insert into ad_outbox",
+        );
+      return real.call(this, sql, ...args);
+    },
+  );
+  try {
+    await assert.rejects(api.select(fail), /ORA-20066: outbox failure/);
+  } finally {
+    fault.mock.restore();
+  }
+  assert.deepEqual(
+    await transaction(
+      async (c) =>
+        (
+          await c.execute(
+            "select occurrence from ad_choice where occurrence=:id",
+            { id: fail.context.occurrence },
+          )
+        ).rows,
+    ),
+    [],
+  );
+
+  const requests = Array.from({ length: 100 }, () => issue());
+  const waits = [];
+  const acquire = db.getConnection.bind(db);
+  const poolSpy = mock.method(db, "getConnection", async (...args) => {
+    const start = performance.now();
+    const c = await acquire(...args);
+    waits.push(performance.now() - start);
+    return c;
+  });
+  const results = await Promise.all(requests.map((s) => api.select(s))).finally(
+    () => poolSpy.mock.restore(),
+  );
+  waits.sort((a, b) => a - b);
+  console.log({
+    pool: db.getPool().connectionsOpen,
+    acquisitions: waits.length,
+    p95WaitMs: waits[94],
+  });
+  assert.equal(waits.length, 100);
+  assert.equal(results.filter((r) => r.fill).length, 1);
+  const winner = results.findIndex((r) => r.fill);
+  assert.deepEqual(await api.select(requests[winner]), results[winner]);
+  const { choose } = await import("../dist/apps/api/ads/reservations.js");
+  const now = Date.now();
+  const skew = mock.method(Date, "now", () => now - 20000);
+  try {
+    await transaction(async (c) => {
+      await c.execute(
+        "update ad_hold set expires_ms=:expires where occurrence=:occ",
+        { expires: now - 5000, occ: requests[winner].context.occurrence },
+      );
+      const choice = await choose(c, issue().context);
+      assert.equal(
+        choice.result.fill,
+        true,
+        "expired hold must not consume budget on a slow replica",
+      );
+      await c.rollback();
+    });
+  } finally {
+    skew.mock.restore();
+  }
+  const delayed = requests[winner];
+  let expired = false;
+  const clock = mock.method(
+    Date,
+    "now",
+    () => delayed.context.expires - (expired ? 0 : 1),
+  );
+  const delayedRead = mock.method(
+    db.Connection.prototype,
+    "execute",
+    async function (sql, ...args) {
+      const response = await real.call(this, sql, ...args);
+      if (sql.startsWith("select fingerprint")) expired = true;
+      return response;
+    },
+  );
+  try {
+    await assert.rejects(async () => api.select(delayed), { status: 403 });
+    assert.equal(expired, true);
+  } finally {
+    clock.mock.restore();
+    delayedRead.mock.restore();
+  }
+  const audit = async (id) =>
+    transaction(
+      async (c) =>
+        (
+          await c.execute(
+            "select count(*),sum(a.micros),count(o.occurrence) from ad_hold a left join ad_outbox o on a.occurrence=o.occurrence where a.campaign_id=:id",
+            { id },
+          )
+        ).rows[0],
+    );
+  assert.deepEqual(await audit(last.id), [1, 20010, 1]);
+  let h = await change(last, "pause");
+  await assert.rejects(
+    change(h, "edit", { ...fields, cpm: 1000, budget: 20000, daily: 20000 }),
+    { status: 409 },
+  );
+  h = await change(h, "edit", {
+    ...fields,
+    cpm: 1000,
+    budget: 80000,
+    daily: 40010,
+  });
+  assert.equal(h.status, "draft");
+  h = await change(await change(h, "approve"), "start");
+  const session = randomUUID();
+  assert.equal((await api.select(issue(session, "none"))).fill, false);
+  const race = await Promise.all(
+    Array.from({ length: 12 }, () => api.select(issue(session))),
+  );
+  assert.equal(race.filter((r) => r.fill).length, 2);
+  assert.equal((await api.select(issue())).fill, false);
+  assert.deepEqual(await audit(h.id), [3, 40010, 3]);
+  await change(h, "end");
+  const roomy = { daily: 200100, budget: 200100 };
+  const capped = await campaign(roomy);
+  const hits = await Promise.all(
+    Array.from({ length: 10 }, () => api.select(issue(session))),
+  );
+  assert.equal(hits.filter((r) => r.fill).length, 2);
+  assert.equal((await api.select(issue())).fill, true);
+  await transaction((c) =>
+    c.execute(
+      "update ad_hold set state='spent',created_ms=:stamp where campaign_id=:id and session_id=:sid",
+      { id: capped.id, sid: session, stamp: Date.now() - 86300000 },
+    ),
+  );
+  assert.equal((await api.select(issue(session))).fill, false);
+  await transaction((c) =>
+    c.execute(
+      "update ad_hold set created_ms=created_ms-100001 where campaign_id=:id and session_id=:sid",
+      { id: capped.id, sid: session },
+    ),
+  );
+  assert.equal((await api.select(issue(session))).fill, true);
+  await change(capped, "end");
+  const high = await campaign(),
+    low = await campaign({ priority: 1 });
+  const competing = await Promise.all([
+    api.select(issue()),
+    api.select(issue()),
+  ]);
+  assert.deepEqual(
+    new Set(competing.map((r) => r.campaign)),
+    new Set([high.id, low.id]),
+  );
+  await change(high, "end");
+  await change(low, "end");
+  const paced = await campaign({ ...roomy, pace: "even" });
+  const { forecast } = await import("../dist/apps/api/ads/reservations.js");
+  const shortfall = await transaction((c) =>
+    forecast(c, paced.id, Date.parse(paced.updated) + 600000),
+  );
+  assert.equal(shortfall.underdelivery, true);
+  assert.equal(shortfall.forecastMicros, 0);
+  console.log("Low traffic", shortfall);
+
+  assert.equal((await api.select(issue())).fill, true);
+  assert.equal((await api.select(issue())).fill, false);
+  const resumed = await change(await change(paced, "pause"), "start");
+  assert.equal((await api.select(issue())).fill, true);
+  assert.equal((await api.select(issue())).fill, false);
+  await change(resumed, "end");
+  await campaign(roomy);
+  const small = await measure(1);
+  for (let i = 0; i < 7; i++) await campaign();
+  assert.equal(await measure(8), small);
+  console.log(
+    "100 contenders: one hold and outbox, replay, repricing, daily ceiling OK",
+  );
+} finally {
+  try {
+    for (const h of ids.values())
+      if (h.status === "running") await change(h, "end");
+  } finally {
+    await close();
+  }
+}
