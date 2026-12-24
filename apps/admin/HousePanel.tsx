@@ -1,3 +1,4 @@
+import { CampaignAudit } from "./CampaignAudit.js";
 import { loginProvider, login, logout, active, access } from "./sso.js";
 import { useEffectEvent, useEffect, useState } from "react";
 import type { Fields, House } from "../../packages/contracts/house.js";
@@ -487,6 +488,11 @@ export function HousePanel() {
                         {history ? "Ukryj historię" : "Historia zmian"}
                       </button>
                     </div>
+                    <CampaignAudit
+                      key={item.id}
+                      id={item.id}
+                      load={() => request(token, `/${item.id}/audit`)}
+                    />
                     {history && (
                       <>
                         <ol>

@@ -1,7 +1,7 @@
 # PP Ads i PP Stream
 
 Prywatne monorepo PP Solutions P.S.A. dla platformy reklamowej, VOD i kanału OTT 24/7. Działa lokalne demo CSAI z księgowaniem w Oracle. Obowiązuje [rejestr D0](docs/D0.md). Sprzedaż pozostaje zablokowana.
-[Pokaz trzech usług i rozliczenia](docs/ness.md) · [D15](docs/adr/0003-hybrid.md). Pełna bramka wymaga również JDK 17, Maven 3.9 i wolnego portu 18093.
+[Pokaz trzech usług i rozliczenia](docs/ness.md) · [Architecture and interview rehearsal (EN)](docs/ness-interview.md) · [D15](docs/adr/0003-hybrid.md). Pełna bramka wymaga również JDK 17, Maven 3.9 i wolnego portu 18093.
 
 [Plan i warunki wydania](PLAN.md) · [Projekt](https://github.com/users/przemekp95/projects/3/views/1) · [Zadania](https://github.com/przemekp95/pp-ads/issues) · [Kamienie milowe](https://github.com/przemekp95/pp-ads/milestones)
 

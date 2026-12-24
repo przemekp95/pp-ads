@@ -69,7 +69,19 @@ try {
   let signed;
   for (let i = 1; i <= 21; i++) {
     signed = await post(stream, "stream/break", { vp9: true });
-    assert.equal((await post(origin, "decisions", signed)).fill, true);
+    queries.length = 0;
+    const choice = await post(origin, "decisions", signed);
+    assert.equal(choice.fill, true);
+    assert.equal(queries.length, 8);
+    if (i === 1 || i === 21)
+      console.log(
+        "decision",
+        i,
+        queries.length,
+        "SQL",
+        queries.reduce((a, b) => a + b, 0).toFixed(2),
+        "ms",
+      );
     assert.equal(
       (await post(origin, "decisions/release", signed)).state,
       "released",
@@ -86,6 +98,44 @@ try {
         assert.equal(receipt.reconciled, true);
         assert.equal(receipt.count, 4);
         assert.equal(queries.length, 2);
+        queries.length = 0;
+        const start = performance.now();
+        const audit = await fetch(
+          origin + "/api/v1/campaigns/" + choice.campaign + "/audit",
+          {
+            headers: {
+              authorization: "Bearer " + process.env.REVIEWER_TOKEN,
+              "accept-encoding": encoding,
+            },
+            redirect: "error",
+            signal: AbortSignal.timeout(5000),
+          },
+        );
+        assert.equal(audit.status, 200);
+        const bytes = await audit.arrayBuffer();
+        assert.equal(
+          JSON.parse(Buffer.from(bytes).toString()).campaign,
+          choice.campaign,
+        );
+        assert.equal(audit.headers.get("cache-control"), "no-store");
+        assert.equal(audit.headers.get("content-encoding"), null);
+        assert.equal(
+          Number(audit.headers.get("content-length")),
+          bytes.byteLength,
+        );
+        assert.equal(queries.length, 2);
+        console.log(
+          "audit",
+          encoding,
+          bytes.byteLength,
+          "bytes",
+          (performance.now() - start).toFixed(2),
+          "ms",
+          queries.length,
+          "SQL",
+          queries.reduce((a, b) => a + b, 0).toFixed(2),
+          "ms",
+        );
       }
     }
   }

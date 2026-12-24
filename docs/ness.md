@@ -16,6 +16,8 @@ Przygotuj pokaz kilka minut wcześniej. Poczekaj na końcowy komunikat Open. Bez
 
 ## Przebieg rozmowy
 
+[Diagram i pytania po angielsku](ness-interview.md) · [Panel i niezależne uzgodnienie](ness-report.md) · [Ograniczenia obciążenia](ness-load.md)
+
 1. **Architektura, 1 minuta.** Pokaż /api/health na 127.0.0.1 na portach 4321 i 4322. Ads odpowiada za kampanie i saldo, Stream za film. Java na 18093 sprawdza odwzorowanie dwóch syntetycznych formatów. W wynikach startu wskaż Stream → Hub A i B. Podgląd nie zapisuje importu u dostawcy.
 2. **CSAI, 2 minuty.** Otwórz http://127.0.0.1:4322/#rolls w Chromium. Zaznacz symulację utraty odpowiedzi, rozpocznij seans. Oddzielny element wideo pokazuje spot na początku, przy połowie 90-sekundowego filmu i po nim. Pierwsza klatka uruchamia potwierdzenie. Przy powtórzeniu widzisz duplikat bez dopłaty.
 3. **SSAI, 1 minuta.** Otwórz http://127.0.0.1:4322/#hls i wybierz Odtwórz. W Network filtruj po .ts, bez otwierania nagłówków. FFmpeg tworzy segmenty na podstawie wybranych kreacji. Jeden strumień HLS ma 12 sekund filmu i trzy spoty po 10 sekund. Widoczne przerwy zaczynają się w sekundzie 0, 16 i 32. Pobranie pliku nie obciąża kampanii.
@@ -29,7 +31,7 @@ Osobne uruchomienie `PP_MEASURE=1 bash scripts/ness.sh` po zatrzymaniu pokazu do
 ## Granice pokazu
 
 - Zgoda D0 Development obejmuje tylko lokalny pokaz. W K3s przećwiczono rollback różnych obrazów Ads, Stream i Huba. Patrz docs/kube-d15.md, także opis przerw w dostępie. Pozostaje odbiór integracji partnerów.
-- SSAI ma jeden wariant H.264 bez audio i 12 sekund syntetycznego filmu. Segmenty żyją w pamięci jednego procesu. Pauza przekraczająca ważność podpisu wymaga nowej decyzji. Ochrona treści, ABR, DASH, DRM i obsługa urządzeń wymagają dalszych prac.
+- SSAI ma jeden wariant H.264 bez audio i 12 sekund syntetycznego filmu. Segmenty żyją w pamięci jednego procesu. Po wygaśnięciu podpisu przy wznowieniu odtwarzacz przechodzi na materiał WebM bez dalszych reklam. Czas odtwarzania pomniejsza o odtworzone bloki reklamowe. Ochrona treści, ABR, DASH, DRM i obsługa urządzeń wymagają dalszych prac.
 - Pokaz mierzy pierwszą klatkę i deduplikację. Podpisany kontekst nie stanowi niezależnego dowodu odtworzenia. Brakuje produkcyjnej autoryzacji raportu, pełnych zdarzeń, kliknięć, korekt i rozrachunku. Profil XML testowany osobno. Odbiór U5 pozostaje otwarty.
 - Lokalne próby CI opisano w docs/ci-variants.md. Synteza CDK jest lokalna. Bez autoryzacji nie uruchamiać AWS, sprzedaży ani produkcji.
 

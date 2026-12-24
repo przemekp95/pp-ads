@@ -172,7 +172,10 @@ export async function createHttp(
       "/api/v1/campaigns/:id/spot",
       express.raw({ type: "video/webm", limit: "10mb", inflate: false }),
     );
-  if (mode !== "ads") {
+  if (
+    mode !== "ads" ||
+    (!pod && env.PP_PROFILE === "local" && env.PP_PROOF === "1")
+  ) {
     app.use("/auth/callback", (_req: express.Request, res: express.Response) =>
       res
         .set("Cache-Control", "no-store")

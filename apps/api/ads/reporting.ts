@@ -104,7 +104,13 @@ export async function readReport(c: db.Connection, campaign: string) {
  to_char(r.generated_at,'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),r.holds,r.finalized,r.settlements,
  r.matched,r.spent_count,r.debit,r.expected,r.mismatches
  from ad_report r join ad_report_signal q on r.campaign_id=q.campaign_id
- where r.campaign_id=:campaign and r.generated_at is not null`,
+ where r.campaign_id=:campaign and r.generated_at is not null
+ union all
+ -- No worker signal exists until the first hold. Check emptiness at the same SCN.
+ select 'fresh',to_char(sys_extract_utc(systimestamp),'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),0,0,0,0,0,0,0,0
+ from house_campaign h where h.id=:campaign
+ and not exists (select 1 from ad_report_signal s where s.campaign_id=h.id)
+ and not exists (select 1 from ad_hold a where a.campaign_id=h.id)`,
       { campaign },
     )
   ).rows?.[0];
