@@ -37,6 +37,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "reflect-metadata": "^0.2.2",
+    "rx-player": "4.5.0",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {

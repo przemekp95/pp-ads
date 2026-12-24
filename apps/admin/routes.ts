@@ -6,6 +6,7 @@ const playback = [
   "#avod",
   "#rolls",
   "#hls",
+  "#dash",
   "#lab",
   "#lab-hls",
 ];

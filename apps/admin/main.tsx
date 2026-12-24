@@ -12,7 +12,7 @@ import {
   Orbit,
 } from "lucide-react";
 import { Report } from "./Report.js";
-import { Player, Rolls, HlsPlayer } from "./stream/index.js";
+import { Player, Rolls, HlsPlayer, DashPlayer } from "./stream/index.js";
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useState } from "react";
 import "./style.css";
@@ -70,6 +70,7 @@ function App() {
   }, [en]);
   const avod = hash === "#avod";
   const multi =
+    hash === "#dash" ||
     hash === "#rolls" ||
     hash === "#hls" ||
     (profile === "stream" && hash === "#stream");
@@ -226,7 +227,19 @@ function App() {
                         ? "Fragment filmu · 12 s"
                         : "Animacja · 1 min 30 s"}{" "}
                       · Bez dźwięku{" "}
-                      {profile === "stream" ? (
+                      {hash === "#dash" ? (
+                        <a style={{ color: "inherit" }} href="#hls">
+                          HLS
+                        </a>
+                      ) : (
+                        <a style={{ color: "inherit" }} href="#dash">
+                          MPEG-DASH
+                        </a>
+                      )}
+                      {" · "}
+                      {hash === "#dash" ? (
+                        "RxPlayer"
+                      ) : profile === "stream" ? (
                         <a
                           style={{ color: "inherit" }}
                           href={hash === "#hls" ? "#rolls" : "#hls"}
@@ -356,7 +369,9 @@ function App() {
                     </section>
                   </>
                 )}
-              {multi && hash !== "#hls" ? (
+              {hash === "#dash" ? (
+                <DashPlayer />
+              ) : multi && hash !== "#hls" ? (
                 <Rolls />
               ) : hash === "#hls" ? (
                 <HlsPlayer />

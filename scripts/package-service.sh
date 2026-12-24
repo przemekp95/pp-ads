@@ -8,7 +8,7 @@ out=${2:?expected existing empty destination}
 case "$service" in
   hub) test ! -e "$out/hub.jar"; cp apps/hub/target/media-hub-0.1.0.jar "$out/hub.jar"; exit ;;
   ads) assets=(.local/media/spot.webm) ;;
-  stream) assets=(.local/media/film.webm .local/media/cover.jpg dist/web) ;;
+  stream) assets=(.local/media/film.webm .local/media/cover.jpg .local/media/dash/{film.mpd,init.m4s,{1..45}.m4s} dist/web) ;;
   *) exit 2 ;;
 esac
 test ! -e "$out/$service.tar.gz"

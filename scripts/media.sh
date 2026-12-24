@@ -40,6 +40,11 @@ spot+=",drawtext=font='DejaVu Sans':text='Technologia dla wideo':fontsize=29:fon
 spot+=",drawtext=font='DejaVu Sans':text='●':fontsize=22:fontcolor=0xc4ff72:x=60+82*t:y=450"
 render spot 10 'PP Solutions' 0x241858 "$spot"
 
+mkdir -p "$out/dash"
+ffmpeg -nostdin -loglevel error -i "$tmp/film.webm" -c copy -f dash \
+  -dash_segment_type mp4 -seg_duration 2 -init_seg_name init.m4s \
+  -media_seg_name '$Number$.m4s' "$tmp/film.mpd"
+mv "$tmp/"*.m4s "$tmp/film.mpd" "$out/dash/"
 mv "$tmp/"*.webm "$out/"
-sha256sum scripts/media.sh "$out/film.webm" "$out/spot.webm" > "$tmp/SHA256SUMS"
+sha256sum scripts/media.sh "$out/film.webm" "$out/spot.webm" "$out/dash/"{film.mpd,init.m4s,{1..45}.m4s} > "$tmp/SHA256SUMS"
 mv "$tmp/SHA256SUMS" "$out/"
