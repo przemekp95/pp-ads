@@ -1,0 +1,13 @@
+# Media Hub rehearsal
+
+Run `mvn -B -ntp -f apps/hub/pom.xml test -Dtest=DistributionTest` with JDK 17 and Maven 3.9.x. Run `bash scripts/verify-hub.sh` after the root build to include the TypeScript fixture comparison, Spock and live Hub checks. The focused run starts Spring Boot and a separate WireMock HTTP listener on random loopback ports. Both synthetic provider profiles use the same test and separate resource identities. See [the executable scenario](../apps/hub/src/test/java/pl/pp/hub/DistributionTest.java).
+
+1. Follow POST /demo/sync/A/1. Management returns 503 once, then supplies a full synthetic snapshot. Hub applies the existing preview mapping, checks Polish rights on 1 June 2030 (start inclusive, end exclusive) and sends the complete normalized metadata and rights to distribution.
+2. The simulator accepts the PUT and drops the response. The second PUT must match the same body and idempotency key in the already published state. Replaying revision 1 returns duplicate without further HTTP calls to either adapter.
+3. Revision 3 shortens the licence. Three DELETE attempts fail with 503. Hub reports 502 and rejects late revision 2 even before withdrawal is acknowledged. Replay revision 3 after recovery. Expect withdrawn and no late republication. Repeat with B. Inspect the JUnit results in apps/hub/target/surefire-reports.
+
+The demo route is disabled unless demo.media-port is set. Only use the test configuration on a trusted isolated host. The fixture fixes the publisher and film, serializes updates and assumes immutable full revisions. The cursor is process-local. A failed withdrawal needs replay and **does not stop playback**. Provider state is simulated. There is no live catalogue write, byte delivery, SSAI modification, persistent outbox, restart guarantee or provider certification.
+
+## Dependency check, 24 December 2026
+
+[Official installation guide](https://wiremock.org/docs/download-and-installation/) and [Maven metadata](https://repo.maven.apache.org/maven2/org/wiremock/wiremock-standalone/3.13.3/wiremock-standalone-3.13.3.pom) support the pinned Apache 2.0 standalone 3.13.3 test dependency. Bundled libraries avoid Spring dependency clashes but require a separate security review on upgrades. [Maintenance release](https://github.com/wiremock/wiremock/releases/tag/3.13.3) and [advisories](https://github.com/wiremock/wiremock/security/advisories) reviewed for file access and proxy risks. No proxy mappings, recordings, external webhooks or untrusted fixtures. Keep the admin API local. No claim of a complete bundled-library scan. Replacing the simulator affects the JUnit fixture and test dependency only.

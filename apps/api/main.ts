@@ -215,6 +215,12 @@ export async function createHttp(
         }
       },
     );
+    if (mode === "stream")
+      http.get(
+        /^\/media\/dash\/(film\.mpd|(init|[1-9]|[1-3][0-9]|4[0-5])\.m4s)$/,
+        (req, res) =>
+          res.sendFile(req.params[0], { root: resolve(".local/media/dash") }),
+      );
     if (mode === "demo") app.use("/media", express.static(".local/media"));
     app.use(express.static("dist/web"));
   }

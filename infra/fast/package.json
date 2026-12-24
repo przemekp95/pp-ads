@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "dependencies": {
+    "eyevinn-channel-engine": "5.2.0"
+  },
+  "overrides": {
+    "@eyevinn/hls-truncate": {
+      "node-fetch": "2.7.0"
+    },
+    "@eyevinn/hls-vodtolive": "4.1.10"
+  },
+  "name": "pp-tv-local"
+}
