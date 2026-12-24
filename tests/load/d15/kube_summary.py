@@ -36,6 +36,12 @@ def soak_ok(metrics, releases):
 
 def consistent(row):
     """Dedicated ledger, one 20,000 micro-PLN debit per cycle."""
+    if len(row) == 11:
+        *row, released = row
+        if released < 0:
+            return False
+        row[0] -= released
+        row[1] -= released
     if len(row) != 10:
         return False
     n = row[0]
@@ -47,6 +53,7 @@ def settled_ok(metrics, before, after, rate, seconds):
         validate(metrics, rate, seconds, requests_per_cycle=4)
         and consistent(before)
         and consistent(after)
+        and after[10:] == before[10:]
         and after[0] - before[0] == metrics["iterations"]["count"]
         == metrics["confirmed"]["count"] == metrics["deduped"]["count"]
     )

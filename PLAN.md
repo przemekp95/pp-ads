@@ -448,3 +448,9 @@ Zachować tag 627dba3, D0 Production NO-GO i wszystkie bramki produkcyjne.
 1. P0 (#38, #39, #43) • Eyevinn z syntetycznym materiałem Stream, jedna ramówka PP TV, dwa niezależne odtwarzacze ze wspólnymi numerami segmentów. Dla każdej emisji decyzja Ads, potwierdzenie po klatce, ponowienie bez drugiego obciążenia. Równolegle Hub z dwiema syntetycznymi usługami WireMock HTTP.
 2. P1 po P0 • EPG teraz/następnie z pozycji programu, prawa i metadane, publikacja oraz wycofanie, awaria, powtórzenie, utrata odpowiedzi i odwrócenie kolejności. RxPlayer MPEG-DASH obok HLS. Odbiór wymaga osobnego dowodu odtwarzania każdego formatu.
 3. P2 • osobny lokalny MediaCMS, odbiór API na rzeczywistym obiekcie, ffplayout z przejściem między pozycjami i dekodowaniem wyjścia. Tunarr wyłącznie jako odniesienie dla ramówki. Przegląd wersji, utrzymania, licencji, bezpieczeństwa i SSAI przed adopcją. Testy adapterów nie zastępują odbioru dostawcy. Bez deklaracji zgodności z systemami CANAL+.
+
+### Ness • lokalny zakres Development
+- #62. Krótkie stopnie k6 na wydzielonym K3s, stała liczba replik i HPA. Dla każdej decyzji potwierdzić pojedyncze księgowanie oraz bezpieczne ponowienie. Przerwać przy pierwszym naruszeniu progu, uzgodnić Oracle i oddzielić limit generatora od limitu usług.
+- [IMA i GAM](docs/ima.md). W Lab zachować niezależny tryb offline. Oddzielnie sprawdzić własny VAST z IMA, awarię i wznowienie treści oraz publiczny tag testowy Google. Konto GAM i komercyjna emisja poza odbiorem demo.
+- [AWS AdTech](docs/ness-aws.md). Porównać dostarczanie VOD i live, SSAI, awarie, koszt i obserwowalność. Sprawdzić lokalnie diagram i istniejące testy infrastruktury. Bez provisioningu.
+- Film EN na syntetycznych materiałach ma wskazywać wersje nagrań, symulatory, lokalne próby i ograniczenia. D0 Production i sprzedaż pozostają zamknięte do osobnej decyzji.

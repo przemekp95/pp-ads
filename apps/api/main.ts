@@ -190,6 +190,12 @@ export async function createHttp(
       res.set("Cache-Control", "no-store").json(vastSummary());
     });
   if (proof && mode === "stream")
+    http.get("/api/lab/synthetic", (_req, res) =>
+      res
+        .set("Cache-Control", "no-store")
+        .sendFile("spot.webm", { root: resolve(".local/media") }),
+    );
+  if (proof && mode === "stream")
     http.get("/api/lab", async (_req, res) => {
       const [remote, stream] = await Promise.all([
         inspectLab(),

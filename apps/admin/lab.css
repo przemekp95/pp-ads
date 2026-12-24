@@ -161,3 +161,37 @@
   outline: 2px solid #fff;
   outline-offset: 3px;
 }
+.ima > div {
+  position: relative;
+  aspect-ratio: 16/9;
+}
+.ima iframe,
+.ima video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.lab .ima {
+  background: transparent;
+  padding: 0;
+  border: 0;
+}
+.lab .ima p {
+  margin: 12px 0;
+  line-height: 1.5;
+}
+.lab .ima button {
+  background: #19212e;
+  color: #fff;
+  margin-bottom: 6px;
+}
+.lab .ima button:first-of-type {
+  background: var(--accent);
+  color: #111;
+}
+.lab .ima button:hover:not(:disabled) {
+  background: #344967;
+  color: white;
+}

@@ -9,6 +9,7 @@ const playback = [
   "#dash",
   "#lab",
   "#lab-hls",
+  "#lab-ima",
 ];
 export function destination(profile: Profile, hash: string) {
   const owner = operator.includes(hash)

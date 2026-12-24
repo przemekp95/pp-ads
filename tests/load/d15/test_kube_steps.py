@@ -78,3 +78,13 @@ class SettledCycles(unittest.TestCase):
                                  before, after, 24, 60))
         self.assertFalse(settled_ok(data, [], after, 24, 60))
         self.assertFalse(settled_ok(data, before, after[:-1], 24, 60))
+
+        # A previous aborted run can leave durable zero-debit releases.
+        def released(snapshot, count):
+            a = snapshot.copy()
+            a[0] += count
+            a[1] += count
+            return a + [count]
+        self.assertTrue(settled_ok(data, released(before, 2), released(after, 2), 24, 60))
+        self.assertFalse(settled_ok(data, released(before, 2), released(after, 3), 24, 60))
+        self.assertFalse(settled_ok(data, released(before, 2), after + [0], 24, 60))
