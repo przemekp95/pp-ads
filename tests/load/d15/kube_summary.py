@@ -65,3 +65,14 @@ def mix_ok(before, after, cycles):
         a >= 0 and b - a == (cycles + 2 - i) // 3
         for i, (a, b) in enumerate(zip(before, after))
     )
+
+
+def arrival_summary(metrics, rate):
+    """Mean time per VU at target rate. Percentiles alone cannot prove saturation."""
+    limit = metrics["vus_max"]["max"]
+    missed = metrics.get("dropped_iterations", {}).get("count", "missing")
+    # k6 counts true samples in a Rate as passes, including http_req_failed.
+    errors = metrics["http_req_failed"]["passes"]
+    return (f"VU limit {limit}, mean cycle budget {1000 * limit / rate:.2f} ms, "
+            f"cycle avg {metrics['iteration_duration']['avg']:.2f} ms, cycle p95 {metrics['iteration_duration']['p(95)']:.2f} ms, "
+            f"missed starts {missed}, HTTP failures {errors}")

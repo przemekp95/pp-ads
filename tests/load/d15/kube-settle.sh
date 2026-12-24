@@ -30,7 +30,7 @@ import json
 from pathlib import Path
 import sys
 import os
-from kube_summary import mix_ok, settled_ok
+from kube_summary import arrival_summary, mix_ok, settled_ok
 
 folder = Path(sys.argv[1])
 metrics = json.loads((folder / 'result.json').read_text())['metrics']
@@ -38,6 +38,7 @@ before, after = [list(map(int, (folder / name).read_text().split())) for name in
 print('Cycles', metrics['iterations']['count'], 'debit delta', after[3]-before[3], 'micro-PLN')
 for name in ('decision_ms', 'confirm_ms', 'iteration_duration'):
     print(name, *(round(metrics[name][p], 2) for p in ('p(95)', 'p(99)', 'max')))
+print(arrival_summary(metrics, int(sys.argv[2])))
 if os.environ["PP_MIX"] == "three":
     if not mix_ok(before[11:], after[11:], metrics["iterations"]["count"]):
         sys.exit("Campaign distribution mismatch")
