@@ -39,3 +39,27 @@ test("next break is unique across wrap and gets a new decision after no fill", a
   assert.deepEqual(calls, [40, 55]);
   assert.equal(v.breaks.get(55).fill, true);
 });
+test("expired holds cannot erase a published ad or reset the discontinuity count", async () => {
+  const { windowFor } = await import("./channel.mjs");
+  const v = {
+    breaks: new Map([[10, { slot: 10, start: 10, fill: true, expired: true }]]),
+  };
+  const list = (i) =>
+    "#EXT-X-MEDIA-SEQUENCE:" +
+    i +
+    "\n#EXT-X-DISCONTINUITY-SEQUENCE:3\n#EXTINF:2,\n/film" +
+    i +
+    ".ts";
+  assert.match(windowFor(v, list(14)), /SEQUENCE:4\n#EXTINF:2,\n\/spot4/);
+  assert.match(windowFor(v, list(16)), /DISCONTINUITY-SEQUENCE:5/);
+  assert.match(windowFor(v, list(17)), /DISCONTINUITY-SEQUENCE:5/);
+});
+test("Eyevinn owns the loop boundary after slot 40", async () => {
+  const { windowFor } = await import("./channel.mjs");
+  const v = {
+    breaks: new Map([[40, { slot: 40, start: 40, fill: true, expired: true }]]),
+  };
+  const list =
+    "#EXT-X-MEDIA-SEQUENCE:45\n#EXT-X-DISCONTINUITY-SEQUENCE:1\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n/film0.ts";
+  assert.equal(windowFor(v, list), list.replace("SEQUENCE:1", "SEQUENCE:2"));
+});

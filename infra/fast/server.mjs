@@ -2,7 +2,7 @@ import { ChannelEngine } from "eyevinn-channel-engine";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { splice, guide, refresh } from "./channel.mjs";
+import { windowFor, guide, refresh } from "./channel.mjs";
 const host = "127.0.0.1:18921",
   base = "http://" + host,
   origin = "http://127.0.0.1:4322";
@@ -64,9 +64,9 @@ async function release(v) {
 }
 setInterval(() => {
   for (const [id, v] of viewers) {
-    for (const [start, br] of v.breaks)
-      if (Date.now() > br.end) {
-        v.breaks.delete(start);
+    for (const br of v.breaks.values())
+      if (!br.expired && Date.now() > br.end) {
+        br.expired = true;
         void release(br);
       }
     if (Date.now() > v.end) viewers.delete(id);
@@ -111,7 +111,12 @@ const server = createServer(async (req, res) => {
         const first = await refresh(viewer, list, reserve);
         return json({ id, slot: first.slot, fill: !!first.fill });
       }
-      if (path === "/confirm?cue=" + cue && br?.fill && br.served) {
+      if (
+        path === "/confirm?cue=" + cue &&
+        br?.fill &&
+        br.served &&
+        Date.now() < br.end
+      ) {
         const result = await post("decisions/confirm", br.signed);
         br.seen = result.state === "spent";
         return json(result);
@@ -139,8 +144,9 @@ const server = createServer(async (req, res) => {
     if (path === "/film.m3u8") return hls(readFileSync(dir + "film.m3u8"));
     if (/^\/film\d{1,2}\.ts$/.test(path))
       return send("video/mp2t", readFileSync(dir + path.slice(1)));
-    if (/^\/spot[0-4]\.ts\?cue=\d+$/.test(path) && br?.fill) {
-      br.served = true;
+    if (/^\/spot[0-4]\.ts\?cue=\d+$/.test(path)) {
+      // Synthetic public media can outlive a reservation.
+      if (br?.fill) br.served = true;
       return send(
         "video/mp2t",
         readFileSync(dir + path.slice(1).split("?")[0]),
@@ -150,8 +156,7 @@ const server = createServer(async (req, res) => {
       let list = await playlist();
       if (v) {
         await refresh(v, list, reserve);
-        for (const item of [...v.breaks.values()].reverse())
-          list = splice(list, item.fill, item.slot, item.start - 1, item.start);
+        list = windowFor(v, list);
       }
       return hls(list);
     }

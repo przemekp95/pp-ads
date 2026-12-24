@@ -49,3 +49,26 @@ export async function refresh(v, list, reserve) {
   await v.current.ready;
   return v.current;
 }
+
+// Retain the cue until it leaves the sliding window, independently of billing.
+export function windowFor(v, list) {
+  const first = Number(list.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/)[1]);
+  let offset = v.offset ?? 0;
+  for (const item of [...v.breaks.values()].reverse()) {
+    const past = first > item.start + 5;
+    if (item.fill) {
+      // Eyevinn already inserts a discontinuity at the 45-segment loop.
+      const gone =
+        Number(first > item.start) + Number(item.slot !== 40 && past);
+      offset += gone;
+      if (past && item.expired) v.offset = (v.offset ?? 0) + gone;
+      if (!past)
+        list = splice(list, true, item.slot, item.start - 1, item.start);
+    }
+    if (past && item.expired) v.breaks.delete(item.start);
+  }
+  return list.replace(
+    /#EXT-X-DISCONTINUITY-SEQUENCE:(\d+)/,
+    (_, n) => "#EXT-X-DISCONTINUITY-SEQUENCE:" + (Number(n) + offset),
+  );
+}
