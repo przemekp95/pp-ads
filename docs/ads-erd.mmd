@@ -125,6 +125,10 @@ erDiagram
     HOUSE_CAMPAIGN ||--o{ AD_DAILY : campaign_id
     AD_BALANCE {
         varchar2 campaign_id PK, FK
+        number hold_count
+        number final_count
+        number settlement_count
+        number matched_count
         number spent_count
         number spent_micros
         number debit_micros
