@@ -17,6 +17,8 @@ const files = Object.fromEntries(
 );
 assert.ok([undefined, "--100"].includes(process.argv[3]));
 const trials = process.argv[3] === "--100" ? 100 : 1;
+const publish = process.env.PP_TEMPO === "1";
+const { now } = await import("../infra/tempo/timing.mjs");
 const completed = new Set();
 for (let i = 0; i < trials; i++) {
   const trace = randomBytes(16).toString("hex");
@@ -29,11 +31,13 @@ for (let i = 0; i < trials; i++) {
     body: JSON.stringify({ vp9: false }),
   });
   assert.equal(issue.status, 201);
+  const root = randomBytes(8).toString("hex");
+  const measured = new Map();
+  const start = now();
   for (const [target, path, status, body] of [
     ["ads", "decisions", 201, await issue.json()],
     ["hub", "media/preview", 201, { provider: "A", manifest, files }],
   ]) {
-    const root = randomBytes(8).toString("hex");
     const response = await fetch(`${origin}/api/v1/${path}`, {
       method: "POST",
       redirect: "error",
@@ -100,13 +104,23 @@ for (let i = 0; i < trials; i++) {
         ),
       );
       if (!found) await delay(100);
-      else for (const event of events) spans.add(event.span);
+      else
+        for (const event of events) {
+          spans.add(event.span);
+          measured.set(event.span, event);
+        }
     }
     assert.ok(found, `missing Stream → ${target} span chain`);
     if (trials === 1)
       console.log("Trace", trace, "Stream →", target, status, "verified");
   }
   assert.equal(spans.size, 6);
+  if (publish && i === trials - 1) {
+    const tempo = await import("../infra/tempo/export.mjs");
+    await tempo.publish(process.argv[2], trace, root, start, now(), [
+      ...measured.values(),
+    ]);
+  }
   completed.add(trace);
 }
 assert.equal(completed.size, trials);

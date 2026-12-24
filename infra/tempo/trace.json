@@ -1,0 +1,34 @@
+{
+  "title": "PP Stream • HTTP trace",
+  "uid": "pp-ness-trace",
+  "schemaVersion": 39,
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "type": "textbox",
+        "name": "trace",
+        "label": "Trace ID",
+        "query": "",
+        "current": { "text": "", "value": "" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Tempo • PP Stream → PP Ads / Media Integration Hub",
+      "type": "traces",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 20 },
+      "datasource": { "type": "tempo", "uid": "pp-tempo" },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "${trace}",
+          "datasource": { "type": "tempo", "uid": "pp-tempo" }
+        }
+      ]
+    }
+  ]
+}
