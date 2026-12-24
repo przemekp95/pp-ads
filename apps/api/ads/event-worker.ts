@@ -57,9 +57,9 @@ async function take(
   return transaction(async (c) => {
     // SKIP LOCKED acquires row locks on fetch. Avoid prefetching work for other workers.
     const { resultSet } = await c.execute<
-      [string, string, string, string, number, string, number]
+      [string, string, string, string, number, string]
     >(
-      `select event_id,tenant_id,campaign_id,event_type,attempts,status,next_ms
+      `select event_id,tenant_id,campaign_id,event_type,attempts,status
  from ad_outbox where (status in ('pending','retry') and next_ms<=${oracleMillis})
  or (status='processing' and lease_ms<=${oracleMillis})
  order by case when status='processing' then lease_ms when next_ms=0 then created_ms else next_ms end,created_ms,event_id for update skip locked`,
@@ -70,40 +70,7 @@ async function take(
     const rows = await resultSet
       .getRows(batchSize)
       .finally(() => resultSet.close());
-    // A fresh Oracle-only projection needs no cross-transaction lease. The
-    // fetch locks fence ownership until receipt, history and ACK commit together.
-    // Reclaimed work and replay still use the token and idempotent receipt path.
-    if (
-      local &&
-      rows.length &&
-      rows.every((r) => r[5] === "pending" && r[4] === 0 && r[6] === 0)
-    ) {
-      try {
-        await c.executeMany(
-          `declare
-          stamp number;
-        begin
-          select ${oracleMillis} into stamp from dual;
-          update ad_outbox set status='done',attempts=1,next_ms=stamp,last_error=null
-            where event_id=:id and status='pending' and attempts=0;
-          if sql%rowcount<>1 then raise_application_error(-20063,'Stale event'); end if;
-          insert into ad_event_receipt(event_id,tenant_id,campaign_id,event_type,processed_ms)
-            values(:id,:tenant,:campaign,:kind,stamp);
-          insert into ad_event_history(event_id,action,at_ms,attempt) values(:id,'claimed',stamp,1);
-          insert into ad_event_history(event_id,action,at_ms,attempt) values(:id,'done',stamp,1);
-        end;`,
-          rows.map(([id, tenant, campaign, kind]) => ({
-            id,
-            tenant,
-            campaign,
-            kind,
-          })),
-        );
-      } catch (cause) {
-        throw new ProjectionError("Batch projection failed", { cause });
-      }
-      return { events: [], dead: 0, maxAttempts, projected: rows.length };
-    }
+    const projection = [];
     const events: ClaimedEvent[] = [];
     const claims = [];
     const exhausted: { id: string; attempt: number }[] = [];
@@ -120,12 +87,26 @@ async function take(
         exhausted.push({ id: eventId, attempt: attempts });
         continue;
       }
+      const act = status === "processing" ? "reclaimed" : "claimed";
+      // Local effects never leave this transaction. SKIP LOCKED fences even
+      // expired leases until receipt, history and ACK commit together.
+      if (local) {
+        projection.push({
+          id: eventId,
+          tenant: tenantId,
+          campaign: campaignId,
+          kind: eventType,
+          act,
+          attempt: attempts + 1,
+        });
+        continue;
+      }
       const ownerToken = randomUUID();
       claims.push({
         id: eventId,
         token: ownerToken,
         duration: Math.round(leaseSeconds * 1000),
-        act: status === "processing" ? "reclaimed" : "claimed",
+        act,
         attempt: attempts + 1,
       });
       events.push({
@@ -136,6 +117,28 @@ async function take(
         attempts: attempts + 1,
         ownerToken,
       });
+    }
+    if (projection.length) {
+      try {
+        await c.executeMany(
+          `declare
+          stamp number;
+        begin
+          select ${oracleMillis} into stamp from dual;
+          update ad_outbox set status='done',attempts=:attempt,next_ms=stamp,last_error=null,
+            owner_token=null,lease_ms=null where event_id=:id and attempts=:attempt-1;
+          if sql%rowcount<>1 then raise_application_error(-20063,'Stale event'); end if;
+          insert into ad_event_receipt(event_id,tenant_id,campaign_id,event_type,processed_ms)
+            select :id,:tenant,:campaign,:kind,stamp from dual
+            where not exists (select 1 from ad_event_receipt where event_id=:id);
+          insert into ad_event_history(event_id,action,at_ms,attempt) values(:id,:act,stamp,:attempt);
+          insert into ad_event_history(event_id,action,at_ms,attempt) values(:id,'done',stamp,:attempt);
+        end;`,
+          projection,
+        );
+      } catch (cause) {
+        throw new ProjectionError("Batch projection failed", { cause });
+      }
     }
     if (exhausted.length)
       await c.executeMany(
@@ -157,7 +160,12 @@ async function take(
     end;`,
         claims,
       );
-    return { events, dead: exhausted.length, maxAttempts, projected: 0 };
+    return {
+      events,
+      dead: exhausted.length,
+      maxAttempts,
+      projected: projection.length,
+    };
   });
 }
 
@@ -219,7 +227,7 @@ export async function runEventBatch(options: WorkerOptions = {}) {
   ).catch((error) => {
     if (!(error instanceof ProjectionError)) throw error;
     // The failed transaction is closed before reclaiming. Isolate a poison row
-    // and handle pre-existing receipts (including manual replay) individually.
+    // with individual leases so other rows can still complete.
     fallback = true;
     return take(options);
   });
