@@ -91,7 +91,7 @@ async function candidates(
         [string, number, number, number, number | null, number | null]
       >(
         `with eligible as (
- select h.id,h.version,r.payload from house_campaign h join house_revision r on r.campaign_id=h.id and r.version=h.version
+ select /*+ index(h house_head_version) */ h.id,h.version,r.payload from house_campaign h join house_revision r on r.campaign_id=h.id and r.version=h.version
  where json_value(r.payload,'$.status')='running'
  order by h.id fetch first 501 rows only
  ), totals as (

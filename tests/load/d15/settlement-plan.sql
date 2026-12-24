@@ -7,6 +7,8 @@ declare
   child_id number;
   balance_scans number;
   hold_scans number;
+  head_indexes number;
+  head_reads number;
 begin
   select sql_id, child_number into cursor_id, child_id
   from v$sql
@@ -18,11 +20,14 @@ begin
   select count(case when object_name='AD_HOLD_BALANCE' and operation='INDEX'
                          and options='RANGE SCAN' then 1 end),
          count(case when object_name='AD_HOLD' and operation='TABLE ACCESS'
-                         and options like '%FULL%' then 1 end)
-    into balance_scans, hold_scans
+                         and options like '%FULL%' then 1 end),
+         count(case when object_name='HOUSE_HEAD_VERSION' and operation='INDEX' then 1 end),
+         count(case when object_name='HOUSE_CAMPAIGN' and operation='TABLE ACCESS' then 1 end)
+    into balance_scans, hold_scans, head_indexes, head_reads
     from v$sql_plan where sql_id=cursor_id and child_number=child_id;
   dbms_output.put_line(cursor_id||' balance ranges='||balance_scans||' full hold scans='||hold_scans);
-  if balance_scans=0 or hold_scans>0 then
+  dbms_output.put_line('head indexes='||head_indexes||' head reads='||head_reads);
+  if balance_scans=0 or hold_scans>0 or head_indexes=0 or head_reads>0 then
     raise_application_error(-20062,'Unexpected reservation plan');
   end if;
 end;

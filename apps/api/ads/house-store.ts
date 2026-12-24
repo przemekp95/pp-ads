@@ -27,6 +27,10 @@ export async function migrateHouse() {
     await create(
       "create index if not exists house_tenant_page on house_campaign(tenant_id,created_seq)",
     );
+    // Cover candidate scans without reading the block locked for budget changes.
+    await create(
+      "create index if not exists house_head_version on house_campaign(id,version)",
+    );
     await create(`create table if not exists house_spot (
  id varchar2(36) primary key, video blob not null)`);
     await create(`create table if not exists house_revision (
