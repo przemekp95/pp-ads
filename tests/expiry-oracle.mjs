@@ -1,3 +1,4 @@
+import { seedCampaign } from "./ads-fixture.mjs";
 import { randomUUID, randomBytes } from "node:crypto";
 import { sign } from "../dist/packages/contracts/sign.js";
 import { Decisions } from "../dist/apps/api/ads/decisions.js";
@@ -15,19 +16,9 @@ test("isolated Oracle ledger", async (t) => {
   try {
     await migrateHouse();
     await migrateDecisions();
-    await transaction(async (c) => {
-      await c.execute(
-        "insert into house_campaign(id,version) values ('proof',1)",
-      );
-      await c.execute(
-        "insert into house_revision(campaign_id,version,payload) values ('proof',1,'{}')",
-      );
-      await c.execute(
-        "insert into house_campaign(id,version) values ('other',1)",
-      );
-      await c.execute(
-        "insert into house_revision(campaign_id,version,payload) values ('other',1,'{}')",
-      );
+    const proof = await transaction(async (c) => {
+      const proof = await seedCampaign(c, "proof");
+      const other = await seedCampaign(c, "other");
       for (const [id, expiry] of [
         ["old", 1],
         ["other", 1],
@@ -35,14 +26,15 @@ test("isolated Oracle ledger", async (t) => {
         ["racing", 1],
       ]) {
         await c.execute(
-          "insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:id,'test','{}','fixture')",
-          { id },
+          "insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:id,'test',:data,'fixture')",
+          { id, data: id === "other" ? other : proof },
         );
         await c.execute(
-          "insert into ad_hold(occurrence,campaign_id,version,micros,day_key,created_ms,expires_ms) values (:id,:campaign,1,20000,'2026-01-01',0,:expiry)",
+          "insert into ad_hold(occurrence,campaign_id,version,micros,day_key,created_ms,expires_ms) values (:id,:campaign,1,20000,'1970-01-01',0,:expiry)",
           { id, expiry, campaign: id === "other" ? "other" : "proof" },
         );
       }
+      return proof;
     });
     await t.test(
       "slow replica cannot spend a hold expired in Oracle",
@@ -110,6 +102,13 @@ test("isolated Oracle ledger", async (t) => {
         "insert into ad_settlement values ('racing','spent',20000,0)",
       );
       await t.test(
+        "replica can start during normalized ledger writes",
+        async () => {
+          await migrateHouse();
+          await migrateDecisions();
+        },
+      );
+      await t.test(
         "report reads committed snapshot while another session owns the campaign",
         async () => {
           const r = await transaction((c) => receipt(c, "proof", "live"));
@@ -164,10 +163,13 @@ test("isolated Oracle ledger", async (t) => {
           const r = await receipt(c, "proof", "live");
           assert.equal(r.spentMicros, 40000);
           assert.equal(r.reconciled, true);
-          await c.execute(
-            "update ad_settlement set debit_micros=1 where occurrence='old'",
+          await assert.rejects(
+            c.execute(
+              "update ad_settlement set debit_micros=1 where occurrence='old'",
+            ),
+            /ORA-20062/,
           );
-          assert.equal((await receipt(c, "proof", "live")).reconciled, false);
+          assert.equal((await receipt(c, "proof", "live")).reconciled, true);
           await c.rollback();
         });
       },
@@ -201,11 +203,11 @@ test("isolated Oracle ledger", async (t) => {
             {
               occ: occurrence,
               sig: ticket.signature,
-              data: JSON.stringify({ fill: true, campaign: "proof" }),
+              data: proof,
             },
           );
           await c.execute(
-            "insert into ad_hold(occurrence,campaign_id,version,micros,day_key,created_ms,expires_ms) values (:occ,'proof',1,20000,'2026-01-01',0,:expires)",
+            "insert into ad_hold(occurrence,campaign_id,version,micros,day_key,created_ms,expires_ms) values (:occ,'proof',1,20000,'1970-01-01',0,:expires)",
             { occ: occurrence, expires },
           );
         });

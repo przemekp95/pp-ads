@@ -46,42 +46,43 @@ export async function publish(c: db.Connection, input: Grant) {
   if (hash(cover) !== revision.data.artwork.sha256)
     throw new ConflictException();
   await c.execute(
-    `insert into media_copy(title_id,revision_no,digest,video,cover)
- select :title,:v,digest,source_data,:cover from media_ingest where ingest_id=:sourceId and verdict='accepted'
- and not exists(select 1 from media_copy where title_id=:title and revision_no=:v)`,
+    `insert into media_copy(publisher_id,title_id,revision_no,digest,video,cover)
+ select 'pp',:title,:v,digest,source_data,:cover from media_ingest where ingest_id=:sourceId and verdict='accepted'
+ and not exists(select 1 from media_copy where publisher_id='pp' and title_id=:title and revision_no=:v)`,
     { ...key, sourceId, cover: { type: db.BLOB, val: cover } },
   );
   const copy = (
-    await c.execute<[Buffer, Buffer]>(
-      "select video,cover from media_copy where title_id=:title and revision_no=:v",
+    await c.execute<[Buffer, Buffer, string]>(
+      "select video,cover,digest from media_copy where publisher_id='pp' and title_id=:title and revision_no=:v",
       key,
       { fetchInfo: { VIDEO: { type: db.BUFFER }, COVER: { type: db.BUFFER } } },
     )
   ).rows?.[0];
   if (
     !copy ||
+    copy[2] !== digest ||
     hash(copy[0]) !== digest ||
     hash(copy[1]) !== revision.data.artwork.sha256
   )
     throw new ConflictException();
   await authorize(c, input);
   await c.execute(
-    `merge into media_release r using (select :title tid from dual) s on (r.title_id=s.tid)
+    `merge into media_release r using (select :title tid from dual) s on (r.publisher_id='pp' and r.title_id=s.tid)
  when matched then update set revision_no=:v,access_key=:nonce
- when not matched then insert(title_id,revision_no,access_key) values (:title,:v,:nonce)`,
+ when not matched then insert(publisher_id,title_id,revision_no,access_key) values ('pp',:title,:v,:nonce)`,
     { ...key, nonce: randomBytes(32).toString("hex") },
   );
   await c.execute(
-    "insert into media_release_log(title_id,revision_no,actor,operation) values(:title,:v,'admin','publish')",
+    "insert into media_release_log(publisher_id,title_id,revision_no,actor,operation) values('pp',:title,:v,'admin','publish')",
     key,
   );
   return { title, version: v, digest };
 }
 const live = ` from media_release p
- join media_gate g on g.title_id=p.title_id and g.revision_no=p.revision_no
+ join media_gate g on g.publisher_id=p.publisher_id and g.title_id=p.title_id and g.revision_no=p.revision_no
  join media_revision r on r.publisher_id=g.publisher_id and r.title_id=g.title_id and r.revision_no=g.revision_no
- join media_copy b on b.title_id=p.title_id and b.revision_no=p.revision_no
- where p.title_id=:title and g.tech_ok=1 and g.legal_ok=1 and g.editor_ok=1
+ join media_copy b on b.publisher_id=p.publisher_id and b.title_id=p.title_id and b.revision_no=p.revision_no
+ where p.publisher_id='pp' and b.digest=json_value(r.payload,'$.source.sha256') and p.title_id=:title and g.tech_ok=1 and g.legal_ok=1 and g.editor_ok=1
  and json_value(r.payload,'$.rights.from')<=:today and json_value(r.payload,'$.rights.until')>:today`;
 const today = () => new Date().toISOString().slice(0, 10);
 @Controller("api/v1/media")

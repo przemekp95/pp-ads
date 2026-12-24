@@ -1,3 +1,5 @@
+import { revisionDDL, upgradeHouse } from "./house-schema.js";
+import { housePayload, revisionInsert, revisionBinds } from "./house-row.js";
 import { oracleMillis } from "./clock.js";
 import { missingObjects } from "./bootstrap.js";
 import { migrateFederation } from "./federation.js";
@@ -14,6 +16,7 @@ export async function migrateHouse() {
     const create = await missingObjects(c);
     await create(`create table if not exists house_campaign (
  id varchar2(36) primary key,
+ author_id varchar2(4000) not null,
  created_seq number generated always as identity unique,
  version number not null)`);
     // Existing campaigns belonged to the only pre-federation tenant.
@@ -34,34 +37,24 @@ export async function migrateHouse() {
     );
     await create(`create table if not exists house_spot (
  id varchar2(36) primary key, video blob not null)`);
-    await create(`create table if not exists house_revision (
- campaign_id varchar2(36) references house_campaign(id),
- version number not null,
- spot_id varchar2(36) references house_spot(id),
- payload clob not null check (payload is json),
- primary key (campaign_id,version))`);
-    await create(`create index if not exists house_target_rank on house_revision(
-      json_value(payload,'$.status' returning varchar2(16)),
-      json_value(payload,'$.publisher' returning varchar2(320)),
-      json_value(payload,'$.content' returning varchar2(320)),
-      json_value(payload,'$.category' returning varchar2(320)),
-      json_value(payload,'$.placement' returning varchar2(320)),
-      json_value(payload,'$.priority' returning number),json_value(payload,'$.budget' returning number),
-      json_value(payload,'$.start' returning varchar2(24)),json_value(payload,'$.end' returning varchar2(24)),campaign_id,version)`);
+    await create(revisionDDL);
+    // Oracle drops payload-based indexes with the legacy column.
+    const createRank = (await upgradeHouse(c))
+      ? await missingObjects(c)
+      : create;
+    await createRank(`create index if not exists house_target_rank on house_revision(
+      status,publisher,content,category,placement,priority,budget,start_ms,end_ms,campaign_id,version)`);
+    await create(`create trigger if not exists house_revision_immutable
+before update on house_revision
+begin raise_application_error(-20041,'Immutable house revision'); end;`);
+    await create(`create trigger if not exists house_author_immutable
+before update of author_id on house_campaign
+begin raise_application_error(-20042,'Immutable house author'); end;`);
   });
 }
 
 async function append(c: db.Connection, house: House) {
-  await c.execute(
-    `insert into house_revision(campaign_id,version,spot_id,payload)
-values (:id,:v,:spot,:payload)`,
-    {
-      id: house.id,
-      v: house.version,
-      spot: house.spot,
-      payload: { type: db.CLOB, val: JSON.stringify(house) },
-    },
-  );
+  await c.execute(revisionInsert, revisionBinds(house));
   return house;
 }
 
@@ -73,9 +66,10 @@ export async function createHouse(
   return transaction(async (c) => {
     const id = randomUUID();
     await c.execute(
-      "insert into house_campaign(id,version,tenant_id) values (:id,1,:tenant)",
+      "insert into house_campaign(id,version,tenant_id,author_id) values (:id,1,:tenant,:author)",
       {
         id,
+        author: actor,
         tenant,
       },
     );
@@ -102,7 +96,7 @@ async function load(
   tenant: string,
 ): Promise<House> {
   const result = await c.execute<[string]>(
-    `select r.payload from ${current} where h.id=:id and h.tenant_id=:tenant`,
+    `select ${housePayload} as payload from ${current} where h.id=:id and h.tenant_id=:tenant`,
     { id, tenant },
     options,
   );
@@ -129,11 +123,11 @@ export async function listHouse(
     const pagination = " offset :skipRows rows fetch next :takeRows rows only";
     const query =
       historyId === undefined
-        ? `select r.payload from ${current} where h.tenant_id=:tenant order by h.created_seq desc` +
+        ? `select ${housePayload} as payload from ${current} where h.tenant_id=:tenant order by h.created_seq desc` +
           pagination
-        : `select p.payload from house_campaign h outer apply (
-select payload,version from house_revision where campaign_id=h.id order by version desc ${pagination}
-) p where h.id=:id and h.tenant_id=:tenant order by p.version desc`;
+        : `select case when r.version is not null then ${housePayload} end as payload from house_campaign h outer apply (
+select * from house_revision where campaign_id=h.id order by version desc ${pagination}
+) r where h.id=:id and h.tenant_id=:tenant order by r.version desc`;
     const result = await c.execute<[string]>(
       query,
       historyId === undefined ? page : { ...page, id: historyId },

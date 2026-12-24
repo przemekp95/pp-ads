@@ -1,3 +1,4 @@
+import { protectEvents } from "./event-integrity.js";
 import type db from "oracledb";
 import { missingObjects } from "./bootstrap.js";
 import { observeEventBatch } from "./event-monitor.js";
@@ -62,6 +63,7 @@ export async function migrateEvents(c: db.Connection) {
     )
       throw Error("Incomplete legacy outbox migration");
   }
+  await protectEvents(c);
 }
 
 export function startEvents() {
