@@ -106,7 +106,7 @@ async function take(
     }
     const events: ClaimedEvent[] = [];
     const claims = [];
-    let dead = 0;
+    const exhausted: { id: string; attempt: number }[] = [];
     for (const [
       eventId,
       tenantId,
@@ -117,13 +117,7 @@ async function take(
     ] of rows) {
       // Count even crashes between claiming the job and recording its failure.
       if (attempts >= maxAttempts) {
-        await c.execute(
-          `update ad_outbox set status='dead',last_error='attempt_limit',
- owner_token=null,lease_ms=null where event_id=:id`,
-          { id: eventId },
-        );
-        await history(c, eventId, "dead", attempts);
-        dead++;
+        exhausted.push({ id: eventId, attempt: attempts });
         continue;
       }
       const ownerToken = randomUUID();
@@ -143,6 +137,16 @@ async function take(
         ownerToken,
       });
     }
+    if (exhausted.length)
+      await c.executeMany(
+        `begin
+      update ad_outbox set status='dead',last_error='attempt_limit',
+        owner_token=null,lease_ms=null where event_id=:id;
+      insert into ad_event_history(event_id,action,at_ms,attempt)
+        values(:id,'dead',${oracleMillis},:attempt);
+    end;`,
+        exhausted,
+      );
     if (claims.length)
       await c.executeMany(
         `begin
@@ -153,7 +157,7 @@ async function take(
     end;`,
         claims,
       );
-    return { events, dead, maxAttempts, projected: 0 };
+    return { events, dead: exhausted.length, maxAttempts, projected: 0 };
   });
 }
 

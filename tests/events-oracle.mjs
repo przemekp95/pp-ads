@@ -278,6 +278,26 @@ try {
   assert.equal(page.items.length, 20);
   assert.equal(page.more, true);
   console.log("page JSON bytes", Buffer.byteLength(JSON.stringify(page)));
+  for (const id of ["limit-a", "limit-b", "normal"]) await seed(id);
+  await sql(
+    "update ad_outbox set status='retry',attempts=5 where event_id in ('limit-a','limit-b')",
+  );
+  const mixed = await runEventBatch({ maxAttempts: 5 });
+  assert.equal(mixed.dead, 2);
+  assert.equal(mixed.acked, 1);
+  assert.deepEqual(
+    await sql(`select o.event_id,o.status,o.last_error,h.action,h.attempt
+    from ad_outbox o join ad_event_history h on h.event_id=o.event_id
+    where o.event_id in ('limit-a','limit-b') and o.owner_token is null and o.lease_ms is null
+    order by o.event_id`),
+    ["limit-a", "limit-b"].map((id) => [
+      id,
+      "dead",
+      "attempt_limit",
+      "dead",
+      5,
+    ]),
+  );
   await sql(
     "explain plan for select event_id,status,attempts,created_ms,event_type,campaign_id from ad_outbox where tenant_id='pp-solutions' order by created_ms desc,event_id desc offset 0 rows fetch next 21 rows only",
   );
