@@ -1,5 +1,6 @@
 export type Language = "pl" | "en";
 export const receipts = {
+  "GAM Single Inline Linear": ["GAM Single Inline Linear", "frame"],
   "IMA błąd 303": ["IMA error 303", "error"],
   "IMA start": ["IMA start", "frame"],
   "IMA emisja": ["IMA impression", "frame"],
