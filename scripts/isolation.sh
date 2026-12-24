@@ -16,7 +16,7 @@ then
 fi
 
 unset bootstrap DB_PASS STREAM_PASS
-for migration in media-library ingest webhook editorial delivery publication; do
+for migration in media-library ingest webhook publication-keys editorial delivery publication; do
   {
     printf '%s\n' 'whenever sqlerror exit failure rollback' 'alter session set container=FREEPDB1;'
     cat "scripts/$migration.sql"

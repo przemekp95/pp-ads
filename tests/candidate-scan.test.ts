@@ -19,22 +19,8 @@ const request = {
   maxSeconds: 10,
   codecs: ["vp9"],
 };
-const payload = JSON.stringify({
-  ...target,
-  status: "running",
-  id: "late",
-  spot: "spot",
-  version: 1,
-  start: new Date(1000).toISOString(),
-  end: new Date(2000).toISOString(),
-  pace: "fast",
-  priority: 1,
-  budget: 10000,
-  daily: 10000,
-  cpm: 100,
-  cap: 2,
-});
-const row = [payload, 9000, 9000, 1, null, null];
+const fields = ["late", 1, "spot", 1000, 2000, "fast", 1, 10000, 10000, 100, 2];
+const row = [9000, 9000, 1, null, null, ...fields];
 async function run(next: unknown[], stamp = 1501, first = row) {
   let reads = 0,
     closes = 0;
@@ -61,26 +47,38 @@ async function run(next: unknown[], stamp = 1501, first = row) {
     assert.equal(reads, 2);
   }
 }
-test("fast recheck retains a bounded snapshot only while balances, contacts, payload and time match", async (t) => {
-  const parse = t.mock.method(JSON, "parse");
+test("fast recheck retains a bounded snapshot only while balances, contacts, revision and time match", async () => {
+  const reuses = () => Number(scanMetrics().match(/reused_total (\d+)/)?.[1]);
+  const before = reuses();
   assert.equal((await run(row)).hold?.stamp, 1501);
-  assert.equal(
-    parse.mock.calls.filter((x) => x.arguments[0] === payload).length,
-    1,
-  );
-  assert.equal((await run([payload, 9001, ...row.slice(2)])).reason, "budget");
-  assert.equal(
-    (await run([payload, 9000, 9001, ...row.slice(3)])).reason,
-    "daily",
-  );
-  assert.equal((await run([payload, 9000, 9000, 2, null, null])).reason, "cap");
+  assert.equal(reuses(), before + 1);
+  assert.equal((await run([9001, ...row.slice(1)])).reason, "budget");
+  assert.equal((await run([9000, 9001, ...row.slice(2)])).reason, "daily");
+  assert.equal((await run([9000, 9000, 2, ...row.slice(3)])).reason, "cap");
   assert.equal((await run(row, 2000)).reason, "window");
   assert.equal((await run(row, 2500)).reason, "invalid_context");
-  await assert.rejects(run(["{", ...row.slice(1)]), SyntaxError);
+  assert.equal(
+    (await run([...row.slice(0, 7), null, ...row.slice(8)])).reason,
+    "inactive",
+  );
+  assert.equal(
+    (await run([...row.slice(0, 6), 2, ...row.slice(7)])).result.fill,
+    true,
+  );
+  assert.equal(reuses(), before + 1);
   assert.match(scanMetrics(), /pp_campaign_scans_total [1-9]/);
 });
 test("even pacing must be recomputed at locked time", async () => {
-  const even = [payload.replace('"fast"', '"even"'), 4000, 4000, 0, null, null];
+  const even = [
+    4000,
+    4000,
+    0,
+    null,
+    null,
+    ...fields.slice(0, 5),
+    "even",
+    ...fields.slice(6),
+  ];
   assert.equal((await run(even, 1000, even)).reason, "pacing");
 });
 test("locked scan can change the winner after row 500 and releases the previous head", async () => {
@@ -92,17 +90,18 @@ test("locked scan can change the winner after row 500 and releases the previous 
       if (sql.includes("with eligible")) {
         let offset = 0;
         const entries = Array.from({ length: 502 }, (_, i) => [
-          JSON.stringify({
-            ...JSON.parse(payload),
-            id: String(i),
-            priority: i === (scans ? 501 : 500) ? 10 : 1,
-            cpm: i === 501 ? 90 : 100,
-          }),
           0,
           0,
           0,
           null,
           null,
+          String(i),
+          ...fields.slice(1, 6),
+          i === (scans ? 501 : 500) ? 10 : 1,
+          10000,
+          10000,
+          i === 501 ? 90 : 100,
+          2,
         ]);
         scans++;
         return {

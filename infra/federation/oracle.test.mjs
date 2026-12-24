@@ -12,6 +12,22 @@ import {
 } from "./.compiled/apps/api/ads/house-store.js";
 import { transaction } from "./.compiled/apps/api/ads/db.js";
 import { randomUUID } from "node:crypto";
+const fields = {
+  name: "Orbita",
+  publisher: "PP",
+  placement: "pre",
+  category: "science",
+  content: "orbita",
+  start: "2030-01-01T00:00:00.000Z",
+  end: "2030-02-01T00:00:00.000Z",
+  priority: 1,
+  cpm: 2000,
+  budget: 100000,
+  daily: 20000,
+  pace: "even",
+  cap: 1,
+  url: "https://pp.example/test",
+};
 test("Oracle campaign owners scope every direct, historical and locked read", async (t) => {
   t.after(await isolatedOracle());
   await transaction((c) =>
@@ -22,6 +38,25 @@ test("Oracle campaign owners scope every direct, historical and locked read", as
   await transaction((c) =>
     c.execute("insert into house_campaign(id,version) values ('legacy',1)"),
   );
+  const legacy = {
+    ...fields,
+    id: "legacy",
+    version: 1,
+    spot: null,
+    actor: "actor",
+    author: "actor",
+    updated: fields.start,
+    status: "draft",
+  };
+  await transaction(async (c) => {
+    await c.execute(
+      "create table house_revision(campaign_id varchar2(36) references house_campaign(id),version number not null,spot_id varchar2(36),payload clob not null check(payload is json),primary key(campaign_id,version))",
+    );
+    await c.execute(
+      "insert into house_revision values ('legacy',1,null,:data)",
+      { data: JSON.stringify(legacy) },
+    );
+  });
   await migrateHouse();
   await migrateHouse();
   assert.equal(
@@ -35,11 +70,11 @@ test("Oracle campaign owners scope every direct, historical and locked read", as
     ),
     "pp-solutions",
   );
-  const a = await createHouse({ name: "A" }, "actor", "a");
-  const b = await createHouse({ name: "B" }, "actor", "b");
+  const a = await createHouse({ ...fields, name: "A" }, "actor", "a");
+  const b = await createHouse({ ...fields, name: "B" }, "actor", "b");
   assert.deepEqual(await listHouse(0, 20, undefined, "a"), [a]);
   assert.deepEqual(await listHouse(0, 20, undefined, "b"), [b]);
-  assert.deepEqual(await listHouse(0, 20), []);
+  assert.deepEqual(await listHouse(0, 20), [legacy]);
   await updateHouse(
     a.id,
     1,
@@ -127,8 +162,8 @@ test("real HTTP session is single-use, tenant scoped and revocable", async (t) =
     .find((r) => r.ok)
     .headers.get("set-cookie")
     .split(";")[0];
-  const a = await createHouse({ name: "A" }, "actor", "a");
-  const b = await createHouse({ name: "B" }, "actor", "b");
+  const a = await createHouse({ ...fields, name: "A" }, "actor", "a");
+  const b = await createHouse({ ...fields, name: "B" }, "actor", "b");
   assert.deepEqual(
     await (await send("campaigns?tenant=b", undefined, cookie)).json(),
     [a],
@@ -139,7 +174,7 @@ test("real HTTP session is single-use, tenant scoped and revocable", async (t) =
       404,
     );
   for (let i = 0; i < 5; i++) {
-    await createHouse({ name: "A" + i }, "actor", "a");
+    await createHouse({ ...fields, name: "A" + i }, "actor", "a");
     await updateHouse(
       a.id,
       i + 1,

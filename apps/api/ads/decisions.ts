@@ -1,3 +1,4 @@
+import { enforceLedger } from "./ledger-integrity.js";
 import { oracleMillis } from "./clock.js";
 import { migrateBalances } from "./balances.js";
 import { migrateReporting } from "./reporting.js";
@@ -18,7 +19,7 @@ import { verify } from "../../../packages/contracts/sign.js";
 import { transaction, withConnection } from "./db.js";
 import { choose, reserve, migrateHolds } from "./reservations.js";
 
-export function migrateDecisions() {
+export function migrateDecisions(ledgerStart?: Date) {
   return transaction(async (c) => {
     await c.execute(`create table if not exists ad_choice (
  occurrence varchar2(36) primary key,
@@ -28,6 +29,7 @@ export function migrateDecisions() {
  created_at timestamp with time zone default systimestamp not null)`);
     await migrateHolds(c);
     await migrateLedger(c);
+    await enforceLedger(c, ledgerStart);
     await migrateReporting(c);
     await migrateBalances(c);
   });
