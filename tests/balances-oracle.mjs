@@ -198,7 +198,14 @@ test("backfill, deltas, expiry, retry and historical corrections", async (t) => 
           assert.equal((await get(foreign, reviewer)).status, 404);
           const result = await get(id, reviewer);
           assert.equal(result.status, 200);
-          assert.equal((await result.json()).freshness, "pending");
+          const empty = await result.json();
+          assert.equal(empty.freshness, "fresh");
+          assert.equal(empty.campaign, id);
+          assert.equal(empty.reconciled, true);
+          assert.equal(empty.holds, 0);
+          assert.equal(empty.mismatches, 0);
+          assert.equal(empty.spentMicros, 0);
+          assert.equal(empty.expectedMicros, 0);
         } finally {
           await app.close();
         }
