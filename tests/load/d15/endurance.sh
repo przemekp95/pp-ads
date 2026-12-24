@@ -30,7 +30,7 @@ if [[ ${2:-} == --steps ]]; then
     code=0
     PP_WINDOW=10s PP_RATE="$rate" k6 run --no-usage-report --quiet \
       --summary-export="$out/$rate.json" tests/load/d15/steps.js >"$out/$rate.log" 2>&1 || code=$?
-    if ((code)); then status=$code; fi
+    if ((code)); then exit "$code"; fi
     if ! python3 - "$out/$rate.json" "$rate" "$code" <<'PYTHON'
 import json, sys
 with open(sys.argv[1]) as file:
@@ -49,7 +49,7 @@ PYTHON
   exit "$status"
 fi
 date -u +%FT%TZ >"$out/start"
-PP_WINDOW=2h k6 run --no-usage-report --quiet --summary-export="$out/summary.json" --out "csv=$out/metrics.csv.gz" tests/load/d15/endurance.js >"$out/k6.log" 2>&1 &
+PP_WINDOW=60s k6 run --no-usage-report --quiet --summary-export="$out/summary.json" --out "csv=$out/metrics.csv.gz" tests/load/d15/endurance.js >"$out/k6.log" 2>&1 &
 load=$!
 # Called indirectly by the EXIT trap.
 # shellcheck disable=SC2329

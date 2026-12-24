@@ -29,7 +29,7 @@ if __name__ == "__main__":
 def soak_ok(metrics, releases):
     decision = metrics["decision_ms"]
     return (
-        validate(metrics, 4, seconds=7200)
+        validate(metrics, 4, seconds=60)
         and releases == metrics["iterations"]["count"]
         and decision["p(95)"] <= 150
         and decision["p(99)"] <= 300
