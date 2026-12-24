@@ -17,7 +17,6 @@ try {
   const runs = 3;
   const start = Number(process.argv[4] ?? 1);
   assert.ok(Number.isInteger(start) && start >= 1 && start <= runs);
-  let failures = 0;
   for (let run = start; run <= runs; run++) {
     const page = await browser.newPage();
     const started = Date.now();
@@ -93,7 +92,6 @@ try {
         }),
       );
     } catch (error) {
-      failures++;
       console.log(
         JSON.stringify({
           run,
@@ -105,11 +103,11 @@ try {
           failure: error.name,
         }),
       );
+      throw error;
     } finally {
       await page.close();
     }
   }
-  assert.equal(failures, 0);
 } finally {
   await browser.close();
 }
