@@ -20,7 +20,7 @@ class Completeness(unittest.TestCase):
                     checks=dict(passes=passes, fails=0),
                     http_req_failed=dict(value=failed),
                     dropped_iterations=dict(count=0),
-                    decision_ms={"p(95)": 50},
+                    decision_ms={"p(95)": 50, "p(99)": 100, "max": 150},
                 )
                 self.assertEqual(validate(data, 1), ok)
 
@@ -38,6 +38,7 @@ class Completeness(unittest.TestCase):
         self.assertFalse(soak_ok(metrics, 239))
         for key in metrics["decision_ms"]:
             metrics["decision_ms"][key] += 1
+            self.assertFalse(validate(metrics, 8), key)
             self.assertFalse(soak_ok(metrics, 240))
             metrics["decision_ms"][key] -= 1
         metrics["iterations"]["count"] = 239

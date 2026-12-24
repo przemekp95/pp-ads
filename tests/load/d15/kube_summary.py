@@ -11,7 +11,9 @@ def validate(metrics, rate, seconds=30):
         and metrics["http_req_failed"]["value"] == 0
         and metrics["checks"]["fails"] == 0
         and metrics.get("dropped_iterations", {}).get("count") == 0
-        and metrics["decision_ms"]["p(95)"] <= 300
+        and metrics["decision_ms"]["p(95)"] <= 150
+        and metrics["decision_ms"]["p(99)"] <= 300
+        and metrics["decision_ms"]["max"] <= 400
     )
 
 
@@ -22,16 +24,11 @@ if __name__ == "__main__":
           data.get("dropped_iterations", {}).get("count", "missing"),
           *(round(data["decision_ms"][key], 2) for key in ("p(50)", "p(95)", "p(99)", "max")),
           *sys.argv[4:])
-    if not validate(data, int(sys.argv[2])):
+    if int(sys.argv[3]):
+        sys.exit(int(sys.argv[3]))
+    if not validate(data, int(sys.argv[2]), seconds=60 if sys.argv[4:] == ["60s"] else 30):
         sys.exit(1)
 
 
 def soak_ok(metrics, releases):
-    decision = metrics["decision_ms"]
-    return (
-        validate(metrics, 4, seconds=60)
-        and releases == metrics["iterations"]["count"]
-        and decision["p(95)"] <= 150
-        and decision["p(99)"] <= 300
-        and decision["max"] <= 400
-    )
+    return validate(metrics, 4, seconds=60) and releases == metrics["iterations"]["count"]

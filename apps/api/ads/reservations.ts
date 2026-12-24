@@ -169,7 +169,10 @@ export async function reserve(
   if (!result.fill || !hold) throw Error("Missing priced decision");
   const { micros, stamp } = hold;
   await c.execute(
-    `insert into ad_hold(occurrence,campaign_id,version,micros,day_key,session_id,created_ms,expires_ms) values (:occ,:campaign,:v,:micros,:dayKey,:sid,:stamp,:expires)`,
+    `begin
+    insert into ad_hold(occurrence,campaign_id,version,micros,day_key,session_id,created_ms,expires_ms) values (:occ,:campaign,:v,:micros,:dayKey,:sid,:stamp,:expires);
+    insert into ad_outbox(occurrence,event_type,created_ms) values (:occ,'reserved',:stamp);
+    end;`,
     {
       occ: context.occurrence,
       campaign: result.campaign,
@@ -180,10 +183,6 @@ export async function reserve(
       stamp,
       expires: context.expires,
     },
-  );
-  await c.execute(
-    "insert into ad_outbox(occurrence,event_type,created_ms) values (:occ,'reserved',:stamp)",
-    { occ: context.occurrence, stamp },
   );
 }
 

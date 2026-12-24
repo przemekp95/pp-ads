@@ -33,23 +33,36 @@ function post(port, path, body) {
     redirects: 0,
   });
 }
+// Fail a check instead of losing the iteration to a JSON parsing exception.
+function body(response) {
+  if (response.status !== 201) return null;
+  try {
+    return response.json();
+  } catch {
+    return null;
+  }
+}
 export default function () {
   const ticket = post(4322, "stream/break", '{"vp9":true}');
-  if (!check(ticket, { issued: (r) => r.status === 201 })) return;
+  if (!check(ticket, { issued: (r) => body(r) !== null })) return;
   const choice = post(4321, "decisions", ticket.body);
   decision.add(choice.timings.duration);
+  const ad = body(choice);
   if (
     !check(choice, {
-      filled: (r) => r.status === 201 && r.json("fill") === true,
+      filled: () =>
+        ad?.fill === true &&
+        typeof ad.campaign === "string" &&
+        ad.campaign.length > 0,
     })
   )
     return;
   const release = post(4321, "decisions/release", ticket.body);
+  const receipt = body(release);
   check(release, {
-    released: (r) =>
-      r.status === 201 &&
-      r.json("campaign") === choice.json("campaign") &&
-      r.json("state") === "released" &&
-      r.json("reconciled") === true,
+    released: () =>
+      receipt?.campaign === ad.campaign &&
+      receipt.state === "released" &&
+      receipt.reconciled === true,
   });
 }

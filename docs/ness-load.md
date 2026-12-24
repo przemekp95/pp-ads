@@ -41,3 +41,27 @@ W lokalnym teście wariantów `node --import tsx tests/ness-pool.mjs` uruchamia 
 | A | 0,58 | 133,51 | 1,70 |
 
 Samo ustawienie min 6 w pierwszym eksperymencie dawało zero otwartych sesji natychmiast po createPool i do 140,31 ms przy pierwszym pobraniu. Dlatego dedykowany proces Ads czeka na wszystkie sesje przed nasłuchem. Przy awarii zwalnia pobrane sesje i nie zgłasza gotowości. Dwie repliki Ads utrzymają 12 sesji, dodatkowa podczas aktualizacji może chwilowo podnieść tę liczbę do 18. Stream i inne procesy mają osobne pule. Wariant wspólnego demo zachowuje min 1. Wycofanie przez powrót do poprzedniego obrazu. Nie zmieniono trwałości zapisu ani progów. Przerwana próba korzystała z wcześniejszego obrazu.
+
+## Kolejne stopnie i poprawka zapisu rezerwacji · 24.12.2026 UTC
+
+W prywatnym K3s przez oba ClusterIP wykonano 30 s na stopień z 24 VU. HPA Ads odnotował 1 i 2 repliki, Stream jedną. Obraz Ads ness-ca9d76d, dotychczasowy Stream hpa-0fa25a57. Wszystkie 6337 cykli zakończone, brak błędów i pominięć. Stan księgi wzrósł z 88 408 do 94 745 uzgodnionych zwolnień za zero. Oddzielny przebieg na obrazie p62-b27dc937f4 zawierał skompilowany moduł rezerwacji na tej samej bazie obrazu Ads i nowy walidator. Dwie repliki Ads, 1921 cykli, zero błędów i pominięć, stan 96 666. Po próbach przywrócono obraz replica-d4d460cc w VM.
+
+| Ads | Cykle/s | Cykle | p50 ms | p95 ms | p99 ms | Maks. ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ca9d76d | 1 | 30 | 17.57 | 56.44 | 174.19 | 219.19 |
+| ca9d76d | 2 | 60 | 10.19 | 19.56 | 32.26 | 46.08 |
+| ca9d76d | 4 | 121 | 9.87 | 17.62 | 18.86 | 129.63 |
+| ca9d76d | 8 | 241 | 9.37 | 16.92 | 17.7 | 18.7 |
+| ca9d76d | 12 | 361 | 8.57 | 10.51 | 14.21 | 126.88 |
+| ca9d76d | 16 | 480 | 8.68 | 11.3 | 12.88 | 22.68 |
+| ca9d76d | 24 | 721 | 8.52 | 10.02 | 11.39 | 13.76 |
+| ca9d76d | 32 | 961 | 8.0 | 9.77 | 10.62 | 18.04 |
+| ca9d76d | 48 | 1441 | 7.72 | 9.71 | 11.61 | 26.05 |
+| ca9d76d | 64 | 1921 | 7.44 | 11.16 | 31.88 | 59.67 |
+| p62-b27dc937f4 | 64 | 1921 | 7.44 | 9.52 | 10.89 | 42.92 |
+
+W nowej wersji jeden blok PL/SQL zapisuje AD_HOLD i AD_OUTBOX przed COMMIT. Wymuszenie błędu drugiego zapisu wycofało decyzję. Uruchom po buildzie i przygotowaniu syntetycznych mediów przez `node tests/reservations.mjs --isolated`. Test z jednorazową bazą potwierdza jedno zdarzenie przy 100 konkurentach. Dla 1 i 8 kampanii odpowiednio 2,47 i 4,05 ms w 7 wywołaniach sterownika (wcześniej 8). Nie zmniejszono liczby operacji biznesowych. W drugiej próbie z 4 sesjami i 100 równoległymi żądaniami p95 oczekiwania na sesję wyniosło 133,45 ms. To inny profil od 6 przygotowanych sesji Ads.
+
+Podczas 30 s próby po zmianie oraz sąsiednich odczytów, 3881 oczekiwań log file sync trwało łącznie 5,946 s, 3890 log file parallel write 5,747 s, 27 oczekiwań na blokady TX 0,118 s. Czasy całej instancji nakładają się. V$SQL_PLAN pokazał skany zakresowe AD_HOLD_CONTACTS, AD_HOLD_BALANCE i AD_HOLD_DUE. Pojedyncza para prób przy innym stanie historii, HPA i I/O nie dowodzi usunięcia skoków redo. Zachowano trwałość zapisu i progi. Bramka produkcyjna #62 otwarta.
+
+Walidatory obu środowisk sprawdzają kompletność oraz p95 ≤ 150, p99 ≤ 300, maksimum ≤ 400 ms. Kod generatora trafia do pliku statusu przed oceną JSON. Test ujemny 10 s z brakującym identyfikatorem kampanii w obu odpowiedziach wcześniej przeszedł 123 kontrole. Po poprawce k6 przerwał próbę z kodem 99. JMeter zatrzymuje test po błędzie próbki, Chromium przerywa serię po pierwszym nieudanym seansie.

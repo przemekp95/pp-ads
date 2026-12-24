@@ -25,7 +25,6 @@ sample() {
   "${k[@]}" get hpa,pods -o wide
 }
 sample >"$out/hpa-pods.log"
-status=0
 for rate in "${rates[@]}"; do
   code=0
   start=$(stamp)
@@ -51,9 +50,7 @@ for rate in "${rates[@]}"; do
       echo "Incomplete diagnostic logs for $rate/s" >&2
     fi
   fi
-  if ((code)); then status=$code; fi
+  echo "$code" >"$out/steps-$rate.status"
   python3 -B kube_summary.py "$json" "$rate" "$code" "$start" "$end" | tee -a "$out/summary.txt"
-  if ((code)); then exit "$code"; fi
   sleep 3
 done
-exit "$status"

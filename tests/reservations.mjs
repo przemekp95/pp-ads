@@ -93,13 +93,19 @@ async function measure(n) {
       ms: performance.now() - start,
       bytes: JSON.stringify(result).length,
     });
-    assert.equal(queries, 8);
+    assert.equal(queries, 7);
     return queries;
   } finally {
     spy.mock.restore();
   }
 }
-await connect();
+const isolated = process.argv.includes("--isolated");
+const close = isolated
+  ? await (await import("../infra/federation/oracle.mjs")).isolatedOracle()
+  : async () => db.getPool().close(0);
+if (isolated)
+  process.env.ISSUER_KEY = randomUUID().replaceAll("-", "").repeat(2);
+else await connect();
 try {
   await migrateHouse();
   await migrateDecisions();
@@ -110,13 +116,16 @@ try {
     db.Connection.prototype,
     "execute",
     function (sql, ...args) {
-      if (sql.startsWith("insert into ad_outbox"))
-        throw Error("outbox failure");
+      if (sql.includes("insert into ad_outbox"))
+        sql = sql.replace(
+          "insert into ad_outbox",
+          "raise_application_error(-20066,'outbox failure'); insert into ad_outbox",
+        );
       return real.call(this, sql, ...args);
     },
   );
   try {
-    await assert.rejects(api.select(fail), /outbox failure/);
+    await assert.rejects(api.select(fail), /ORA-20066: outbox failure/);
   } finally {
     fault.mock.restore();
   }
@@ -292,6 +301,6 @@ try {
     for (const h of ids.values())
       if (h.status === "running") await change(h, "end");
   } finally {
-    await db.getPool().close(0);
+    await close();
   }
 }
