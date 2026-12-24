@@ -3,6 +3,7 @@ set -eu
 
 actionlint
 bash -n scripts/kube-io.sh
+bash -n scripts/kube-oracle-cpu.sh
 bash -n tests/load/d15/io-check.sh
 bash -n tests/load/d15/kube-soak.sh
 bash -n tests/load/d15/kube-steps.sh

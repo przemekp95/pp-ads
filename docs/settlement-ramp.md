@@ -99,3 +99,30 @@ PP_DEMO had 6 sessions per pod in both arms. Stream allows up to 4 per pod on de
 | 352 | stopped | 97.36 / 109.23 (45 missed, failed) |
 
 No HTTP failures in either post-change ramp. No sampled long buffer wait on the head, although global buffer waits still increased. At 320/s TX waits rose by 13.481 session-seconds in the aborted HPA step and 35.631 in the full fixed step. Different durations preclude comparing those totals directly. A single sequential pair cannot attribute the difference to HPA. After all attempts and the probe, 33,415 holds matched 33,347 debits and 68 releases. All totals agreed at 666,940,000 micro-PLN. The sustained acceptance criteria remain open.
+
+## Short arrival-rate regression at 320 and 352 cycles/s (#62)
+
+The original failed steps both logged insufficient VUs at the cap of 64. One VU performs four sequential HTTP calls including the duplicate. For 64 clients, 320/s and 352/s allow 200 and 181.82 ms of mean cycle time respectively at full utilization. Bursts can occupy every client even with a lower mean. The observed completed-cycle p95 values were 194.38 and 247.63 ms. Never infer saturation from p95 alone. Missed starts never reached Ads.
+
+### Controls and limitations
+
+- On the 4-vCPU guest the fixed repeat at 320/s missed 23 starts with 8.701 aggregate TX wait seconds and no Oracle cgroup throttle periods. A separate HPA experiment with 96 VUs and a shorter warm-up missed 71 starts at 320/s. Adding clients did not reliably resolve queueing. To reproduce only that diagnostic use PP_HEADROOM=1 on the disposable three-placement 64-VU ramp. It preallocates 96 clients. Leave it unset for comparisons.
+- With 8 vCPUs and the default 2-CPU Oracle quota, HPA passed 320/s but missed 82 starts at 352/s. Oracle CPU throttling rose from 1 of 122 periods to 16 of 118, TX waits from 0.044 to 6.515 session-seconds. CPU counters bracket the load and snapshots. A temporary 10 ms quota period failed warm-up at 240/s during high guest steal time. Restored 100 ms. Restricting QEMU to a shared host cache domain still missed 73 at 352/s. Restored host process affinity.
+- Constraining the database container to two guest CPUs keeps its parallelism within its quota. This reduces the risk of using a period's allowance early and stalling a lock holder. All twelve measured steps below had zero additional throttled periods. CPU contention and transaction queues remain possible. The control failures had multiple causes and different machine histories.
+
+### Reproduce on a disposable guest
+
+Use the matched-pool fixture above, changing QEMU to 8 vCPUs and keeping 8 GiB. Keep Oracle Free at 200000/100000 microseconds, the standard application images with HOUSE_HEAD_VERSION, both services at two ready pods, Ads 12 sessions and Stream up to 8. Copy scripts/kube-oracle-cpu.sh into a private directory on the guest. As lab on pp-hpa, export PP_DISPOSABLE=pp-hpa, run `bash kube-oracle-cpu.sh apply` then `bash kube-oracle-cpu.sh check`. Only the disposable Oracle container is restricted to vCPUs 6–7. Other workloads may share them. No host reservation. Recheck after each series. A pod replacement invalidates the run. For rollback use `bash kube-oracle-cpu.sh revert` from the same directory. It restores the effective 0–7 set explicitly. Destroy the guest to clear the override entirely.
+
+Run HPA, fixed, fixed, HPA, then revert and reapply before fixed and HPA. Set PP_MIX=three, unset PP_HEADROOM. Use `./kube-settle.sh fresh-directory step RATE 64` with a separate directory for each rate. Warm each series at 96 then 240, measure at 320 then 352. Stop on failure. Each step offers 10 s of traffic. Compare cgroup cpu.stat nr_throttled deltas, V$SYSTEM_EVENT TX waits, pod readiness, Oracle sessions and ledger deltas. HPA stays at two ready replicas during measurement. This excludes the scale-up interval.
+
+| Order | Mode | 320/s decision p95 / p99 ms | 352/s decision p95 / p99 ms |
+|---|---|---|---|
+| 1 | HPA | 10.63 / 14.18 | 22.00 / 41.48 |
+| 2 | Fixed | 10.43 / 16.03 | 13.39 / 24.59 |
+| 3 | Fixed | 10.78 / 15.77 | 15.58 / 23.73 |
+| 4 | HPA | 12.14 / 18.65 | 15.74 / 25.10 |
+| 5 | Fixed | 17.46 / 27.85 | 17.10 / 25.87 |
+| 6 | HPA | 10.49 / 16.55 | 16.16 / 27.41 |
+
+All 40,328 measured cycles passed, including one replay each, with zero skipped starts or HTTP errors. The eight-vCPU guest including controls, warm-ups and probes reconciled 80,183 holds, 80,131 debits, 52 releases and 1,602,620,000 micro-PLN across ledger, daily, balance and report. The separate four-vCPU guest reconciled 5,555 holds, 5,491 debits and 64 releases. No production capacity or sustainable viewer count follows from this short local test.
