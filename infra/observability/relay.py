@@ -28,6 +28,13 @@ class Relay(socketserver.StreamRequestHandler):
                 if len(matches) != 1:
                     return
                 lines.extend(matches)
+            if service == "ads":
+                for metric in ("claimed_total", "acked_total", "retried_total", "dead_total",
+                               "stale_total", "failed_batches_total", "snapshot_ok", "pending",
+                               "retry", "processing", "dead", "due_seconds"):
+                    matches = re.findall(rb"^pp_outbox_" + metric.encode() + rb" [0-9]+$", data, re.M)
+                    if len(matches) == 1:
+                        lines.extend(matches)
             self.wfile.write(b"\n".join(lines) + b"\n")
         except (OSError, http.client.HTTPException):
             return

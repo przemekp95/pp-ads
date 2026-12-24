@@ -215,7 +215,8 @@ test("isolated Oracle ledger", async (t) => {
           db.Connection.prototype,
           "execute",
           async function (sql, ...args) {
-            if (sql.includes("join ad_balance b")) throw Error("lost report");
+            if (sql.includes("from ad_hold h join ad_balance b"))
+              throw Error("lost report");
             return exec.call(this, sql, ...args);
           },
         );
@@ -224,6 +225,13 @@ test("isolated Oracle ledger", async (t) => {
         } finally {
           fault.mock.restore();
         }
+        await transaction(async (c) => {
+          const committed = await c.execute(
+            "select count(*) from ad_settlement where occurrence=:occ and result_state='spent'",
+            { occ: occurrence },
+          );
+          assert.deepEqual(committed.rows, [[1]]);
+        });
         // A replay of this committed debit is read-only, even while another
         // impression owns the campaign. Do not mask the lock with a timer.
         const writer = await db.getConnection();

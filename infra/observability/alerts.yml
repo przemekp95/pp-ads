@@ -9,3 +9,21 @@ groups:
           severity: warning
         annotations:
           summary: 'PP Ads nie odpowiada w profilu lokalnym'
+      - alert: PPOutboxDead
+        expr: pp_outbox_dead{job="pp-local"} > 0
+        for: 30s
+        labels: {severity: ticket}
+        annotations:
+          summary: 'PPOutboxDead • infra/observability/outbox.md'
+      - alert: PPOutboxOverdue
+        expr: pp_outbox_due_seconds{job="pp-local"} > 60
+        for: 30s
+        labels: {severity: ticket}
+        annotations:
+          summary: 'PPOutboxOverdue • infra/observability/outbox.md'
+      - alert: PPOutboxSnapshotFailed
+        expr: pp_outbox_snapshot_ok{job="pp-local"} == 0
+        for: 30s
+        labels: {severity: ticket}
+        annotations:
+          summary: 'PPOutboxSnapshotFailed • infra/observability/outbox.md'

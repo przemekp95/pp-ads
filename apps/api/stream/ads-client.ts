@@ -21,6 +21,9 @@ export class AdClient {
   @Post("confirm") confirm(@Body() body: unknown, @Res() response: Response) {
     return this.forward("/confirm", body, response);
   }
+  @Post("complete") complete(@Body() body: unknown, @Res() response: Response) {
+    return this.forward("/complete", body, response);
+  }
   @Post("release") release(@Body() body: unknown, @Res() response: Response) {
     return this.forward("/release", body, response);
   }
@@ -75,7 +78,7 @@ export async function boundedBody(
   return Buffer.concat(chunks, size);
 }
 
-type Op = "" | "/media" | "/confirm" | "/release" | "/report";
+type Op = "" | "/media" | "/confirm" | "/complete" | "/release" | "/report";
 export function callAds(path: Op, body: unknown) {
   const origin =
     process.env.PP_PROFILE === "local" && process.env.PP_BIND_POD === "1"

@@ -23,6 +23,10 @@ export async function expireReservations() {
           update ad_hold set state='released' where occurrence=item.occurrence;
           insert into ad_settlement(occurrence,result_state,debit_micros,recorded_ms)
             values(item.occurrence,'released',0,stamp);
+          insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
+          select e.kind||':'||item.occurrence,h.tenant_id,h.id,item.occurrence,e.kind,stamp
+          from house_campaign h cross join (select 'AdReservationExpired' kind from dual union all select 'SettlementRecorded' from dual) e
+          where h.id=campaign.id;
           remaining:=remaining-1;
         end loop;
         exit when remaining=0;
