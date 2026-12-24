@@ -6,12 +6,13 @@ umask 077
 k() { sudo -n k3s kubectl -n pp-d15 --request-timeout=15s "$@"; }
 [[ $(k get nodes -o name) == node/pp-hpa ]]
 out=${1:?new output directory}
+export PP_RAMP=0 PP_VUS=24
 case ${2:-} in
   warm) export PP_WINDOW=10s PP_RATE=4 ;;
+  step) export PP_RAMP=1 PP_VUS=${4:-24} PP_WINDOW=10s PP_RATE=${3:?rate required} ;;
   measure) export PP_WINDOW=60s PP_RATE=24 ;;
   *) exit 2 ;;
 esac
-export PP_VUS=24
 PP_ADS_IP=$(k get service pp-ads -o jsonpath='{.spec.clusterIP}')
 PP_STREAM_IP=$(k get service pp-stream -o jsonpath='{.spec.clusterIP}')
 [[ $PP_ADS_IP != "$PP_STREAM_IP" ]]

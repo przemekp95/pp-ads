@@ -224,7 +224,20 @@ test("isolated Oracle ledger", async (t) => {
         } finally {
           fault.mock.restore();
         }
-        const retry = await api.confirm(ticket);
+        // A replay of this committed debit is read-only, even while another
+        // impression owns the campaign. Do not mask the lock with a timer.
+        const writer = await db.getConnection();
+        let retry;
+        try {
+          await writer.execute(
+            "select id from house_campaign where id='proof' for update",
+          );
+          retry = await api.confirm(ticket);
+        } finally {
+          await writer.rollback();
+          await writer.close();
+        }
+        await assert.rejects(api.release(ticket), { status: 409 });
         assert.equal(retry.duplicate, true);
         assert.equal(retry.spentMicros, 40000);
         assert.equal(retry.count, 2);

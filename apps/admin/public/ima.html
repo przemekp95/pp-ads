@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="media-src blob:; object-src 'none'; base-uri 'none'"
+    />
+    <title>Google IMA</title>
+    <style>
+      body {
+        margin: 0;
+        background: #091427;
+      }
+      #ad {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="ad"></div>
+    <script>
+      if (parent !== window && window.origin === "null") {
+        const send = (event) => parent.postMessage(event, "*");
+        const fail = (e) =>
+          send(e?.getError?.()?.getErrorCode() === 303 ? "error303" : "error");
+        const script = document.createElement("script");
+        script.src = "https://imasdk.googleapis.com/js/sdkloader/ima3.js";
+        script.onerror = fail;
+        script.onload = () => send("ready");
+        window.addEventListener("message", function init(e) {
+          if (
+            e.source !== parent ||
+            !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.origin)
+          )
+            return;
+          window.removeEventListener("message", init);
+          try {
+            const ima = google.ima;
+            ima.settings.setLocale(e.data.lang);
+            const display = new ima.AdDisplayContainer(
+              document.querySelector("#ad"),
+            );
+            display.initialize();
+            const loader = new ima.AdsLoader(display);
+            const request = new ima.AdsRequest();
+            request.linearAdSlotWidth = innerWidth;
+            request.linearAdSlotHeight = innerHeight;
+            request.setAdWillAutoPlay(true);
+            request.setAdWillPlayMuted(true);
+            if (e.data.gam) {
+              request.adTagUrl =
+                "https://pubads.g.doubleclick.net/gampad/ads?iu=/21775744923/external/single_ad_samples&sz=640x480&cust_params=sample_ct%3Dredirecterror&ciu_szs=300x250%2C728x90&gdfp_req=1&output=vast&unviewed_position_start=1&env=vp&correlator=";
+            } else {
+              const url = URL.createObjectURL(e.data.spot);
+              request.adsResponse = e.data.xml
+                .replace(
+                  "[redacted]",
+                  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
+                )
+                .replace("[redacted]", "synthetic")
+                .replace("[redacted]", url);
+            }
+            loader.addEventListener(ima.AdErrorEvent.Type.AD_ERROR, fail);
+            loader.addEventListener(
+              ima.AdsManagerLoadedEvent.Type.ADS_MANAGER_LOADED,
+              (event) => {
+                try {
+                  if (e.data.gam) return fail();
+                  const manager = event.getAdsManager(
+                    document.createElement("video"),
+                  );
+                  manager.addEventListener(
+                    ima.AdErrorEvent.Type.AD_ERROR,
+                    fail,
+                  );
+                  for (const key of [
+                    "STARTED",
+                    "IMPRESSION",
+                    "FIRST_QUARTILE",
+                    "MIDPOINT",
+                    "THIRD_QUARTILE",
+                    "COMPLETE",
+                    "CONTENT_RESUME_REQUESTED",
+                  ]) {
+                    manager.addEventListener(ima.AdEvent.Type[key], () =>
+                      send(key),
+                    );
+                  }
+                  manager.init(innerWidth, innerHeight, ima.ViewMode.NORMAL);
+                  manager.setVolume(0);
+                  manager.start();
+                } catch {
+                  fail();
+                }
+              },
+            );
+            loader.requestAds(request);
+          } catch {
+            fail();
+          }
+        });
+        document.head.append(script);
+      }
+    </script>
+  </body>
+</html>

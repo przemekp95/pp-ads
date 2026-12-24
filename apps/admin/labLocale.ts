@@ -1,5 +1,12 @@
 export type Language = "pl" | "en";
 export const receipts = {
+  "IMA błąd 303": ["IMA error 303", "error"],
+  "IMA start": ["IMA start", "frame"],
+  "IMA emisja": ["IMA impression", "frame"],
+  "IMA 25%": ["IMA 25%", "frame"],
+  "IMA 50%": ["IMA 50%", "frame"],
+  "IMA 75%": ["IMA 75%", "frame"],
+  "IMA koniec": ["IMA complete", "frame"],
   "Pierwsza klatka": ["First frame", "frame"],
   Rezerwacja: ["Reservation", "reservation"],
   "Playlista HLS": ["HLS playlist", "playlist"],
