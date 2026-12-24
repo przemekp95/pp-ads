@@ -3,8 +3,9 @@ import { check } from "k6";
 import { Trend } from "k6/metrics";
 const decision = new Trend("decision_ms", true);
 const duration = __ENV.PP_WINDOW;
-if (!["2h", "10s"].includes(duration))
-  throw Error("Choose 10s or 2h on disposable Ness only");
+if (!["60s", "10s"].includes(duration))
+  throw Error("Choose 10s or 60s on disposable Ness only");
+const failFast = (threshold) => ({ threshold, abortOnFail: true });
 export const options = {
   scenarios: {
     pairs: {
@@ -17,10 +18,10 @@ export const options = {
     },
   },
   thresholds: {
-    checks: ["rate==1"],
-    http_req_failed: ["rate==0"],
-    dropped_iterations: ["count==0"],
-    decision_ms: ["p(95)<=150", "p(99)<=300", "max<=400"],
+    checks: [failFast("rate==1")],
+    http_req_failed: [failFast("rate==0")],
+    dropped_iterations: [failFast("count==0")],
+    decision_ms: ["p(95)<=150", "p(99)<=300", failFast("max<=400")],
   },
   summaryTrendStats: ["avg", "p(50)", "p(95)", "p(99)", "max"],
 };

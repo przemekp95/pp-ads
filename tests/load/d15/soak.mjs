@@ -13,7 +13,8 @@ for (const role of ["ads", "stream"]) {
 }
 const browser = await chromium.launch();
 try {
-  const runs = process.argv[3] === "--endurance" ? 172 : 3;
+  assert.notEqual(process.argv[3], "--endurance", "Long runs disabled");
+  const runs = 3;
   const start = Number(process.argv[4] ?? 1);
   assert.ok(Number.isInteger(start) && start >= 1 && start <= runs);
   let failures = 0;

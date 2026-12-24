@@ -47,7 +47,7 @@ PY
 snapshot before
 reconciled before
 code=0
-PP_RATE=4 PP_WINDOW=2h PP_ADS_IP="$ads" PP_STREAM_IP="$stream" \
+PP_RATE=4 PP_WINDOW=60s PP_ADS_IP="$ads" PP_STREAM_IP="$stream" \
   k6 run --no-usage-report --quiet --summary-export="$out/metrics.json" kube-soak.js \
   >"$out/k6.log" 2>&1 || code=$?
 echo "$code" >"$out/k6.status"

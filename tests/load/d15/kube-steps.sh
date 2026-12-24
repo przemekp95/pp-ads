@@ -53,6 +53,7 @@ for rate in "${rates[@]}"; do
   fi
   if ((code)); then status=$code; fi
   python3 -B kube_summary.py "$json" "$rate" "$code" "$start" "$end" | tee -a "$out/summary.txt"
+  if ((code)); then exit "$code"; fi
   sleep 3
 done
 exit "$status"
