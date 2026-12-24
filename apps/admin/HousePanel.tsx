@@ -197,7 +197,8 @@ function Settings({
 
 export function HousePanel() {
   const [token, setToken] = useState("");
-  const [rows, setRows] = useState<House[]>([]);
+  const [pageRows, setRows] = useState<House[]>([]);
+  const rows = pageRows.slice(0, limit);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   function resetFilters() {
@@ -244,7 +245,7 @@ export function HousePanel() {
   }
   function list(start: number, key = token) {
     return run(async () => {
-      const result = await request(key, `?limit=${limit}&offset=${start}`);
+      const result = await request(key, `?limit=${limit + 1}&offset=${start}`);
       setRows(await result.json());
       setOffset(start);
       setToken(key);
@@ -274,7 +275,7 @@ export function HousePanel() {
         setOffset(0);
         setRows([next]);
         try {
-          const first = await request(token, `?limit=${limit}&offset=0`);
+          const first = await request(token, `?limit=${limit + 1}&offset=0`);
           setRows(await first.json());
         } catch {
           setError("Szkic zapisany. Odśwież listę kampanii.");
@@ -284,7 +285,7 @@ export function HousePanel() {
       setRows((old) =>
         item
           ? old.map((row) => (row.id === next.id ? next : row))
-          : [next, ...old].slice(0, limit),
+          : [next, ...old].slice(0, limit + 1),
       );
     });
   }
@@ -446,7 +447,7 @@ export function HousePanel() {
                     Poprzednia
                   </button>
                 )}
-                {rows.length === limit && (
+                {pageRows.length > limit && (
                   <button type="button" onClick={() => list(offset + limit)}>
                     Następna
                   </button>
