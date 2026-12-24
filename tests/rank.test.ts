@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { rank, type Candidate } from "../apps/api/ads/rank.js";
@@ -156,3 +157,37 @@ test("internal rejection reasons isolate one eligibility condition", () => {
     "daily",
   );
 });
+
+for (const size of [1, 10, 100, 500]) {
+  test(`rank keeps a linear priority-read budget for ${size} tied campaigns`, () => {
+    let reads = 0;
+    const rows = Array.from({ length: size }, (_, i) => ({
+      ...candidate,
+      house: {
+        ...house,
+        id: `campaign-${i}`,
+        get priority() {
+          reads++;
+          return house.priority;
+        },
+      },
+    }));
+    const digest = (id: string) =>
+      createHash("sha256")
+        .update(context.occurrence + id)
+        .digest("hex");
+    const winner = rows.reduce((best, row) =>
+      digest(row.house.id) < digest(best.house.id) ? row : best,
+    );
+    for (const input of [rows, [...rows].reverse()]) {
+      reads = 0;
+      const { result } = rank(context, input, 1500);
+      assert.deepEqual(result, { ...fill, campaign: winner.house.id });
+      // One comparison with the running winner, two priority reads per pair.
+      assert.ok(
+        reads <= 2 * (size - 1),
+        `${reads} priority reads for ${size} rows`,
+      );
+    }
+  });
+}
