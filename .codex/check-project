@@ -21,3 +21,12 @@ npm --prefix infra/cdk ci --ignore-scripts --no-audit --no-fund
 bash scripts/verify-aws.sh
 npm --prefix infra/federation ci --ignore-scripts --no-audit --no-fund
 npm --prefix infra/federation test
+bash -n infra/fast/prepare.sh
+bash -n infra/fast/recover.sh
+bash -n infra/mediacms/smoke.sh
+bash -n infra/ffplayout/run.sh
+bash -n infra/ffplayout/test.sh
+bash -n scripts/ness.sh
+npm --prefix infra/fast ci --ignore-scripts --no-audit --no-fund
+npm --prefix infra/fast audit --audit-level=low
+node --test infra/fast/channel.test.mjs infra/mediacms/adapter.test.mjs

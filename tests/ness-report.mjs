@@ -42,7 +42,17 @@ try {
     const first = Number(process.argv[2]) === 6;
     for (const [name, count, released] of [
       ["Demo pre-roll", first ? 2 : 4, 0],
-      ["Demo mid-roll", first ? 2 : 3, 0],
+      [
+        "Demo mid-roll",
+        first
+          ? 2
+          : process.argv[2] === "14"
+            ? 6
+            : process.argv[2] === "13"
+              ? 5
+              : 3,
+        0,
+      ],
       ["Demo post-roll", first ? 2 : 4, 0],
       ["Ledger proof", 1, 1],
     ]) {
