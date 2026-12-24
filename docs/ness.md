@@ -23,7 +23,7 @@ Przygotuj pokaz kilka minut wcześniej. Poczekaj na końcowy komunikat Open. Bez
 
 ## Dodatkowe dowody
 
-Osobne uruchomienie `PP_MEASURE=1 bash scripts/ness.sh` po zatrzymaniu pokazu dokłada 21 zwolnień do pomiaru raportu po sprawdzeniu salda. Potrzebne lokalne obrazy z infra/observability/verify.sh. Prometheus i Grafana monitorują trzy lokalne usługi przez czas próby w osobnej sieci. Wiersze READY, DOWN i RECOVERED mają pokazać kolejno 0, 1 i 0 aktywnych alarmów. Program sprawdza również 100 niezależnych śladów HTTP. W trakcie --show można uruchomić `bash tests/load/d15/run.sh` po przygotowaniu JMeter według docs/load-d15.md.
+Po zatrzymaniu pokazu uruchom `PP_MEASURE=1 bash scripts/ness.sh` lub po przygotowaniu PP TV `PP_MEASURE=1 PP_FAST=1 bash scripts/ness.sh`. Pomiar kosztu raportu dodaje 21 zwolnionych rezerwacji pre-roll dopiero po wszystkich kontrolach księgi. W profilu łączonym obserwuj kolejno uzgodnienie 11 emisji AVOD, 13 po dwóch widzach, 14 po powrocie Ads i na końcu wynik puli. Osobna próba księgi jest poza tymi liczbami. Monitoring kończy się przed próbą PP TV. Potrzebne lokalne obrazy z infra/observability/verify.sh. Prometheus i Grafana monitorują trzy lokalne usługi przez czas próby w osobnej sieci. Wiersze READY, DOWN i RECOVERED mają pokazać kolejno 0, 1 i 0 aktywnych alarmów. Program sprawdza również 100 niezależnych śladów HTTP. W trakcie --show można uruchomić `bash tests/load/d15/run.sh` po przygotowaniu JMeter według docs/load-d15.md.
 
 ## Granice pokazu
 

@@ -91,7 +91,6 @@ clean_node tests/plsql.mjs >"$dir/plsql.txt"
 clean_node tests/ness-balance.mjs
 clean_node tests/ness-report.mjs 11
 if [[ ${PP_MEASURE:-0} == 1 ]]; then
-  clean_node tests/receipt-cost.mjs
   wait "$monitor"
   monitor=
   grep -E '^(READY|DOWN|RECOVERED|Grafana)' "$dir/monitor.log"
@@ -107,6 +106,10 @@ if [[ ${PP_FAST:-0} == 1 ]]; then
   clean_node tests/ness-report.mjs 13
   source infra/fast/recover.sh
   echo 'PP TV http://127.0.0.1:18921/'
+fi
+# The cost probe creates 21 released pre-roll holds. Keep it after every ledger assertion.
+if [[ ${PP_MEASURE:-0} == 1 ]]; then
+  clean_node tests/receipt-cost.mjs
 fi
 if [[ ${1:-} == --show ]]; then
   echo 'Open http://127.0.0.1:4322/#lab or http://127.0.0.1:4322/#lab-hls; Ctrl+C to stop.'
