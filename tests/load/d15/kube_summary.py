@@ -57,3 +57,11 @@ def settled_ok(metrics, before, after, rate, seconds):
         and after[0] - before[0] == metrics["iterations"]["count"]
         == metrics["confirmed"]["count"] == metrics["deduped"]["count"]
     )
+
+
+def mix_ok(before, after, cycles):
+    """Single k6 instance, iterationInTest starts at zero in each step."""
+    return len(before) == len(after) == 3 and all(
+        a >= 0 and b - a == (cycles + 2 - i) // 3
+        for i, (a, b) in enumerate(zip(before, after))
+    )

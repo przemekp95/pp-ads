@@ -95,7 +95,7 @@ async function candidates(
  where json_value(r.payload,'$.status')='running'
  order by h.id fetch first 501 rows only
  ), totals as (
- select a.campaign_id,sum(a.micros) used_total,
+ select /*+ leading(e a) use_nl(a) index(a ad_hold_balance) */ a.campaign_id,sum(a.micros) used_total,
  sum(case when a.day_key=:today then a.micros else 0 end) used_day
  from ad_hold a join eligible e on e.id=a.campaign_id where ${held} group by a.campaign_id)
  select e.payload,nvl(t.used_total,0)+nvl(l.spent_micros,0),nvl(t.used_day,0)+nvl(d.spent_micros,0),

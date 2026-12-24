@@ -42,8 +42,12 @@ function body(response) {
     return null;
   }
 }
-export function reserve() {
-  const ticket = post(4322, "stream/break", '{"vp9":true}');
+export function reserve(placement) {
+  const ticket = post(
+    4322,
+    "stream/break",
+    JSON.stringify({ vp9: true, placement }),
+  );
   if (!check(ticket, { issued: (r) => body(r) !== null })) return;
   const choice = post(4321, "decisions", ticket.body);
   decision.add(choice.timings.duration);
