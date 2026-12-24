@@ -3,11 +3,11 @@ import json
 import sys
 
 
-def validate(metrics, rate, seconds=30):
+def validate(metrics, rate, seconds=30, requests_per_cycle=3):
     cycles = metrics["iterations"]["count"]
     return (
         rate * seconds <= cycles <= rate * seconds + 1
-        and metrics["checks"]["passes"] == metrics["http_reqs"]["count"] == 3 * cycles
+        and metrics["checks"]["passes"] == metrics["http_reqs"]["count"] == requests_per_cycle * cycles
         and metrics["http_req_failed"]["value"] == 0
         and metrics["checks"]["fails"] == 0
         and metrics.get("dropped_iterations", {}).get("count") == 0
@@ -32,3 +32,21 @@ if __name__ == "__main__":
 
 def soak_ok(metrics, releases):
     return validate(metrics, 4, seconds=60) and releases == metrics["iterations"]["count"]
+
+
+def consistent(row):
+    """Dedicated ledger, one 20,000 micro-PLN debit per cycle."""
+    if len(row) != 10:
+        return False
+    n = row[0]
+    return n >= 0 and row == [n, n, n, *([n * 20000] * 4), n, 0, 0]
+
+
+def settled_ok(metrics, before, after, rate, seconds):
+    return (
+        validate(metrics, rate, seconds, requests_per_cycle=4)
+        and consistent(before)
+        and consistent(after)
+        and after[0] - before[0] == metrics["iterations"]["count"]
+        == metrics["confirmed"]["count"] == metrics["deduped"]["count"]
+    )

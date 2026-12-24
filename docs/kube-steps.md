@@ -43,3 +43,5 @@ PP_VUS=64 bash kube-steps.sh proba-192 192
 ```
 
 Każdy stopień trwa 30 s. Dostępne są 24 VU (domyślnie) i 64 VU. Porównuj serie z tą samą liczbą VU, stanem HPA i historią. Nie powtarzaj w pętli. Kod niezerowy oznacza koniec eskalacji. Zachowaj status i JSON także po przerwaniu. Odczytaj iteration_duration, vus, vus_max, pominięcia i liczbę kontroli. Każdy cykl to trzy żądania. Zweryfikuj różnicę liczników rezerwacji i zwolnień przed i po próbie. Po przerwaniu sprawdź ponownie po upływie TTL i cyklu wygaszania. Dodatkowe zwolnienia nie zmieniają nieudanego wyniku k6.
+
+[Porównanie stałej liczby replik z HPA przy potwierdzaniu i ponawianiu emisji](kube-settle.md)

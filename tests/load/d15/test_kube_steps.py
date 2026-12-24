@@ -48,3 +48,33 @@ class Completeness(unittest.TestCase):
         metrics["checks"]["passes"] = metrics["http_reqs"]["count"] = 720
         del metrics["dropped_iterations"]
         self.assertFalse(soak_ok(metrics, 240))
+
+
+class SettledCycles(unittest.TestCase):
+    def test_require_complete_traffic_and_exact_settlements(self):
+        from kube_summary import settled_ok
+
+        def snapshot(n):
+            return [n, n, n, *([n * 20000] * 4), n, 0, 0]
+
+        before, after = snapshot(41), snapshot(1482)
+        data = dict(
+            iterations=dict(count=1441), checks=dict(passes=5764, fails=0),
+            confirmed=dict(count=1441), deduped=dict(count=1441),
+            http_reqs=dict(count=5764), http_req_failed=dict(value=0),
+            dropped_iterations=dict(count=0),
+            decision_ms={"p(95)": 150, "p(99)": 300, "max": 400},
+        )
+        self.assertTrue(settled_ok(data, before, after, 24, 60))
+        for index in range(len(after)):
+            changed = after.copy()
+            changed[index] += 1
+            self.assertFalse(settled_ok(data, before, changed, 24, 60))
+            self.assertFalse(settled_ok(data, changed, after, 24, 60))
+        for key in ["confirmed", "deduped", "http_reqs", "iterations", "dropped_iterations"]:
+            self.assertFalse(settled_ok(data | {key: dict(count=1)}, before, after, 24, 60))
+        self.assertFalse(settled_ok(data, before, after, 32, 60))
+        self.assertFalse(settled_ok(data | {"decision_ms": dict(data["decision_ms"], max=401)},
+                                 before, after, 24, 60))
+        self.assertFalse(settled_ok(data, [], after, 24, 60))
+        self.assertFalse(settled_ok(data, before, after[:-1], 24, 60))
