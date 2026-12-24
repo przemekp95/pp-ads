@@ -27,3 +27,8 @@ groups:
         labels: {severity: ticket}
         annotations:
           summary: 'PPOutboxSnapshotFailed • infra/observability/outbox.md'
+      - alert: PPCampaignScanSlow
+        expr: increase(pp_campaign_choices_over_150ms_total{job="pp-local"}[1m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 'PPCampaignScanSlow • docs/decisions.md'

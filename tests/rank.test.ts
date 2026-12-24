@@ -191,3 +191,20 @@ for (const size of [1, 10, 100, 500]) {
     }
   });
 }
+
+test("do not compute tie breakers for lower priority campaigns", () => {
+  let loserReads = 0;
+  const loser = {
+    ...candidate,
+    house: {
+      ...house,
+      priority: 1,
+      get id() {
+        loserReads++;
+        return "loser";
+      },
+    },
+  };
+  assert.deepEqual(rank(context, [candidate, loser], 1500).result, fill);
+  assert.equal(loserReads, 0);
+});
