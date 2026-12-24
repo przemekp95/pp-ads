@@ -79,7 +79,7 @@ node --import tsx --test tests/hls.mjs
 clean_node --env-file="$dir/stream.env" tests/ness-seed.mjs
 node tests/ness-navigation.mjs
 node tests/rolls.mjs
-node tests/ness-hls.mjs
+node tests/ness-hls.mjs --lost-ack
 clean_node tests/ness-report.mjs 6
 stop "$ads"; ads=
 node tests/ness-hls.mjs --offline
