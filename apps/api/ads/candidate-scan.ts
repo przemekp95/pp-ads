@@ -21,14 +21,17 @@ export type Row = [
   daily: number,
   cpm: number,
   cap: number,
+  peers?: number,
 ];
 export type Recheck = {
+  needsFullScan?: boolean;
   snapshot?: { rows: Row[]; winner: Candidate; from: number; until: number };
 };
 let reused = 0;
 let scans = 0,
   large = 0,
   slow = 0,
+  peers = 0,
   peak = 0;
 export function scanMetrics() {
   return (
@@ -37,6 +40,7 @@ export function scanMetrics() {
       `pp_campaign_scans_total ${scans}`,
       `pp_campaign_scans_over_500_total ${large}`,
       `pp_campaign_choices_over_150ms_total ${slow}`,
+      `pp_campaign_top_tier_max_rows ${peers}`,
       `pp_campaign_scan_max_rows ${peak}`,
     ].join("\n") + "\n"
   );
@@ -51,6 +55,7 @@ export async function scanCandidates(
 ): Promise<Outcome & { hold?: { micros: number; stamp: number } }> {
   const prior = cache.snapshot;
   cache.snapshot = undefined;
+  cache.needsFullScan = false;
   let count = 0,
     winner: Candidate | undefined;
   let outcome = rank(context, [], now);
@@ -59,6 +64,8 @@ export async function scanCandidates(
       const rows = await cursor.getRows(256);
       if (!rows.length) break;
       count += rows.length;
+      const tierSize = rows[0][16] ?? 0;
+      peers = Math.max(peers, tierSize);
       // A single short page is the entire snapshot. Never reuse partial results.
       if (
         prior &&
@@ -67,7 +74,11 @@ export async function scanCandidates(
         now >= prior.from &&
         now < prior.until &&
         now < context.expires &&
-        rows.every((row, i) => row.every((v, j) => v === prior.rows[i][j]))
+        rows.every(
+          (row, i) =>
+            row.length === prior.rows[i].length &&
+            row.every((v, j) => v === prior.rows[i][j]),
+        )
       ) {
         reused++;
         const h = prior.winner.house;
@@ -134,7 +145,11 @@ export async function scanCandidates(
       if (result.fill) {
         winner = batch.find((row) => row.house.id === result.campaign);
         if (!winner) throw Error("Missing campaign");
+        cache.needsFullScan =
+          tierSize > rows.length &&
+          (winner.spent !== 0 || winner.house.pace !== "fast");
         if (
+          !cache.needsFullScan &&
           count === rows.length &&
           rows.length < 256 &&
           batch.every(

@@ -116,9 +116,30 @@ export class Decisions {
   @Post() async select(@Body() signed: Signed) {
     const context = authenticate(signed);
     const outcome = await transaction(async (c) => {
-      const cached = await replay(c, signed);
-      if (cached) return cached.result;
-      const choice = await choose(c, context);
+      // One round trip for idempotency, savepoint and database time.
+      const { outBinds: initial } = await c.execute<{
+        fp: string | null;
+        prior: string | null;
+        stamp: number;
+      }>(
+        `begin
+        savepoint before_head;
+        select ${oracleMillis},a.fingerprint,a.outcome into :stamp,:fp,:prior
+        from dual left join ad_choice a on a.occurrence=:occ;
+      end;`,
+        {
+          occ: context.occurrence,
+          stamp: { dir: db.BIND_OUT, type: db.NUMBER },
+          fp: { dir: db.BIND_OUT, type: db.STRING, maxSize: 64 },
+          prior: { dir: db.BIND_OUT, type: db.STRING, maxSize: 4000 },
+        },
+      );
+      if (!initial) throw Error("Missing decision snapshot");
+      if (initial.prior !== null) {
+        if (initial.fp !== signed.signature) throw new ConflictException();
+        return JSON.parse(initial.prior) as Result;
+      }
+      const choice = await choose(c, context, initial.stamp);
       const { result, reason } = choice;
       authenticate(signed);
       try {
