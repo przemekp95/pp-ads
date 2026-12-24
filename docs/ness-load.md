@@ -1,0 +1,28 @@
+# Ness • #62 • powtórzenie K3s z 24 grudnia 2026
+
+**Bramka niezaliczona.** Wspólny host z równoległymi kompilacjami. Prywatna VM pp-hpa, syntetyczny Oracle Free, aktywny [profil izolacji I/O](io-isolation.md), k6 2.0.0, dwa ClusterIP, HPA. Obrazy pp-ads:replica-d4d460cc i pp-stream:hpa-0fa25a57. Nie ustalono zgodności obrazów z bieżącym HEAD. Skrypty stopni, walidatora i cyklu w pierwszej serii zgodne bajtowo z aa07cf8. W powtórce dodano obsługę długości testu w walidatorze, bez zmiany stopni ani progów. Pierwsze wywołanie bez k6 w PATH nie wysłało ruchu.
+
+## Decyzja w milisekundach
+
+[Procedura stopni](kube-steps.md) przewiduje 24 VU i 30 s na każdy poziom. Celem jest p95 ≤ 150 ms, p99 ≤ 300 ms, maksimum ≤ 400 ms. Powyżej 300 ms p95 procedura dodatkowo zatrzymuje eskalację. Każdy cykl obejmuje kontekst, decyzję i zwolnienie.
+
+| UTC | Seria | Cykle/s | Cykle | p50 | p95 | p99 | Maks. | Wynik |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| 07:12:59 | A | 1 | 31 | 8,96 | 369,18 | 584,59 | 612,80 | STOP |
+| 07:14:20 | B | 1 | 31 | 9,02 | 25,02 | 53,70 | 60,26 | OK |
+| 07:14:54 | B | 2 | 60 | 190,48 | 1001,74 | 1256,83 | 1509,22 | STOP |
+
+We wszystkich trzech oknach zero błędów kontroli i pominięć. Przed B i po B liczby zwolnień z odpowiadającym zapisem zerowego obciążenia wynosiły 77 055 i 77 146. Pokryły wszystkie wiersze rezerwacji i rozliczeń. Brak niezależnego pomiaru stanu bezpośrednio przed A.
+
+W oknie B przybyło 232 oczekiwań log file sync (45,650 s), 211 log file parallel write (24,335 s) i 6 enq TX row lock contention (9,847 ms). Liczniki dotyczą całej instancji, czasy nakładają się. W planach Oracle widoczne AD_HOLD_CONTACTS, AD_HOLD_BALANCE i AD_HOLD_DUE. Wyniki są zgodne z [wcześniejszą obserwacją wolnego COMMIT](kube-steps-results.md). Bez sondy sterownika nie można przypisać konkretnej decyzji czasu SQL, pobrania połączenia ani zapisu redo. Nie osłabiać trwałości COMMIT. Kolejne porównanie wymaga spokojnego hosta, tych samych obrazów i początkowej historii, a następnie kontrolowanego obciążenia I/O przy równoczesnej obserwacji LGWR.
+
+## Dwie godziny przez K3s
+
+Na tej samej jednorazowej VM z aktywnym profilem I/O i wyłącznie zwolnieniami w historii umieść w jednym katalogu pliki z tests/load/d15 wymienione poniżej. Wymagane są wyłączność zapisu, lokalny k6 w PATH, Python 3, sudo bez interakcji dla k3s i ionice oraz SQL*Plus w pp-demo. Zachowaj wyniki prywatnie.
+
+- endurance.js, steps.js, kube-steps.js, kube-soak.js
+- io-check.sh, kube_summary.py, kube-soak.sh
+
+Uruchom `bash kube-soak.sh trial` z nowym katalogiem wynikowym. Skrypt nie tworzy ani nie usuwa kampanii. Stałe 4 cykle/s, 8 VU, te same progi. Porównaj stan podów przed i po, liczniki oczekiwań, identyfikator startu Oracle i presję I/O. Plik status musi zawierać 0. Brak pliku nie oznacza sukcesu. Skrypt wymaga 28 800 lub 28 801 cykli, trzech kontroli i żądań na cykl, zerowych błędów i pominięć oraz zgodnego przyrostu zwolnień po 10 s na opróżnienie kolejki. Brak metryki pominięć blokuje zaliczenie.
+
+Próbę uruchomiono o 07:15:45 UTC z 77 146 zwolnieniami. Na starcie PSI I/O full avg60 wynosiło 11,06% na hoście i 5,33% w VM. O 07:16:23 UTC k6 zgłosił wyczerpanie 8 VU i timeouty decyzji oraz zwolnienia. Tym samym próba nie spełnia warunku braku błędów. Końcowe liczniki i stan księgi wymagają odczytu po zakończeniu. Profil nie obejmuje JMeter, odtwarzacza HLS ani płatnych emisji. Pełny [test równoległy](ness-duration.md) pozostaje wymagany.
