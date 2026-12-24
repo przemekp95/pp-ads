@@ -45,7 +45,7 @@ async function start() {
 
   if (mode === "stream") await streamHealth();
   else {
-    await connect();
+    await connect(mode === "ads");
     await migrate();
     await migrateAds();
     await migrateHouse();
