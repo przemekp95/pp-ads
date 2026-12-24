@@ -45,6 +45,14 @@ async function page(expected, historyId) {
       assert.deepEqual(result, expected.slice(0, limit));
     }
     assert.deepEqual(await listHouse(1, 2, historyId), expected.slice(1, 3));
+    spy.mock.resetCalls();
+    const cursor = historyId ? String(expected[0].version) : expected[0].id;
+    assert.deepEqual(
+      await listHouse(0, 2, historyId, "pp-solutions", cursor),
+      expected.slice(1, 3),
+    );
+    assert.equal(spy.mock.callCount(), 1);
+    assert.doesNotMatch(spy.mock.calls[0].arguments[0], /\boffset\b/i);
   } finally {
     spy.mock.restore();
   }

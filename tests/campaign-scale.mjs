@@ -193,6 +193,17 @@ try {
 
   // All 10k equal. The expected winner is independent of cursor order.
   for (const n of [1, ...sizes]) await replace(n, { priority: 9 });
+  // Same priority, distinct budget. Only the exact leading budget tie
+  // needs occurrence-dependent hashing, even among 10k priority peers.
+  await replace(last, { priority: 9, budget: 40020 });
+  const started = performance.now();
+  assert.equal(
+    (await transaction((c) => choose(c, request))).result.campaign,
+    id(last),
+  );
+  console.log("10k unique budget ms", (performance.now() - started).toFixed(2));
+  assert.match(scanMetrics(), /pp_campaign_top_tier_max_rows 2\n/);
+  await replace(last, { priority: 9 });
   let allWinner = 1;
   for (let n = 2; n <= last; n++) if (tie(n) < tie(allWinner)) allWinner = n;
   const startTie = performance.now();
@@ -200,7 +211,7 @@ try {
   const tieTime = performance.now() - startTie;
   assert.equal(tied.result.campaign, id(allWinner));
   console.log("10k tie ms", tieTime.toFixed(2));
-  assert.match(scanMetrics(), /pp_campaign_top_tier_max_rows 10000\n/);
+  assert.match(scanMetrics(), /pp_campaign_top_tier_max_rows 9\n/);
   await transaction(async (c) => {
     await c.execute("savepoint tie_hold");
     try {

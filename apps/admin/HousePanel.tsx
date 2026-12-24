@@ -1,3 +1,4 @@
+import { nextPage, pageQuery, type PageCursor } from "./page-cursor.js";
 import { EventPanel } from "./EventPanel.js";
 import { CampaignAudit, money } from "./CampaignAudit.js";
 import { loginProvider, login, logout, active, access } from "./sso.js";
@@ -211,7 +212,7 @@ export function HousePanel() {
       (!status || row.status === status) &&
       row.name.toLocaleLowerCase("pl").includes(needle),
   );
-  const [offset, setOffset] = useState(0);
+  const [cursor, setCursor] = useState<PageCursor>();
   const [selected, select] = useState<House | "new">();
   const [history, setHistory] = useState<House[]>();
   const [busy, setBusy] = useState(false);
@@ -243,16 +244,19 @@ export function HousePanel() {
     setHistory(undefined);
     setError("");
   }
-  function list(start: number, key = token) {
+  function list(start?: PageCursor, key = token) {
     return run(async () => {
-      const result = await request(key, `?limit=${limit + 1}&offset=${start}`);
+      const result = await request(
+        key,
+        `?limit=${limit + 1}&${pageQuery(start)}`,
+      );
       setRows(await result.json());
-      setOffset(start);
+      setCursor(start);
       setToken(key);
       open();
     });
   }
-  const resume = useEffectEvent(() => list(0, "@sso"));
+  const resume = useEffectEvent(() => list(undefined, "@sso"));
   useEffect(() => {
     if (active()) void resume();
   }, []);
@@ -271,8 +275,8 @@ export function HousePanel() {
       const next: House = await result.json();
       open(next);
       if (!item) resetFilters();
-      if (!item && offset > 0) {
-        setOffset(0);
+      if (!item && cursor) {
+        setCursor(undefined);
         setRows([next]);
         try {
           const first = await request(token, `?limit=${limit + 1}&offset=0`);
@@ -293,7 +297,7 @@ export function HousePanel() {
     run(async () => {
       const result = await request(
         token,
-        `/${item?.id}/history?limit=${limit}&offset=${previous.length}`,
+        `/${item?.id}/history?limit=${limit}${previous.length ? `&after=${previous.at(-1)?.version}` : "&offset=0"}`,
       );
       setHistory([...previous, ...(await result.json())]);
     });
@@ -351,7 +355,7 @@ export function HousePanel() {
                 e.preventDefault();
                 const input = e.currentTarget.querySelector("input");
                 if (input) {
-                  list(0, input.value.trim());
+                  list(undefined, input.value.trim());
                   input.value = "";
                 }
               }}
@@ -376,12 +380,12 @@ export function HousePanel() {
                 >
                   Nowa kampania
                 </button>
-                <button type="button" onClick={() => list(0)}>
+                <button type="button" onClick={() => list()}>
                   Odśwież
                 </button>
               </div>
               <fieldset className="house-filter">
-                <legend>Filtry na stronie {offset / limit + 1}</legend>
+                <legend>Filtry na stronie {cursor?.number ?? 1}</legend>
                 <label>
                   Szukaj po nazwie
                   <input
@@ -442,13 +446,16 @@ export function HousePanel() {
                 </button>
               ))}
               <div className="house-row">
-                {offset > 0 && (
-                  <button type="button" onClick={() => list(offset - limit)}>
+                {cursor && (
+                  <button type="button" onClick={() => list(cursor.previous)}>
                     Poprzednia
                   </button>
                 )}
                 {pageRows.length > limit && (
-                  <button type="button" onClick={() => list(offset + limit)}>
+                  <button
+                    type="button"
+                    onClick={() => list(nextPage(rows[limit - 1].id, cursor))}
+                  >
                     Następna
                   </button>
                 )}

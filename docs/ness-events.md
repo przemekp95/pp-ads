@@ -9,7 +9,7 @@ Run locally with synthetic media, disposable Oracle Free, Docker and Chromium. U
 
 ## Design and evidence limits
 
-ORGON at be8f5252c97ce65bdf5c09d243f5cabe9184bd58 informed the bounded claim, idle wait, stale recovery and failed-message tests. We reviewed OutboxMessageRepository, OutboxConsumeCommand and their repository and production consumer tests. Here Oracle locks fetched rows with SKIP LOCKED. A fresh token fences each claim. The default lease is 30 seconds. Five failed attempts lead to dead status. Retry uses exponential delay with jitter. No broker is required.
+ORGON at be8f5252c97ce65bdf5c09d243f5cabe9184bd58 informed the bounded claim, idle wait, stale recovery and failed-message tests. We reviewed OutboxMessageRepository, OutboxConsumeCommand and their repository and production consumer tests. Here Oracle locks fetched rows with SKIP LOCKED. The local Oracle worker projects new and retried events under the fetched row locks in one transaction. It retains existing receipts and records each attempt. A failed projection rolls back before retrying individual rows. A fresh token fences each claim that outlives its transaction. The default lease is 30 seconds. Five failed attempts lead to dead status. Retry uses exponential delay with jitter. No broker is required.
 
 The Oracle transaction writes AdReserved, AdImpressionConfirmed, AdReservationExpired, SettlementRecorded, CampaignPaused or CampaignBudgetExhausted with the corresponding state change. AdCompleted follows a signed player notification for a spent impression. A missing completion cannot be inferred from a debit. The asynchronous effect is an audit projection keyed by event ID. Delivery is at least once. External consumers would need their own idempotency guarantees. A paused consumer does not block the ledger. An unavailable outbox table can fail the business transaction.
 
@@ -25,3 +25,7 @@ Stop all old writers. Take and verify a restorable database snapshot. Run one mi
 - Playback snapshot had 8 reserves, 7 confirmed impressions, 7 completions, 8 settlements, one pause and one budget exhaustion. Every count matched completed processing and receipts. The separate migration and expiry test covered AdReservationExpired.
 - Prometheus reported Ads down while Stream and Hub stayed up. The alert cleared on recovery. Tempo verified a seven-span trace and a separate one-span worker trace. This is batch visibility, not an end-to-end span per message.
 - The independent ledger exercise recovered eight receipts and one debit after a consumer pause. The two-firm API check denied cross-company replay and invalidated the revoked session. No live advertiser information was used.
+
+## Paging
+
+Pass the last row as `after` on subsequent requests. Use URL-encoded `created:id` for the event list and the decimal sequence for history. Keep status fixed while paging. The cursor is exclusive. A new request rechecks tenant access and current status. The API still accepts legacy offsets separately.
