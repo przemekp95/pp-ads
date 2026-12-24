@@ -23,7 +23,7 @@
 
 ## Transakcja i ograniczenia
 
-Pierwszy odczyt sprawdza wystąpienie. Przy braku wyniku Oracle pobiera do 501 aktywnych wersji wraz z saldami, kontaktami i parametrami tempa, bez BLOB. Powyżej 500 zwraca brak reklamy (capacity). Wiersz kampanii chroni równocześnie saldo i limit kontaktów. To również blokada używana przy pauzie i edycji. Po uzyskaniu blokady serwer ponownie ocenia całą pulę. Zmiana lidera oznacza cofnięcie do punktu zapisu przed blokadą. Maksymalnie trzy próby, potem brak reklamy (contention). Timeout lub błąd bazy kieruje odtwarzacz do treści. Po utracie odpowiedzi ponów tylko tę samą ważną kopertę. Unikalny klucz wystąpienia chroni wspólny zapis decyzji, AD_HOLD i AD_OUTBOX. Awaria zapisu outbox wycofuje całość.
+Pierwszy odczyt sprawdza wystąpienie. Oracle ogranicza aktywne wersje do zgodnego wydawcy, treści, kategorii i miejsca emisji. Kursor zwraca po 256 wierszy z saldami, kontaktami i parametrami tempa, bez BLOB. Przy braku dopasowań po filtrze kontekstowym powód to no_eligible_campaign. Liczba kampanii nie wywołuje capacity. Wiersz kampanii chroni równocześnie saldo i limit kontaktów. To również blokada używana przy pauzie i edycji. Po uzyskaniu blokady serwer ponownie ocenia całą pulę. Zmiana lidera oznacza cofnięcie do punktu zapisu przed blokadą. Maksymalnie trzy próby, potem brak reklamy (contention). Timeout lub błąd bazy kieruje odtwarzacz do treści. Po utracie odpowiedzi ponów tylko tę samą ważną kopertę. Unikalny klucz wystąpienia chroni wspólny zapis decyzji, AD_HOLD i AD_OUTBOX. Awaria zapisu outbox wycofuje całość.
 
 Kwota jednej emisji to 10 razy CPM w groszach, w mikro-PLN. Cena i wersja są ustalane przy rezerwacji. Funkcja periodGrosz zaokrągla sumę okresu do grosza, połówki w górę jako założenie testowe. Saldo obejmuje wydane środki i niewygasłe rezerwacje. Dzień wynika z chwili decyzji w Europe/Warsaw. Cap sesji liczy poprzednie 24 h, bez kontaktów dokładnie na granicy. Seans lokalny nie dostarcza stabilnego identyfikatora między sesjami. Nie ma targetowania między urządzeniami. Wygaśnięcie wyłącza rezerwację z sum, bez fizycznego kasowania. Retencja, konsument outbox, potwierdzenie pierwszej klatki i księgowanie produkcyjne pozostają poza tym zakresem. [Krzywa po pauzie](pacing.md).
 
@@ -32,3 +32,31 @@ Kwota jednej emisji to 10 razy CPM w groszach, w mikro-PLN. Cena i wersja są us
 Uruchom npm run decision:test po starcie syntetycznego demo na wydzielonej bazie bez konkurencyjnych kampanii. npm uruchamia najpierw tests/reservations.mjs, potem test HTTP. Dodaj -- --browser, aby sprawdzić film w Chromium. Testy pozostawiają historię kampanii. Zmiany schematu są addytywne. Przy cofaniu najpierw wstrzymaj kampanie, zachowaj tabele, wolumen i klucze. Nie uruchamiaj kampanii ze starszego buildu ignorującego limity.
 
 Do próby #14 użyj osobnego Oracle Free na 127.0.0.1:1521/FREEPDB1 ze schematami PP_DEMO i PP_STREAM, katalogiem Orbita i wygenerowanymi lokalnie danymi dostępowymi. W środowisku testowym ustaw PP_DB_CONNECT na ten adres oraz DB_PASS, STREAM_PASS, ISSUER_KEY, AUTHOR_TOKEN i REVIEWER_TOKEN z prywatnych plików. Ustaw PP_PROFILE=local i PP_PROOF=1. Po npm run media i npm run build uruchom node dist/apps/api/main.js (loopback 4318). W drugiej sesji z tą samą konfiguracją wykonaj node tests/acceptance-u3.mjs. Test wymaga Chromium i syntetycznego spotu. Nagranie w .local/u3 obejmuje wyłącznie odtwarzacz. Przypadki negatywne używają na serwerze testowym podpisanych wariantów kontekstu, rzeczywistego API i kontroli w Oracle. Dwie role w automatyzacji wymagają jeszcze potwierdzenia przez dwóch użytkowników.
+
+## Wybór z wielu partii
+
+Dla jednego kontekstu i chwili Oracle serwer przechowuje tylko bieżącą partię i dotychczasowego zwycięzcę. Porównuje priorytet, różnicę między planem a wydatkami, następnie dotychczasowy skrót identyfikatora wystąpienia i kampanii. Kolejność partii nie zmienia zwycięzcy. Ranking w aplikacji ma koszt O(n) i pamięć O(256). Nie jest to oszacowanie pracy optymalizatora Oracle ani kosztu transferu danych.
+
+Po blokadzie zawsze następuje nowy odczyt. Wyłącznie dla całej puli krótszej niż jedna partia, w trybie fast i wewnątrz wszystkich okien emisji, można ponownie wykorzystać wynik. Muszą zgadzać się wszystkie sześć pól każdego wiersza w tej samej kolejności, a kontekst musi pozostać ważny. Ta pamięć istnieje tylko podczas jednego wyboru. Dla większych pul i pacingu even ponawiany jest ranking.
+
+Do odtworzenia na niezależnym Oracle Free uruchom `npm run build`, potem `node tests/campaign-scale.mjs`. Dane syntetyczne. Sprawdź również `node tests/reservations.mjs --isolated` dla konkurencji o budżet. Nie kieruj testów na bazę wydawcy.
+
+### Monitoring
+
+W lokalnym profilu pomiarowym Prometheus zbiera pp_campaign_scans_total, pp_campaign_scans_over_500_total, pp_campaign_scan_max_rows, pp_campaign_rechecks_reused_total i pp_campaign_choices_over_150ms_total. Ostatni licznik obejmuje cały wybór z blokadą i rewalidacją, bez zapisu rezerwacji i transportu HTTP. Alarm PPCampaignScanSlow wskazuje wzrost licznika w ciągu minuty. Sprawdź liczbę dopasowań, plan zapytania i czas oczekiwania na blokadę. Samo przekroczenie 500 nie jest błędem.
+
+### Próba Oracle Free po usunięciu limitu
+
+Trzy wywołania choose dla każdego rozmiaru. Jednostką jest ms. Pomiar obejmuje drugi odczyt pod blokadą. W tej serii równolegle działały inne kontrole lokalne. Pierwsze wywołanie uwzględnia rozgrzanie zapytania. Nie wyznaczamy percentyli z trzech próbek.
+
+| Aktywne i dopasowane | Próba 1 | Próba 2 | Próba 3 | SQL execute | Pobrania kursora |
+|---:|---:|---:|---:|---:|---:|
+| 500 | 128,63 | 27,42 | 21,51 | 4 | 4 |
+| 501 | 22,33 | 21,38 | 27,60 | 4 | 4 |
+| 502 | 31,47 | 21,46 | 20,33 | 4 | 4 |
+| 1 000 | 33,01 | 31,63 | 32,12 | 4 | 8 |
+| 10 000 | 297,33 | 301,01 | 307,72 | 4 | 80 |
+
+Wygrała wskazana kampania o najwyższym priorytecie. Sprawdzono także remis między pierwszym i ostatnim identyfikatorem, pojedyncze dopasowanie kategorii wśród 10 000 kampanii oraz dwie równoczesne próby zajęcia ostatnich 20 010 mikro-PLN. Powstała jedna rezerwacja. Kolejność wierszy SQL nie jest gwarantowana. Osobny deterministyczny test kursora wymusza zwycięstwo w drugiej partii i zmianę lidera pod blokadą.
+
+Plan szacowany na syntetycznej bazie bez historii emisji pokazał RANGE SCAN dla HOUSE_HEAD_VERSION i AD_HOLD_CONTACTS oraz pełny skan indeksu AD_HOLD_BALANCE. Zweryfikować ponownie przy licznych rezerwacjach. Przy 10 000 pełnych dopasowań czas samego wyboru przekracza 150 ms. Nie jest to dowód osiągnięcia SLO ani pomiar przepustowości HTTP. Przed etapem R zmierzyć koszt pobierania JSON i zawężania puli na profilu wydawcy.

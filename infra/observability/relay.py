@@ -29,6 +29,8 @@ class Relay(socketserver.StreamRequestHandler):
                     return
                 lines.extend(matches)
             if service == "ads":
+                lines.extend(re.findall(
+                    rb"^pp_campaign_(?:scans_total|rechecks_reused_total|scans_over_500_total|choices_over_150ms_total|scan_max_rows) [0-9]+$", data, re.M))
                 for metric in ("claimed_total", "acked_total", "retried_total", "dead_total",
                                "stale_total", "failed_batches_total", "fallback_batches_total", "snapshot_ok", "pending",
                                "retry", "processing", "dead", "due_seconds"):

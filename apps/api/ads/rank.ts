@@ -56,7 +56,7 @@ export function rank(
       return reject(price.code ?? "invalid_balance");
     },
   );
-  let best: { house: House; gap: number; tie: Buffer } | undefined;
+  let best: { house: House; gap: number; tie?: Buffer } | undefined;
   for (const { house, spent, resumedAtMs, spentAtResumeMicros } of eligible) {
     let planned = house.budget;
     if (house.pace === "even") {
@@ -76,18 +76,17 @@ export function rank(
       }
       planned = curve.targetMicros;
     }
-    const tie = createHash("sha256")
-      .update(context.occurrence)
-      .update(house.id)
-      .digest();
     const gap = planned - spent;
-    if (
-      !best ||
-      (house.priority - best.house.priority ||
-        gap - best.gap ||
-        best.tie.compare(tie)) > 0
-    ) {
-      best = { house, gap, tie };
+    const comparison = best
+      ? house.priority - best.house.priority || gap - best.gap
+      : 1;
+    if (!best || comparison > 0) best = { house, gap };
+    else if (comparison === 0) {
+      const digest = (id: string) =>
+        createHash("sha256").update(context.occurrence).update(id).digest();
+      best.tie ??= digest(best.house.id);
+      const tie = digest(house.id);
+      if (tie.compare(best.tie) < 0) best = { house, gap, tie };
     }
   }
   const house = best?.house;
