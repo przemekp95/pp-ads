@@ -40,7 +40,7 @@ Każdy udany POST zwraca 201 i zapisany obiekt. Do kolejnych zmian używaj adres
 | pause   | autor                    | running                   | paused                                               |
 | end     | autor                    | approved, running, paused | ended, stan końcowy                                  |
 
-GET kolekcji zwraca tablicę od najnowszych kampanii. GET `/{id}` zwraca bieżący stan, GET `/{id}/spot` plik WebM, a GET `/{id}/history` tablicę wersji od najnowszej. Porównaj `author` (twórca), `actor` (wykonawca zmiany), `updated` i `version`. Obie listy przyjmują `?offset=0&limit=20` (wartości domyślne, maksymalnie 50 rekordów). Przy równoległych zmianach strony mogą się przesunąć.
+GET kolekcji zwraca tablicę od najnowszych kampanii. GET `/{id}` zwraca bieżący stan, GET `/{id}/spot` plik WebM, a GET `/{id}/history` tablicę wersji od najnowszej. Porównaj `author` (twórca), `actor` (wykonawca zmiany), `updated` i `version`. Obie listy przyjmują `?offset=0&limit=20` (wartości domyślne, maksymalnie 50 rekordów). Przy równoległych zmianach strony wyznaczane przez offset mogą się przesunąć. Panel przekazuje w `after` identyfikator ostatniej kampanii lub numer ostatniej wersji dla historii. Przy zmianie filtrów zacznij od pierwszej strony. Nie łącz kursora z niezerowym offsetem.
 
 ## Błędy i ponowienia
 

@@ -50,33 +50,26 @@ export async function migrateReporting(c: db.Connection) {
 
 export async function refreshReports() {
   await transaction(async (c) => {
-    // Lock snapshots only. Read revision and accounting data in the SAME statement.
+    // Publish the transactional projection at the same SCN as the revision.
+    // Missing balance rows must remain pending/stale until startup rebuilds them.
     await c.execute(`declare
    processed pls_integer:=0;
  begin
    for job in (
      select r.campaign_id from ad_report r join ad_report_signal q on q.campaign_id=r.campaign_id
-     where q.revision>r.revision order by r.generated_at nulls first,r.campaign_id
+     where q.revision>r.revision and exists (select 1 from ad_balance b where b.campaign_id=r.campaign_id)
+     order by r.generated_at nulls first,r.campaign_id
      for update of r.revision skip locked
    ) loop
      update ad_report r set
        (revision,generated_at,holds,finalized,settlements,matched,spent_count,debit,expected,mismatches)=(
-       select q.revision,sys_extract_utc(systimestamp),totals.* from ad_report_signal q cross join (
-         select count(*),
-         count(case when state<>'held' then 1 end),count(result_state),
-         count(case when correct=1 and state<>'held' then 1 end),
-         count(case when state='spent' then 1 end),nvl(sum(debit_micros),0),
-         nvl(sum(case when state='spent' then micros end),0),count(*)-nvl(sum(correct),0)
-       from (
-         select h.state,h.micros,s.result_state,s.debit_micros,
-           case when (h.state='held' and s.occurrence is null)
-           or (h.state=s.result_state and s.debit_micros=case when h.state='spent' then h.micros else 0 end)
-           then 1 else 0 end correct
-         from ad_hold h left join ad_settlement s on s.occurrence=h.occurrence
-         where h.campaign_id=job.campaign_id
-       )
-       ) totals where q.campaign_id=job.campaign_id
-     ) where r.campaign_id=job.campaign_id;
+       select q.revision,sys_extract_utc(systimestamp),
+         b.hold_count,b.final_count,b.settlement_count,b.matched_count,
+         b.spent_count,b.debit_micros,b.spent_micros,b.mismatches
+       from ad_report_signal q join ad_balance b on b.campaign_id=q.campaign_id
+       where q.campaign_id=job.campaign_id
+     ) where r.campaign_id=job.campaign_id
+       and exists (select 1 from ad_balance b where b.campaign_id=r.campaign_id);
      processed:=processed+1;
      exit when processed=16;
    end loop;

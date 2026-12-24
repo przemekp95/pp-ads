@@ -31,7 +31,7 @@ for (const size of [51, 60]) {
   test("Ads campaigns " + size, async (t) => {
     const names = Array.from({ length: size }, (_, i) => "Spot " + (i + 1));
     const page = await panel(t, "ads", "campaigns", ({ searchParams: q }) => {
-      const start = Number(q.get("offset"));
+      const start = q.has("after") ? names.indexOf(q.get("after")) + 1 : 0;
       return names.slice(start, start + Number(q.get("limit"))).map((name) => ({
         id: name,
         name,
