@@ -31,6 +31,7 @@ export async function recordSettlement(
   }>(
     `declare
       head_version number;
+      head_tenant house_campaign.tenant_id%type;
       previous_state ad_hold.state%type;
       deadline ad_hold.expires_ms%type;
       amount ad_hold.micros%type;
@@ -38,7 +39,7 @@ export async function recordSettlement(
     begin
       :applied:=0;
       begin
-        select version into head_version from house_campaign where id=:campaign for update wait 2;
+        select version,tenant_id into head_version,head_tenant from house_campaign where id=:campaign for update wait 2;
         select ${oracleMillis} into now_ms from dual;
         select state,expires_ms,micros into previous_state,deadline,amount from ad_hold
           where occurrence=:occ and campaign_id=:campaign;
@@ -54,16 +55,15 @@ export async function recordSettlement(
         insert into ad_settlement(occurrence,result_state,debit_micros,recorded_ms)
           values (:occ,:target,case when :target='spent' then amount else 0 end,now_ms);
         insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
-        select 'SettlementRecorded:'||:occ,tenant_id,id,:occ,'SettlementRecorded',now_ms from house_campaign where id=:campaign;
+        values('SettlementRecorded:'||:occ,head_tenant,:campaign,:occ,'SettlementRecorded',now_ms);
         if :target='spent' then
           insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
-          select 'AdImpressionConfirmed:'||:occ,tenant_id,id,:occ,'AdImpressionConfirmed',now_ms from house_campaign where id=:campaign;
+          values('AdImpressionConfirmed:'||:occ,head_tenant,:campaign,:occ,'AdImpressionConfirmed',now_ms);
           insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
-          select 'CampaignBudgetExhausted:'||h.id||':'||h.version,h.tenant_id,h.id,:occ,'CampaignBudgetExhausted',now_ms
-          from house_campaign h join house_revision r on r.campaign_id=h.id and r.version=h.version
-          join ad_balance b on b.campaign_id=h.id
-          where h.id=:campaign and b.spent_micros+10*json_value(r.payload,'$.cpm' returning number)>json_value(r.payload,'$.budget' returning number)
-          and not exists(select 1 from ad_outbox where event_id='CampaignBudgetExhausted:'||h.id||':'||h.version);
+          select 'CampaignBudgetExhausted:'||:campaign||':'||head_version,head_tenant,:campaign,:occ,'CampaignBudgetExhausted',now_ms
+          from house_revision r join ad_balance b on b.campaign_id=r.campaign_id
+          where r.campaign_id=:campaign and r.version=head_version and b.spent_micros+10*json_value(r.payload,'$.cpm' returning number)>json_value(r.payload,'$.budget' returning number)
+          and not exists(select 1 from ad_outbox where event_id='CampaignBudgetExhausted:'||:campaign||':'||head_version);
         end if;
         :applied:=1;
       end if;
