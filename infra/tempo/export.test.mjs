@@ -42,3 +42,27 @@ test("reject incomplete timing, duplicate IDs and invalid parent links", () => {
       build(rows.map((e, i) => (i === 5 ? { ...e, ...bad } : e))),
     );
 });
+test("batch spans include only aggregate outcomes and measured times", async () => {
+  const { batchPayload } = await import("./export.mjs");
+  const batch = {
+    kind: "outbox",
+    service: "ads",
+    trace,
+    span: root,
+    start: 1760000000000,
+    end: 1760000000002,
+    failed: false,
+    claimed: 1,
+    acked: 1,
+    retried: 0,
+    dead: 0,
+    stale: 0,
+    secret: "private",
+  };
+  const body = batchPayload(batch);
+  assert.doesNotMatch(JSON.stringify(body), /private|secret/);
+  const span = body.resourceSpans[0].scopeSpans[0].spans[0];
+  assert.equal(span.kind, 5);
+  assert.equal(span.endTimeUnixNano, "1760000000002000000");
+  assert.throws(() => batchPayload({ ...batch, acked: "private" }));
+});

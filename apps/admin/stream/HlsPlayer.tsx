@@ -9,6 +9,8 @@ import {
   PosterStart,
   post,
   settle,
+  confirmSpot,
+  playedThrough,
   emit,
 } from "./Playback.js";
 type Slot = {
@@ -18,20 +20,36 @@ type Slot = {
   signed: Signed;
 };
 type Session = { playlist: string; breaks: Slot[] };
-type Action = "confirm" | "release";
+type Action = "complete" | "confirm" | "release";
 
 export function frameTracker<T extends { start: number; end: number }>(
   slots: T[],
   settle: (slot: T, action: Action) => void,
 ) {
   const pending = new Set(slots);
+  const started = new Set<T>();
+  function check(played?: TimeRanges) {
+    if (!played) return;
+    for (const slot of started) {
+      if (playedThrough(played, slot.start, slot.end)) {
+        started.delete(slot);
+        settle(slot, "complete");
+      }
+    }
+  }
   return {
-    frame(time: number) {
+    frame(time: number, played?: TimeRanges) {
+      check(played);
       const slot = slots.find((s) => s.start <= time && time < s.end);
-      if (slot && pending.delete(slot)) settle(slot, "confirm");
+      if (slot && pending.delete(slot)) {
+        started.add(slot);
+        settle(slot, "confirm");
+      }
       return slot;
     },
-    finish() {
+    finish(played?: TimeRanges) {
+      check(played);
+      started.clear();
       for (const slot of pending) settle(slot, "release");
       pending.clear();
     },
@@ -112,17 +130,16 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
       if (!Hls.isSupported() || !v.requestVideoFrameCallback) return fallback();
       const response = await post("stream/hls", {}, AbortSignal.timeout(12000));
       const session: Session = await response.json();
+      const completions = new Map<Slot, () => Promise<void>>();
       const tracker = frameTracker(session.breaks, (slot, action) => {
         const kind = `${slot.position}-roll` as const;
         if (lab && active && action === "confirm")
           emit(kind, "Pierwsza klatka");
-        void settle(
-          slot.signed,
-          action === "confirm",
-          loss,
-          kind,
-          () => lab && active,
-        );
+        const report = () => lab && active;
+        if (action === "confirm")
+          completions.set(slot, confirmSpot(slot.signed, loss, kind, report));
+        else if (action === "complete") void completions.get(slot)?.();
+        else void settle(slot.signed, false, false, kind, report);
       });
       finish = tracker.finish;
       if (!active) return finish();
@@ -157,7 +174,7 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
         if (!active) return;
         if (!v.paused && !v.seeking) {
           if (expired()) return;
-          const slot = tracker.frame(meta.mediaTime);
+          const slot = tracker.frame(meta.mediaTime, v.played);
           status(
             slot
               ? lab
@@ -175,7 +192,7 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
         URL.revokeObjectURL(url);
       };
       v.onended = () => {
-        finish();
+        tracker.finish(v.played);
         status("Koniec");
         lock(false);
       };

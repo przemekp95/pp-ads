@@ -1,3 +1,4 @@
+import { migrateEvents } from "./events.js";
 import { missingObjects } from "./bootstrap.js";
 import { lockedTime, oracleMillis } from "./clock.js";
 import { pacing } from "./pacing.js";
@@ -35,9 +36,7 @@ state varchar2(10) default 'held' not null check(state in ('held','spent','relea
   await create(
     "create index if not exists ad_hold_contacts on ad_hold(session_id,campaign_id,created_ms)",
   );
-  await create(
-    `create table if not exists ad_outbox(occurrence varchar2(36) primary key references ad_hold(occurrence),event_type varchar2(32) not null,created_ms number(16) not null)`,
-  );
+  await migrateEvents(c);
 }
 const held = "a.state='held' and a.expires_ms>:stamp";
 const active = "(a.state='spent' or (a.state='held' and a.expires_ms>:stamp))";
@@ -173,7 +172,8 @@ export async function reserve(
     `begin
     insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:occ,:fp,:outcome,:reason);
     insert into ad_hold(occurrence,campaign_id,version,micros,day_key,session_id,created_ms,expires_ms) values (:occ,:campaign,:v,:micros,:dayKey,:sid,:stamp,:expires);
-    insert into ad_outbox(occurrence,event_type,created_ms) values (:occ,'reserved',:stamp);
+    insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
+      select 'AdReserved:'||:occ,tenant_id,id,:occ,'AdReserved',:stamp from house_campaign where id=:campaign;
     end;`,
     {
       occ: context.occurrence,

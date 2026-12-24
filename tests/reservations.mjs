@@ -212,7 +212,7 @@ try {
       async (c) =>
         (
           await c.execute(
-            "select count(*),sum(a.micros),count(o.occurrence) from ad_hold a left join ad_outbox o on a.occurrence=o.occurrence where a.campaign_id=:id",
+            "select count(*),sum(a.micros),count(o.occurrence) from ad_hold a left join ad_outbox o on a.occurrence=o.occurrence and o.event_type='AdReserved' where a.campaign_id=:id",
             { id },
           )
         ).rows[0],

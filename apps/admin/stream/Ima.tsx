@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type Signed, isFill } from "../../../packages/contracts/break.js";
-import { emit, post, settle } from "./Playback.js";
+import { emit, post, settle, confirmSpot } from "./Playback.js";
 
 const messages = {
   STARTED: "IMA start",
@@ -33,6 +33,7 @@ export function Ima({ en, xml }: { en: boolean; xml?: string }) {
     frame.src = "/ima.html";
     const controller = new AbortController();
     const signal = controller.signal;
+    let complete: (() => Promise<void>) | undefined;
     let reserved: Signed | undefined,
       done = false,
       ready = false,
@@ -128,8 +129,9 @@ export function Ima({ en, xml }: { en: boolean; xml?: string }) {
         if (started && impression && reserved) {
           const signed = reserved;
           reserved = undefined;
-          void settle(signed, true, false, "pre-roll", report);
+          complete = confirmSpot(signed, false, "pre-roll", report);
         }
+        if (e.data === "COMPLETE") void complete?.();
       }
     }
     window.addEventListener("message", listen);

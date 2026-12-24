@@ -53,6 +53,18 @@ export async function recordSettlement(
         update ad_hold set state=:target where occurrence=:occ;
         insert into ad_settlement(occurrence,result_state,debit_micros,recorded_ms)
           values (:occ,:target,case when :target='spent' then amount else 0 end,now_ms);
+        insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
+        select 'SettlementRecorded:'||:occ,tenant_id,id,:occ,'SettlementRecorded',now_ms from house_campaign where id=:campaign;
+        if :target='spent' then
+          insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
+          select 'AdImpressionConfirmed:'||:occ,tenant_id,id,:occ,'AdImpressionConfirmed',now_ms from house_campaign where id=:campaign;
+          insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
+          select 'CampaignBudgetExhausted:'||h.id||':'||h.version,h.tenant_id,h.id,:occ,'CampaignBudgetExhausted',now_ms
+          from house_campaign h join house_revision r on r.campaign_id=h.id and r.version=h.version
+          join ad_balance b on b.campaign_id=h.id
+          where h.id=:campaign and b.spent_micros+10*json_value(r.payload,'$.cpm' returning number)>json_value(r.payload,'$.budget' returning number)
+          and not exists(select 1 from ad_outbox where event_id='CampaignBudgetExhausted:'||h.id||':'||h.version);
+        end if;
         :applied:=1;
       end if;
     end;`,

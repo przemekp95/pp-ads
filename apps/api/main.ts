@@ -19,6 +19,8 @@ import {
   AdsModule,
   startExpiry,
   startReporting,
+  startEvents,
+  eventMetrics,
   closeAdsPool,
   migrateAds,
   migrateHouse,
@@ -67,9 +69,10 @@ async function start() {
   await app.listen(port, listenHost(mode, process.env));
   if (mode !== "stream") {
     const stopHolds = startExpiry(),
-      stopReports = startReporting();
+      stopReports = startReporting(),
+      stopEvents = startEvents();
     stopBackground = async () => {
-      await Promise.all([stopHolds(), stopReports()]);
+      await Promise.all([stopHolds(), stopReports(), stopEvents()]);
     };
     (app.getHttpServer() as Server).once("close", stopBackground);
   }
@@ -133,7 +136,7 @@ export async function createHttp(
       next();
     },
   );
-  app.use(telemetry(mode, pod));
+  app.use(telemetry(mode, pod, eventMetrics));
   app.use(
     "/api/v1",
     (

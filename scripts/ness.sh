@@ -94,6 +94,8 @@ node tests/ness-navigation.mjs
 node tests/rolls.mjs
 node tests/ness-hls.mjs --lost-ack
 clean_node tests/ness-report.mjs 6
+clean_node tests/ness-events.mjs
+if [[ $tempo == 1 ]]; then env -i PATH="$PATH" HOME="$HOME" PP_TEMPO_SOCKET="$tempo_socket" PP_TEMPO=1 node --env-file="$dir/stream.env" infra/tempo/outbox.mjs "$dir"; fi
 stop "$ads"; ads=
 node tests/ness-hls.mjs --offline
 if [[ -n ${monitor:-} ]]; then monitor_phase DOWN; fi

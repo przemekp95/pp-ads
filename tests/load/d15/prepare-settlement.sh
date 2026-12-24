@@ -32,7 +32,7 @@ begin
     end if;
     targets:=targets+1;
   end loop;
-  if targets<>10 or active_holds<>0 or free_bytes<201326592 then
+  if targets<>13 or active_holds<>0 or free_bytes<251658240 then
     raise_application_error(-20062,'Check schema, active holds and USERS free space');
   end if;
   for s in segments loop

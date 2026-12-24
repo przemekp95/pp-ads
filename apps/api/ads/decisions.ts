@@ -1,3 +1,4 @@
+import { oracleMillis } from "./clock.js";
 import { migrateBalances } from "./balances.js";
 import { migrateReporting } from "./reporting.js";
 import { migrateLedger, receipt, recordSettlement } from "./ledger.js";
@@ -83,6 +84,22 @@ export class Decisions {
       // same occurrence replays the committed result without charging again.
       await c.commit();
       return receipt(c, saved.campaign, occurrence, duplicate);
+    });
+  }
+  @Post("complete") async complete(@Body() signed: Signed) {
+    const { occurrence } = authenticate(signed);
+    return transaction(async (c) => {
+      const prior = await replay(c, signed, "spent");
+      if (!prior?.duplicate) throw new ConflictException();
+      await c.execute(
+        `begin
+       insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
+       select 'AdCompleted:'||a.occurrence,h.tenant_id,h.id,a.occurrence,'AdCompleted',${oracleMillis}
+       from ad_hold a join house_campaign h on h.id=a.campaign_id where a.occurrence=:occ and a.state='spent';
+       exception when dup_val_on_index then null; end;`,
+        { occ: occurrence },
+      );
+      return { completed: true };
     });
   }
   @Post("confirm") confirm(@Body() signed: Signed) {

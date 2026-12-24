@@ -23,3 +23,57 @@ tests:
       - eval_time: 5s
         alertname: PPAdsUnavailable
         exp_alerts: []
+
+  - interval: 1s
+    input_series:
+      - series: 'pp_outbox_dead{job="pp-local"}'
+        values: '0 1x31 0'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PPOutboxDead
+        exp_alerts: []
+      - eval_time: 31s
+        alertname: PPOutboxDead
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: ticket}
+            exp_annotations:
+              summary: 'PPOutboxDead • infra/observability/outbox.md'
+      - eval_time: 33s
+        alertname: PPOutboxDead
+        exp_alerts: []
+
+  - interval: 1s
+    input_series:
+      - series: 'pp_outbox_due_seconds{job="pp-local"}'
+        values: '60 61x31 60'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PPOutboxOverdue
+        exp_alerts: []
+      - eval_time: 31s
+        alertname: PPOutboxOverdue
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: ticket}
+            exp_annotations:
+              summary: 'PPOutboxOverdue • infra/observability/outbox.md'
+      - eval_time: 33s
+        alertname: PPOutboxOverdue
+        exp_alerts: []
+
+  - interval: 1s
+    input_series:
+      - series: 'pp_outbox_snapshot_ok{job="pp-local"}'
+        values: '1 0x31 1'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PPOutboxSnapshotFailed
+        exp_alerts: []
+      - eval_time: 31s
+        alertname: PPOutboxSnapshotFailed
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: ticket}
+            exp_annotations:
+              summary: 'PPOutboxSnapshotFailed • infra/observability/outbox.md'
+      - eval_time: 33s
+        alertname: PPOutboxSnapshotFailed
+        exp_alerts: []
