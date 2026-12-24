@@ -28,7 +28,14 @@ export async function publish(asset, password, request = fetch) {
   if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(id))
     throw Error("MediaCMS invalid identifier");
   const detail = await call(`/${id}`, 200);
-  if (detail.title !== title || detail.friendly_token !== id)
+  // SingleMediaSerializer exposes the token only through get_absolute_url().
+  const expectedView = new URL("/view?m=" + id, endpoint).href;
+  const matches =
+    detail.friendly_token === undefined
+      ? detail.url === expectedView
+      : detail.friendly_token === id &&
+        (detail.url === undefined || detail.url === expectedView);
+  if (detail.title !== title || !matches)
     throw Error("MediaCMS read-back mismatch");
   return id;
 }

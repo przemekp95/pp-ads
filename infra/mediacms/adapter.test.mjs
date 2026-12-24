@@ -50,3 +50,19 @@ test("reject invalid identity, denied access or inconsistent detail", async () =
     );
   }
 });
+test("MediaCMS detail identifies the upload through its local view URL", async () => {
+  for (const [url, valid] of [
+    ["http://10.231.115.5/view?m=abc-123", true],
+    ["http://10.231.115.5/view?m=wrong", false],
+    ["https://example.invalid/view?m=abc-123", false],
+    ["http://10.231.115.5/view?m=abc-123&m=wrong", false],
+  ]) {
+    const responses = [
+      Response.json(record, { status: 201 }),
+      Response.json({ title: record.title, url }),
+    ];
+    const result = publish(asset, "fixture", async () => responses.shift());
+    if (valid) assert.equal(await result, record.friendly_token);
+    else await assert.rejects(result, /read-back mismatch/);
+  }
+});
