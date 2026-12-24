@@ -1,10 +1,16 @@
+import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
-import { SessionController, closeStreamPool } from "./stream/index.js";
+import {
+  inspectLab,
+  SessionController,
+  closeStreamPool,
+} from "./stream/index.js";
 import { closeMediaPool, MediaModule } from "./media/module.js";
 import { resolve } from "node:path";
 import { telemetry } from "../../packages/contracts/telemetry.js";
 import { AdClient, StreamModule, streamHealth } from "./stream/index.js";
 import {
+  vastSummary,
   AdsModule,
   startExpiry,
   startReporting,
@@ -172,14 +178,42 @@ export async function createHttp(
       "/api/v1/campaigns/:id/spot",
       express.raw({ type: "video/webm", limit: "10mb", inflate: false }),
     );
-  if (
-    mode !== "ads" ||
-    (!pod && env.PP_PROFILE === "local" && env.PP_PROOF === "1")
-  ) {
-    app.use("/auth/callback", (_req: express.Request, res: express.Response) =>
-      res
-        .set("Cache-Control", "no-store")
-        .sendFile(resolve("dist/web/index.html")),
+  const proof = !pod && env.PP_PROFILE === "local" && env.PP_PROOF === "1";
+  const http = app.getHttpAdapter().getInstance() as express.Express;
+  if (proof && mode === "ads")
+    http.get("/api/lab/vast", (_req, res) => {
+      res.set("Cache-Control", "no-store").json(vastSummary());
+    });
+  if (proof && mode === "stream")
+    http.get("/api/lab", async (_req, res) => {
+      const [remote, stream] = await Promise.all([
+        inspectLab(),
+        streamHealth().then(
+          () => true,
+          () => false,
+        ),
+      ]);
+      res.set("Cache-Control", "no-store").json({ ...remote, stream });
+    });
+  if (mode !== "ads" || proof) {
+    http.get(
+      ["/", "/index.html", "/auth/callback"],
+      async (_req, res, next) => {
+        try {
+          const html = await readFile(resolve("dist/web/index.html"), "utf8");
+          res
+            .set("Cache-Control", "no-store")
+            .type("html")
+            .send(
+              html.replace(
+                "<head>",
+                `<head><meta name="pp-service" content="${mode}"><meta name="pp-lab" content="${proof && mode !== "demo"}">`,
+              ),
+            );
+        } catch (error) {
+          next(error);
+        }
+      },
     );
     if (mode === "demo") app.use("/media", express.static(".local/media"));
     app.use(express.static("dist/web"));

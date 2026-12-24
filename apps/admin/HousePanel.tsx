@@ -1,4 +1,4 @@
-import { CampaignAudit } from "./CampaignAudit.js";
+import { CampaignAudit, money } from "./CampaignAudit.js";
 import { loginProvider, login, logout, active, access } from "./sso.js";
 import { useEffectEvent, useEffect, useState } from "react";
 import type { Fields, House } from "../../packages/contracts/house.js";
@@ -192,6 +192,18 @@ function Settings({
 export function HousePanel() {
   const [token, setToken] = useState("");
   const [rows, setRows] = useState<House[]>([]);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  function resetFilters() {
+    setQuery("");
+    setStatus("");
+  }
+  const needle = query.trim().toLocaleLowerCase("pl");
+  const visible = rows.filter(
+    (row) =>
+      (!status || row.status === status) &&
+      row.name.toLocaleLowerCase("pl").includes(needle),
+  );
   const [offset, setOffset] = useState(0);
   const [selected, select] = useState<House | "new">();
   const [history, setHistory] = useState<House[]>();
@@ -251,6 +263,7 @@ export function HousePanel() {
       });
       const next: House = await result.json();
       open(next);
+      if (!item) resetFilters();
       if (!item && offset > 0) {
         setOffset(0);
         setRows([next]);
@@ -295,6 +308,7 @@ export function HousePanel() {
                 return;
               }
               setToken("");
+              resetFilters();
               setRows([]);
               open();
             }}
@@ -353,8 +367,46 @@ export function HousePanel() {
                   Odśwież
                 </button>
               </div>
+              <fieldset className="house-filter">
+                <legend>Filtry na stronie {offset / limit + 1}</legend>
+                <label>
+                  Szukaj po nazwie
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Stan kampanii
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value)}
+                  >
+                    <option value="">Wszystkie</option>
+                    {Object.entries(labels).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </fieldset>
+              <div className="house-row">
+                <small role="status">
+                  {visible.length} z {rows.length}
+                </small>
+                {(query || status) && (
+                  <button type="button" onClick={resetFilters}>
+                    Wyczyść filtry
+                  </button>
+                )}
+              </div>
+              {rows.length > 0 && visible.length === 0 && (
+                <p>Brak dopasowań na tej stronie.</p>
+              )}
               {rows.length === 0 && <p>Brak kampanii na tej stronie.</p>}
-              {rows.map((row) => (
+              {visible.map((row) => (
                 <button
                   type="button"
                   className="house-entry"
@@ -369,6 +421,10 @@ export function HousePanel() {
                   {row.name}
                   <small>
                     {labels[row.status]} · v{row.version}
+                  </small>
+                  <small>
+                    Budżet {money(row.budget)} ·{" "}
+                    {row.spot ? "Spot WebM" : "Brak spotu"}
                   </small>
                 </button>
               ))}
@@ -401,6 +457,19 @@ export function HousePanel() {
                 </h2>
                 {item && (
                   <>
+                    <h3>{item.name}</h3>
+                    <CampaignAudit
+                      key={item.id}
+                      id={item.id}
+                      budget={item.budget}
+                      load={() =>
+                        request(token, `/${item.id}/audit`, {
+                          signal: AbortSignal.timeout(8000),
+                        })
+                      }
+                    />
+                    <h3>Kreacja</h3>
+                    {!item.spot && <p>Brak spotu</p>}
                     {item.spot && <Preview token={token} id={item.id} />}
                     {item.status === "draft" && (
                       <form
@@ -488,11 +557,6 @@ export function HousePanel() {
                         {history ? "Ukryj historię" : "Historia zmian"}
                       </button>
                     </div>
-                    <CampaignAudit
-                      key={item.id}
-                      id={item.id}
-                      load={() => request(token, `/${item.id}/audit`)}
-                    />
                     {history && (
                       <>
                         <ol>

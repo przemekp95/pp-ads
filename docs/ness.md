@@ -19,10 +19,17 @@ Przygotuj pokaz kilka minut wcześniej. Poczekaj na końcowy komunikat Open. Bez
 [Diagram i pytania po angielsku](ness-interview.md) · [Panel i niezależne uzgodnienie](ness-report.md) · [Ograniczenia obciążenia](ness-load.md)
 
 1. **Architektura, 1 minuta.** Pokaż /api/health na 127.0.0.1 na portach 4321 i 4322. Ads odpowiada za kampanie i saldo, Stream za film. Java na 18093 sprawdza odwzorowanie dwóch syntetycznych formatów. W wynikach startu wskaż Stream → Hub A i B. Podgląd nie zapisuje importu u dostawcy.
-2. **CSAI, 2 minuty.** Otwórz http://127.0.0.1:4322/#rolls w Chromium. Zaznacz symulację utraty odpowiedzi, rozpocznij seans. Oddzielny element wideo pokazuje spot na początku, przy połowie 90-sekundowego filmu i po nim. Pierwsza klatka uruchamia potwierdzenie. Przy powtórzeniu widzisz duplikat bez dopłaty.
-3. **SSAI, 1 minuta.** Otwórz http://127.0.0.1:4322/#hls i wybierz Odtwórz. W Network filtruj po .ts, bez otwierania nagłówków. FFmpeg tworzy segmenty na podstawie wybranych kreacji. Jeden strumień HLS ma 12 sekund filmu i trzy spoty po 10 sekund. Widoczne przerwy zaczynają się w sekundzie 0, 16 i 32. Pobranie pliku nie obciąża kampanii.
+2. **CSAI, 2 minuty.** Otwórz http://127.0.0.1:4322/#lab w Chromium. Zaznacz symulację utraty odpowiedzi, rozpocznij seans. Oddzielny element wideo pokazuje spot na początku, przy połowie 90-sekundowego filmu i po nim. Pierwsza klatka uruchamia potwierdzenie. Przy powtórzeniu widzisz duplikat bez dopłaty.
+3. **SSAI, 1 minuta.** Otwórz http://127.0.0.1:4322/#lab-hls i wybierz Odtwórz. W panelu diagnostycznym sprawdź czas i liczbę segmentów. Nie otwieraj Network. FFmpeg tworzy segmenty na podstawie wybranych kreacji. Jeden strumień HLS ma 12 sekund filmu i trzy spoty po 10 sekund. Widoczne przerwy zaczynają się w sekundzie 0, 16 i 32. Pobranie pliku nie obciąża kampanii.
 4. **Odporność, 1 minuta.** Pokaż wyniki automatycznej próby. Bez działającego Ads HLS zachowuje 6 segmentów filmu, z Ads ma ich 21. Druga próba przerywa odpowiedź HTTP po zapisie, zatrzymuje proces Ads w trakcie CSAI i przywraca go przed końcem. Mid-roll pominięty, post-roll wraca. Powtórzenie nie nalicza kolejnej opłaty.
 5. **Oracle, 1 minuta.** Przed ręcznym pokazem test sprawdza 12 unikatowych obciążeń po 20 000 mikro-PLN i jedno zwolnienie za zero. 4 pre, 3 mid i 4 post oraz 1 osobna próba księgi. Suma testowa 0,24 zł. PL/SQL wykrywa celową rozbieżność w obliczeniu kontrolnym. Kolejne ręczne seanse zmieniają saldo. Brak rzeczywistych płatności.
+
+## Nawigacja i uprawnienia
+
+- Widz korzysta z 4322/#stream, #rolls lub #hls. Starszy #avod to osobny podgląd bez księgowania. W profilu łączonym 4317 pozostaje starszy odtwarzacz. Tryb Lab wymaga lokalnej próby Ness i nie jest dostępny w podach.
+- PP Ads otwiera 4321/#ads z raportem starszego scenariusza. Kampanie na 4321/#campaigns wymagają odpowiedniej roli. Filtry obejmują bieżącą stronę. Recenzent może zobaczyć raport kampanii i podgląd spotu. Media na 4322/#media mają odrębne uprawnienia. Loguj się przed udostępnieniem ekranu. Nie kopiuj uprawnień między usługami.
+- PP Ads Lab pokazuje stan Stream i Ads oraz dostępność metryk Huba. Podgląd VAST opisuje niezależny szablon demonstracyjny. HLS opisuje bieżącą playlistę. Wartość Oracle dotyczy kampanii z ostatniego potwierdzenia, a trace wskazuje identyfikator żądania. Nowy seans zeruje widok diagnostyczny. Tylko porównanie panelu, REST i tabel przez test daje niezależne uzgodnienie.
+- Uruchom seans klawiaturą w obu trybach. Przejdź do PP Ads, odśwież, wróć przez Wstecz. Przed pokazem skrypt sprawdza te trasy w Chromium przy 1280 × 720 i 390 × 844. Bez aktywnej emisji dodatkowe testy kontrolowanych błędów UI to `node tests/report-ui.mjs`, `node tests/operator-ui.mjs` i `node tests/players-ui.mjs`. Przy uruchomionym --show można osobno uruchomić `node tests/lab-ui.mjs` (symulowane odpowiedzi).
 
 ## Dodatkowe dowody
 

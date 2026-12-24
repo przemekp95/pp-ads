@@ -48,7 +48,7 @@ try {
     if (acks.length === 1) return route.abort("connectionreset");
     return route.fulfill({ response: real });
   });
-  await p.goto("http://127.0.0.1:4322/#rolls");
+  await p.goto("http://127.0.0.1:4322/#lab");
   await p.evaluate(() =>
     document.addEventListener(
       "playing",

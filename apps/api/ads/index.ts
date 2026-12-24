@@ -13,3 +13,4 @@ export { migrateAds } from "./ads.js";
 export class AdsModule {}
 export { expireReservations, startExpiry } from "./expiry.js";
 export { startReporting } from "./reporting.js";
+export { vastSummary } from "./ads.js";

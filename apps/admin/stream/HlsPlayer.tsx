@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { MonitorPlay, Play } from "lucide-react";
+import { MonitorPlay } from "lucide-react";
 import type { Signed } from "../../../packages/contracts/break.js";
 
+import { PlaybackBar, PosterStart, post, settle, emit } from "./Playback.js";
 type Slot = {
   position: "pre" | "mid" | "post";
   start: number;
@@ -41,44 +42,18 @@ export function localPlaylist(text: string, origin: string) {
     .join("\n");
 }
 
-async function post(path: string, body: unknown, timeout = 2000) {
-  const response = await fetch(`/api/v1/${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeout),
-  });
-  if (!response.ok) throw Error();
-  return response.json();
-}
-
-async function settle(slot: Slot, action: Action) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const result = await post(`decisions/${action}`, slot.signed);
-      if (result.state === "spent")
-        return result.duplicate ? "Duplikat · bez dopłaty" : "Zaksięgowano";
-      return result.state === "released" || result.state === "expired"
-        ? "Bez opłaty"
-        : "Do uzgodnienia";
-    } catch {
-      /* Retry with the identical signed occurrence. */
-    }
-  }
-  return "Brak potwierdzenia";
-}
-
-export function HlsPlayer() {
+export function HlsPlayer({ lab = false }: { lab?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const cleanup = useRef(() => {});
   useEffect(() => () => cleanup.current(), []);
   const [state, status] = useState("Gotowy");
   const [busy, lock] = useState(false);
-  const [receipts, record] = useState<Record<string, string>>({});
+  const [loss, simulate] = useState(false);
   async function start() {
     const v = video.current;
     if (!v || busy) return;
     cleanup.current();
+    if (lab) window.dispatchEvent(new Event("pp:session-start"));
     let active = true;
     let stop = () => {};
     let finish = () => {};
@@ -90,31 +65,56 @@ export function HlsPlayer() {
       finish();
     };
     lock(true);
-    record({});
-    status("Przygotowanie HLS…");
+    v.focus({ preventScroll: true });
+    status(lab ? "Przygotowanie HLS…" : "Ładowanie…");
     const fallback = (offset = 0) => {
       if (!active) return;
       cleanup.current();
-      lock(false);
+      v.onended = () => {
+        status("Koniec");
+        lock(false);
+      };
+      v.onerror = () => {
+        status("Błąd filmu");
+        lock(false);
+      };
       v.src = "/media/film.webm";
       v.currentTime = offset;
-      status("Film · Orbita · bez HLS");
+      status(lab ? "Film · Orbita · bez HLS" : "Film · Orbita");
       void v.play().catch(() => status("Uruchom film w odtwarzaczu"));
     };
     try {
       const { default: Hls } = await import("hls.js");
       if (!active) return;
       if (!Hls.isSupported() || !v.requestVideoFrameCallback) return fallback();
-      const session: Session = await post("stream/hls", {}, 12000);
+      const response = await post("stream/hls", {}, AbortSignal.timeout(12000));
+      const session: Session = await response.json();
       const tracker = frameTracker(session.breaks, (slot, action) => {
-        void settle(slot, action).then((message) => {
-          if (active)
-            record((previous) => ({ ...previous, [slot.position]: message }));
-        });
+        const kind = `${slot.position}-roll` as const;
+        if (lab && active && action === "confirm")
+          emit(kind, "Pierwsza klatka");
+        void settle(
+          slot.signed,
+          action === "confirm",
+          loss,
+          kind,
+          () => lab && active,
+        );
       });
       finish = tracker.finish;
       if (!active) return finish();
       const text = localPlaylist(session.playlist, location.origin);
+      if (lab) {
+        const playlist = session.playlist
+          .split(/\r?\n/)
+          .filter((line) =>
+            /^(?:#EXTM3U|#EXT-X-(?:VERSION:\d+|TARGETDURATION:\d+|PLAYLIST-TYPE:VOD|INDEPENDENT-SEGMENTS|DISCONTINUITY|ENDLIST)|#EXTINF:[\d.]+,)$/.test(
+              line,
+            ),
+          )
+          .join("\n");
+        emit("HLS", "Playlista HLS", response, playlist);
+      }
       const url = URL.createObjectURL(
         new Blob([text], { type: "application/vnd.apple.mpegurl" }),
       );
@@ -142,7 +142,13 @@ export function HlsPlayer() {
         if (!v.paused && !v.seeking) {
           if (expired()) return;
           const slot = tracker.frame(meta.mediaTime);
-          status(slot ? `Reklama · ${slot.position}` : "Film · Orbita");
+          status(
+            slot
+              ? lab
+                ? `Reklama · ${slot.position}`
+                : "Reklama"
+              : "Film · Orbita",
+          );
         }
         callback = v.requestVideoFrameCallback(frame);
       };
@@ -183,42 +189,21 @@ export function HlsPlayer() {
       <div className="screen">
         <video
           ref={video}
-          controls={state !== "Gotowy"}
+          tabIndex={busy ? 0 : -1}
+          controls={busy}
           muted
           playsInline
           poster="/orbita.svg"
           aria-label="Orbita"
         />
-        {state === "Gotowy" && (
-          <button
-            type="button"
-            className="center"
-            aria-label="Rozpocznij seans"
-            onClick={start}
-          >
-            <Play fill="currentColor" />
-          </button>
-        )}
+        {!busy && <PosterStart start={start} label="Odtwórz" />}
       </div>
-      <div className="bar">
-        <button
-          className="primary"
-          type="button"
-          onClick={start}
-          disabled={busy}
-        >
-          <Play fill="currentColor" />
-          Odtwórz
-        </button>
-        <span aria-live="polite">{state}</span>
-      </div>
-      <div className="info" aria-live="polite">
-        {Object.entries(receipts).map(([position, message]) => (
-          <div key={position}>
-            {position} · {message}
-          </div>
-        ))}
-      </div>
+      <PlaybackBar
+        state={state}
+        busy={busy}
+        loss={loss}
+        simulate={lab ? simulate : undefined}
+      />
     </section>
   );
 }

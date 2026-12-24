@@ -58,8 +58,8 @@ Wait for the final Open message. Keep environment files, browser headers, signed
 | Time | Show | Explain |
 | --- | --- | --- |
 | 0–1 min | Service health on 4321 and 4322 at /api/health, then the Hub contract checks | One repository, three processes. Ads owns the write transaction. Stream can still serve content during an Ads outage. |
-| 1–3 min | [CSAI](http://127.0.0.1:4322/#rolls) with a lost response | The player switches elements for pre-, mid- and post-roll. Replay the same occurrence and check the duplicate result. |
-| 3–4 min | [HLS](http://127.0.0.1:4322/#hls) with the network list filtered to .ts | One timeline. Six film segments plus five per filled break give 21 segments. Watch the transitions at 0, 16 and 32 seconds. |
+| 1–3 min | [CSAI](http://127.0.0.1:4322/#lab) with a lost response | The player switches elements for pre-, mid- and post-roll. Replay the same occurrence and check the duplicate result. |
+| 3–4 min | [HLS](http://127.0.0.1:4322/#lab-hls) with the Lab segment counter | One timeline. Six film segments plus five per filled break give 21 segments. Watch the transitions at 0, 16 and 32 seconds. |
 | 4–5 min | Outage assertions from the automated run | A new HLS session gets six film segments when Ads is down. In a separate CSAI run the mid-roll is skipped and the post-roll returns. |
 | 5–6 min | Reconciliation before manual plays | Use [the reviewer panel and independent client](ness-report.md). Compare the occurrence count, debit in micro-PLN and discrepancies. Twelve debits at 20,000 micro-PLN each give PLN 0.24. A release costs zero. |
 
