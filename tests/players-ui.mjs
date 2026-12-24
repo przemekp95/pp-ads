@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -9,6 +11,41 @@ const server = await createServer({
 const browser = await chromium.launch();
 try {
   await server.listen();
+  const { previewPlaylist } = await server.ssrLoadModule(
+    "/stream/HlsPlayer.tsx",
+  );
+  const source = `#EXTM3U
+#private?token=hidden
+#EXTINF:2.000000,
+/hls/${"a".repeat(64)}.ts
+#EXT-X-DISCONTINUITY
+#EXTINF:1.500000,
+/hls/${"b".repeat(64)}.ts
+#EXT-X-ENDLIST
+`;
+  assert.equal(
+    previewPlaylist(source),
+    `#EXTM3U
+#EXTINF:2.000000,
+[segment-1.ts]
+#EXT-X-DISCONTINUITY
+#EXTINF:1.500000,
+[segment-2.ts]
+#EXT-X-ENDLIST
+`,
+  );
+  const { Rolls, HlsPlayer } = await server.ssrLoadModule("/stream/index.ts");
+  for (const [component, label] of [
+    [Rolls, "Start watching"],
+    [HlsPlayer, "Play"],
+  ]) {
+    const markup = renderToStaticMarkup(
+      createElement(component, { lab: true, lang: "en" }),
+    );
+    assert.ok(markup.includes(`aria-label="${label}"`), label);
+    assert.match(markup, /Simulate response loss/);
+    assert.match(markup, /Ready/);
+  }
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 1280, height: 720 },

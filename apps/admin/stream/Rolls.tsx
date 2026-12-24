@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { type Signed, isFill } from "../../../packages/contracts/break.js";
 
 import {
+  type PlayerState,
+  type PlayerProps,
   PlaybackBar,
   PosterStart,
   post,
@@ -57,12 +59,12 @@ function playSpot(
   });
 }
 
-export function Rolls({ lab = false }: { lab?: boolean }) {
+export function Rolls({ lab = false, lang = "pl" }: PlayerProps) {
   const movie = useRef<HTMLVideoElement>(null),
     ad = useRef<HTMLVideoElement>(null);
   const [busy, lock] = useState(false),
     [loss, simulate] = useState(false);
-  const [state, status] = useState("Gotowy");
+  const [state, status] = useState<PlayerState>("Gotowy");
 
   const session = useRef<AbortController | null>(null);
   useEffect(() => () => session.current?.abort(), []);
@@ -78,7 +80,7 @@ export function Rolls({ lab = false }: { lab?: boolean }) {
     lock(true);
     const report = () => lab && !signal.aborted;
     let mid = false;
-    function end(message: string) {
+    function end(message: PlayerState) {
       controller.abort();
       lock(false);
       status(message);
@@ -180,7 +182,8 @@ export function Rolls({ lab = false }: { lab?: boolean }) {
   return (
     <section className="player">
       <h2>
-        Orbita <span>CSAI · trzy przerwy</span>
+        Orbita{" "}
+        <span>CSAI · {lang === "en" ? "three ad breaks" : "trzy przerwy"}</span>
       </h2>
       <div className="screen">
         <video
@@ -197,13 +200,14 @@ export function Rolls({ lab = false }: { lab?: boolean }) {
           ref={ad}
           controls={showing}
           tabIndex={showing ? 0 : -1}
-          aria-label="Reklama"
+          aria-label={lang === "en" ? "Ad" : "Reklama"}
           playsInline
           muted
           style={{ display: showing ? "block" : "none" }}
         />
         {ready && (
           <PosterStart
+            label={lang === "en" ? "Start watching" : undefined}
             start={() => {
               session.current?.abort();
               start();
@@ -212,6 +216,7 @@ export function Rolls({ lab = false }: { lab?: boolean }) {
         )}
       </div>
       <PlaybackBar
+        lang={lang}
         state={state}
         busy={busy}
         loss={loss}

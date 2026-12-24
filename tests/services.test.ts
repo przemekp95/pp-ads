@@ -170,8 +170,15 @@ test("lab diagnostics are local proof only and expose a token-free VAST summary"
     await app.listen(0, "127.0.0.1");
     const r = await fetch((await app.getUrl()) + "/api/lab/vast");
     assert.equal(r.status, proof === "1" ? 200 : 404);
-    if (r.ok)
-      assert.deepEqual(await r.json(), { duration: "00:00:10", creatives: 1 });
+    if (r.ok) {
+      const { xml, ...info } = await r.json();
+      assert.deepEqual(info, { duration: "00:00:10", creatives: 1 });
+      assert.match(
+        xml,
+        /^<VAST version="4.3">[\s\S]*<MediaFile [^>]+>\[redacted\]<\/MediaFile>[\s\S]*<\/VAST>$/,
+      );
+      assert.doesNotMatch(xml, /https?:|127\.0|impression\/|\?/i);
+    }
   }
 });
 test("local lab recognizes only Hub metrics and never reflects the response", async (t) => {

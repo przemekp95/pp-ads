@@ -1,3 +1,11 @@
+import {
+  type Language,
+  type Total,
+  balance,
+  receipts,
+  previewHls,
+  previewXml,
+} from "./labLocale.js";
 import { useEffect, useState } from "react";
 import { Rolls, HlsPlayer } from "./stream/index.js";
 import "./lab.css";
@@ -6,28 +14,16 @@ type Status = {
   ads: boolean;
   hub: boolean;
   stream: boolean;
-  vast?: { duration: string; creatives: number };
+  vast?: { duration: string; creatives: number; xml: string };
 };
-const receipts = new Set([
-  "Pierwsza klatka",
-  "Rezerwacja",
-  "Playlista HLS",
-  "Reklama niedostępna",
-  "Brak reklamy",
-  "Zwolniono rezerwację",
-  "Duplikat · bez dopłaty",
-  "Zaksięgowano",
-  "Sprawdź stan w raporcie",
-  "Bez opłaty",
-  "Do uzgodnienia",
-  "Brak potwierdzenia",
-]);
-function summary(text: string) {
+function summary(text: string, en: boolean) {
   const segments = [...text.matchAll(/^#EXTINF:(\d+(?:\.\d+)?),/gm)];
   const seconds = segments.reduce((sum, m) => sum + Number(m[1]), 0);
   return segments.length
-    ? `${segments.length} seg. · ${Number(seconds.toFixed(2))} s`
-    : "Brak segmentów";
+    ? `${segments.length} ${en ? (segments.length === 1 ? "segment" : "segments") : "seg."} · ${Number(seconds.toFixed(2))} s`
+    : en
+      ? "No segments"
+      : "Brak segmentów";
 }
 function trace(id: unknown) {
   return typeof id === "string" && /^[a-f0-9]{32}$/.test(id) ? id : undefined;
@@ -35,11 +31,13 @@ function trace(id: unknown) {
 type Entry = {
   id: number;
   time: string;
-  label: string;
+  kind: string;
+  message: keyof typeof receipts;
   trace?: string;
-  oracle?: string;
+  oracle?: Total;
 };
-function Session({ hls }: { hls: boolean }) {
+function Session({ hls, lang }: { hls: boolean; lang: Language }) {
+  const en = lang === "en";
   const [events, setEvents] = useState<Entry[]>([]);
   const [playlist, setPlaylist] = useState("");
   useEffect(() => {
@@ -49,15 +47,17 @@ function Session({ hls }: { hls: boolean }) {
       const d = e.detail;
       if (
         !["pre-roll", "mid-roll", "post-roll", "HLS"].includes(d?.kind) ||
-        !receipts.has(d.message)
+        typeof d.message !== "string" ||
+        !Object.hasOwn(receipts, d.message)
       )
         return;
       if (hls && typeof d.playlist === "string")
-        setPlaylist(summary(d.playlist));
+        setPlaylist(previewHls(d.playlist));
       const entry: Entry = {
         id: ++seq,
         time: new Date().toLocaleTimeString("pl-PL"),
-        label: `${d.kind} · ${d.message}`,
+        kind: d.kind,
+        message: d.message,
         trace: trace(d.traceId),
       };
       if (
@@ -65,17 +65,12 @@ function Session({ hls }: { hls: boolean }) {
         Number.isSafeInteger(d.count) &&
         typeof d.reconciled === "boolean"
       ) {
-        entry.oracle =
-          d.kind +
-          " · suma kampanii · " +
-          d.count +
-          " emisji · " +
-          (d.spentMicros / 1000000).toLocaleString("pl-PL", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 6,
-          }) +
-          " zł · " +
-          (d.reconciled ? "uzgodniono" : "do uzgodnienia");
+        entry.oracle = {
+          kind: d.kind,
+          count: d.count,
+          spentMicros: d.spentMicros,
+          reconciled: d.reconciled,
+        };
       }
       setEvents((previous) => [entry, ...previous.slice(0, 49)]);
     }
@@ -92,32 +87,56 @@ function Session({ hls }: { hls: boolean }) {
   }, [hls]);
   return (
     <div className="lab-body">
-      {hls ? <HlsPlayer lab /> : <Rolls lab />}
-      <aside aria-label="Diagnostyka seansu">
+      {hls ? <HlsPlayer lab lang={lang} /> : <Rolls lab lang={lang} />}
+      <aside aria-label={en ? "Playback diagnostics" : "Diagnostyka seansu"}>
         <dl>
           <dt>Oracle</dt>
-          <dd>
-            {events.find((e) => e.oracle)?.oracle ??
-              "Brak potwierdzenia wydatku"}
-          </dd>
+          <dd>{balance(events.find((e) => e.oracle)?.oracle, lang)}</dd>
           <dt>HLS</dt>
-          <dd>{hls ? playlist || "Uruchom seans" : "Dostępne w SSAI"}</dd>
+          <dd>
+            {hls ? (
+              playlist ? (
+                <details className="lab-hls">
+                  <summary>
+                    {en ? "Session manifest" : "Manifest seansu"} ·{" "}
+                    {summary(playlist, en)}
+                  </summary>
+                  <pre>{playlist}</pre>
+                </details>
+              ) : en ? (
+                "Start playback"
+              ) : (
+                "Uruchom seans"
+              )
+            ) : en ? (
+              "Available in SSAI"
+            ) : (
+              "Dostępne w SSAI"
+            )}
+          </dd>
           <dt>Trace</dt>
           <dd>
             <code>
-              {events.find((e) => e.trace)?.trace ?? "Brak ID żądania"}
+              {events.find((e) => e.trace)?.trace ??
+                (en ? "No request ID" : "Brak ID żądania")}
             </code>
           </dd>
         </dl>
-        <h2>Oś zdarzeń</h2>
+        <h2>{en ? "Event timeline" : "Oś zdarzeń"}</h2>
         {!events.length && (
-          <p>Tu zobaczysz zdarzenia pre-roll, mid-roll i post-roll.</p>
+          <p>
+            {en
+              ? "Pre-roll, mid-roll and post-roll events will appear here."
+              : "Tu zobaczysz zdarzenia pre-roll, mid-roll i post-roll."}
+          </p>
         )}
         <ol aria-live="polite">
           {events.map((event) => (
-            <li key={event.id}>
+            <li data-kind={receipts[event.message][1]} key={event.id}>
               <time>{event.time}</time>
-              <span>{event.label}</span>
+              <span>
+                {event.kind} · {en ? receipts[event.message][0] : event.message}
+              </span>
             </li>
           ))}
         </ol>
@@ -126,7 +145,16 @@ function Session({ hls }: { hls: boolean }) {
   );
 }
 
-export function Lab({ hls }: { hls: boolean }) {
+export function Lab({
+  hls,
+  lang,
+  change,
+}: {
+  hls: boolean;
+  lang: Language;
+  change: (lang: Language) => void;
+}) {
+  const en = lang === "en";
   const [state, setState] = useState<
     Status | "loading" | "error" | "denied" | "stale"
   >("loading");
@@ -177,6 +205,7 @@ export function Lab({ hls }: { hls: boolean }) {
     };
   }, [retry]);
   const vast = typeof state === "object" ? state.vast : null;
+  const xml = previewXml(vast?.xml);
   return (
     <div className="lab">
       <div className="lab-top">
@@ -187,6 +216,24 @@ export function Lab({ hls }: { hls: boolean }) {
         <a href="#lab-hls" aria-current={hls ? "page" : undefined}>
           SSAI
         </a>
+        <button
+          type="button"
+          lang="pl"
+          aria-label="Polski"
+          aria-pressed={!en}
+          onClick={() => change("pl")}
+        >
+          PL
+        </button>
+        <button
+          type="button"
+          lang="en"
+          aria-label="English"
+          aria-pressed={en}
+          onClick={() => change("en")}
+        >
+          EN
+        </button>
         {typeof state === "object" && (
           <div role="status">
             {Object.entries({
@@ -203,28 +250,45 @@ export function Lab({ hls }: { hls: boolean }) {
       </div>
       {(state === "error" || state === "stale") && (
         <p>
-          Nie można sprawdzić stanu usług.{" "}
+          {en
+            ? "Cannot check service status."
+            : "Nie można sprawdzić stanu usług."}{" "}
           <button type="button" onClick={() => refresh((n) => n + 1)}>
-            Ponów
+            {en ? "Retry" : "Ponów"}
           </button>
         </p>
       )}
       {state === "denied" ? (
-        <p>Lab jest niedostępny w tym profilu.</p>
+        <p>
+          {en
+            ? "Lab is unavailable in this profile."
+            : "Lab jest niedostępny w tym profilu."}
+        </p>
       ) : state === "loading" ? (
-        <p>Sprawdzam dostęp…</p>
+        <p>{en ? "Checking access…" : "Sprawdzam dostęp…"}</p>
       ) : state === "error" ? null : (
         <>
-          <Session hls={hls} key={String(hls)} />
-          <p className="lab-vast">
-            VAST · osobny szablon demonstracyjny ·{" "}
-            {vast &&
-            typeof vast.duration === "string" &&
-            /^\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(vast.duration) &&
-            Number.isSafeInteger(vast.creatives)
-              ? `kreacje ${vast.creatives} · ${vast.duration}`
-              : "brak danych"}
-          </p>
+          <Session lang={lang} hls={hls} key={String(hls)} />
+          <details className="lab-vast">
+            <summary>
+              VAST XML ·{" "}
+              {en ? "separate demo template" : "osobny szablon demonstracyjny"}{" "}
+              ·{" "}
+              {vast &&
+              typeof vast.duration === "string" &&
+              /^\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(vast.duration) &&
+              Number.isSafeInteger(vast.creatives)
+                ? `${en ? "Creatives" : "kreacje"} ${vast.creatives} · ${vast.duration}`
+                : en
+                  ? "No data"
+                  : "brak danych"}
+            </summary>
+            {xml ? (
+              <pre>{xml}</pre>
+            ) : (
+              <p>{en ? "XML unavailable" : "XML niedostępny"}</p>
+            )}
+          </details>
         </>
       )}
     </div>

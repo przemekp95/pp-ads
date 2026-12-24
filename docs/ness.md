@@ -33,3 +33,6 @@ Osobne uruchomienie `PP_MEASURE=1 bash scripts/ness.sh` po zatrzymaniu pokazu do
 - Lokalne próby CI opisano w docs/ci-variants.md. Synteza CDK jest lokalna. Bez autoryzacji nie uruchamiać AWS, sprzedaży ani produkcji.
 
 
+## Lab po angielsku
+
+Wybierz EN w PP Ads Lab. Język nawigacji, przycisków, komunikatów i osi zdarzeń zmienia się także podczas seansu. PL przywraca polskie etykiety. Sam film i kreacje pozostają w języku materiału źródłowego. Rozwiń VAST XML pod odtwarzaczem. To osobny szablon demonstracyjny ze schowanymi identyfikatorami, adresami i potwierdzeniem. W SSAI po rozpoczęciu odtwarzania rozwiń Session manifest. Podgląd pochodzi z bieżącej sesji i zachowuje kolejność znaczników, czas trwania oraz przerwy. Zamiast adresów segmentów widoczne są ich kolejne numery. Oś podaje rodzaj zdarzenia również tekstem. Przekazanie materiału do odtwarzacza nie jest jeszcze potwierdzeniem pierwszej klatki.

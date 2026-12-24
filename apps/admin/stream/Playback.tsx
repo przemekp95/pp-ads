@@ -118,20 +118,47 @@ export function PosterStart({
     </button>
   );
 }
+export type PlayerProps = { lab?: boolean; lang?: "pl" | "en" };
+const states = {
+  Gotowy: "Ready",
+  "Ładowanie…": "Loading…",
+  "Koniec filmu": "End of film",
+  "Film · Orbita": "Film · Orbita",
+  "Błąd filmu": "Film playback failed",
+  "Przygotowanie HLS…": "Preparing HLS…",
+  Koniec: "Finished",
+  "Film · Orbita · bez HLS": "Film · Orbita · without HLS",
+  "Uruchom film w odtwarzaczu": "Press play in the player",
+  Reklama: "Ad",
+};
+export type PlayerState =
+  | keyof typeof states
+  | `Decyzja · ${Placement}`
+  | `Reklama · ${Placement | "pre" | "mid" | "post"}`;
+function englishState(state: PlayerState) {
+  if (state in states) return states[state as keyof typeof states];
+  return state
+    .replace(/^Reklama · /, "Ad · ")
+    .replace(/^Decyzja · /, "Decision · ");
+}
 export function PlaybackBar({
   state,
+  lang,
   busy,
   loss,
   simulate,
 }: {
-  state: string;
+  state: PlayerState;
+  lang: PlayerProps["lang"];
   busy: boolean;
   loss: boolean;
   simulate?: (value: boolean) => void;
 }) {
   return (
     <div className="bar">
-      <span aria-live="polite">{state}</span>
+      <span aria-live="polite">
+        {lang === "en" ? englishState(state) : state}
+      </span>
       {simulate && (
         <label>
           <input
@@ -140,7 +167,9 @@ export function PlaybackBar({
             checked={loss}
             onChange={(e) => simulate(e.target.checked)}
           />{" "}
-          Symuluj utratę odpowiedzi
+          {lang === "en"
+            ? "Simulate response loss"
+            : "Symuluj utratę odpowiedzi"}
         </label>
       )}
     </div>

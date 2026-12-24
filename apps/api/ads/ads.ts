@@ -19,7 +19,7 @@ export function migrateAds() {
  retries number default 0 not null)`);
   });
 }
-function vast(token: string) {
+function vast(token: string | null) {
   const base =
     process.env.PP_SERVICE === "ads"
       ? "http://127.0.0.1:4321"
@@ -27,11 +27,11 @@ function vast(token: string) {
   return `<VAST version="4.3">
 <Ad id="1"><InLine>
 <AdSystem version="1">PP Ads</AdSystem><AdTitle>PP Solutions</AdTitle>
-<Impression>${base}/api/impression/${token}</Impression>
-<AdServingId>${token}</AdServingId>
+<Impression>${token === null ? "[redacted]" : `${base}/api/impression/${token}`}</Impression>
+<AdServingId>${token ?? "[redacted]"}</AdServingId>
 <Creatives><Creative><UniversalAdId idRegistry="unknown">unknown</UniversalAdId>
 <Linear><Duration>00:00:10</Duration><MediaFiles>
-<MediaFile delivery="progressive" type="video/webm" width="960" height="540">${base}/media/spot.webm</MediaFile>
+<MediaFile delivery="progressive" type="video/webm" width="960" height="540">${token === null ? "[redacted]" : `${base}/media/spot.webm`}</MediaFile>
 </MediaFiles></Linear></Creative></Creatives>
 </InLine></Ad></VAST>`;
 }
@@ -94,8 +94,9 @@ export class Ads {
 }
 
 export function vastSummary() {
-  const xml = vast("");
+  const xml = vast(null);
   return {
+    xml,
     duration: /<Duration>([0-9:]+)<\/Duration>/.exec(xml)?.[1],
     creatives: xml.match(/<Creative>/g)?.length,
   };
