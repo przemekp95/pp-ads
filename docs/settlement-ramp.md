@@ -126,3 +126,90 @@ Run HPA, fixed, fixed, HPA, then revert and reapply before fixed and HPA. Set PP
 | 6 | HPA | 10.49 / 16.55 | 16.16 / 27.41 |
 
 All 40,328 measured cycles passed, including one replay each, with zero skipped starts or HTTP errors. The eight-vCPU guest including controls, warm-ups and probes reconciled 80,183 holds, 80,131 debits, 52 releases and 1,602,620,000 micro-PLN across ledger, daily, balance and report. The separate four-vCPU guest reconciled 5,555 holds, 5,491 debits and 64 releases. No production capacity or sustainable viewer count follows from this short local test.
+
+## Active event workers on Oracle Free (#62)
+
+Repeat the 8-vCPU, 8 GiB procedure above with the worker running in both Ads
+pods. Use the same database throughout. Verify two Ads pools of six before
+and after each series, plus the same Stream ceiling of four per pod. Keep
+the CPU quota, two ready pods per service, three placements and 64 VUs.
+Use 10-second steps, 96 and 240 for warm-up. Stop on the first failure.
+With HPA the two pods are already at the configured maximum. This compares
+steady operation with the controller enabled and disabled. It cannot
+establish scale-out latency. One cycle includes a replay and four HTTP calls.
+
+The previous 320/352 results above predate the transactional consumer.
+At f9bc206, 352 with HPA missed 17 starts and left 6,033 pending events at
+inspection. Fixed missed 9 at 320. All 64 VUs were occupied. k6 did not
+send the missing cycles. The old 24-row batch issued 145 driver statements.
+The cursor used AD_EVENT_DUE plus a sort. Repeated row updates, history and
+commits competed with reservation and confirmation transactions.
+
+Fresh Oracle-only receipts now use the SKIP LOCKED transaction through ACK.
+On failure Oracle rolls back the batch and the worker isolates bad rows with
+the leased path. Retry, takeover, replay and separate effects keep token
+checks. Track pp_outbox_fallback_batches_total alongside queue depth.
+Run `npm run build && node tests/events-oracle.mjs` to compare one and 24
+rows (two execute/executeMany calls each, excluding fetch and commit), reject
+late ACKs and force a receipt failure. The separate 240-event burst took
+32 ms. Use [event-audit.sql](../tests/load/d15/event-audit.sql) via SQL*Plus
+in the disposable guest after expiry and reconciliation. The workload only
+releases abandoned holds by expiry. Do not apply this assertion to manual
+releases. The audit requires a receipt and one done transition per event,
+matching campaign and tenant, plus the expected events for every hold.
+
+### Decision latency in milliseconds, p95 / p99
+
+| Series | 256 cycles/s | 288 cycles/s |
+|---|---:|---:|
+| Fixed 1 | 11.53 / 18.88 | 21.08 / 40.76 |
+| HPA 1 | 13.15 / 20.93 | 18.84 / 25.74 |
+| HPA 2 | 14.30 / 22.90 | 30.55 / 50.58 |
+| Fixed 2 | 15.37 / 22.10 | 26.37 / 41.12 |
+
+All 21,764 measured cycles, 87,056 HTTP requests, 21,764 debits and 21,764
+duplicate confirmations reconciled. Zero dropped iterations and HTTP failures.
+Peak sampled working sets per pod were 2,792 MiB Oracle, 111 MiB Ads and
+78 MiB Stream. Sampling may miss spikes. Exclude one interrupted warm-up.
+The cumulative audit through these runs included controls and warm-ups.
+It matched 217,815 events, 72,474 debits and 131 expiries.
+
+At 320 with HPA the final worker missed 29 starts with 13.17 aggregate
+session-seconds of TX row-lock wait and zero additional CPU throttling
+periods. A separate fixed control restricting application containers to
+guest CPUs 0–5 still missed one start. The affinity override was reverted.
+Do not infer an HPA advantage from different runs or count an aborted run
+as a pass because latency percentiles were low.
+
+### Boundary and reconciliation
+
+One additional 304/s step per mode passed. Fixed completed 3,040 cycles
+(p95/p99 44.98/59.79 ms), HPA 3,041 (57.32/79.71 ms), no misses or HTTP
+errors. At 320 fixed missed 3 starts with 26.00 aggregate TX wait seconds.
+Both modes stopped before 352 on this version. Use 288 for a repeatable
+short demonstration. 304 is a single paired pass, not a sustained limit.
+
+| Same 40-cycle loopback workload | HTTP/s | Decision p95 / p99 ms | Errors |
+|---|---:|---:|---:|
+| k6 | 16.00 | 8.68 / 11.64 | 0 |
+| JMeter | 15.76 | 9.36 / 9.78 | 0 |
+
+After the paired probe and diagnostic traffic, the cumulative ledger was
+93,339 holds, 93,186 debits and 153 expired releases. Ledger, campaign
+balances, daily balances and report agreed at 1,863,720,000 micro-PLN.
+All 280,017 events matched receipts and done history. This includes earlier
+controls on the same guest. No real money or paid services were involved.
+
+A separate 100-request probe used six decision SQL calls (median 5.15 ms),
+three for first confirmation (1.96 ms), two for replay (0.735 ms).
+AD_HOLD_BALANCE used range access, with no full hold scan or campaign table
+access in eligibility. Sixteen concurrent replay requests peaked at 0.09 ms
+checkout time in this probe. There was no checkout instrumentation inside
+the 320/s trial. Payloads were 121, 160 and 159 bytes, respectively, all
+no-store. Replay stayed at 159 bytes for identity and requested gzip,
+median 2.40 and 2.06 ms. No HTTP cache was introduced.
+
+R remains open. This test excludes CDN/origin cache comparisons, player SLOs,
+regional recovery, 500 decisions and 1,000 events per second at target,
+the 72-hour soak and larger audience profiles. Keep #61, #37, #46 and #86
+as dependencies. A short Oracle exercise cannot certify production.
