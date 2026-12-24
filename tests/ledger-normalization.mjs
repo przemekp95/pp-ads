@@ -1,0 +1,130 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { isolatedOracle } from "../infra/federation/oracle.mjs";
+import { transaction } from "../apps/api/ads/db.ts";
+import { migrateDecisions } from "../apps/api/ads/decisions.ts";
+import { migrateHolds } from "../apps/api/ads/reservations.ts";
+import { migrateLedger } from "../apps/api/ads/ledger.ts";
+
+test("ledger upgrades reject inconsistent history and guard future writes", async () => {
+  const close = await isolatedOracle();
+  try {
+    const exec = (sql) => transaction((c) => c.execute(sql));
+    const choice = `insert into ad_choice(occurrence,fingerprint,outcome,reason) values ('o','sig','{"fill":true,"campaign":"p","version":1,"spot":"s"}','selected')`;
+    const hold = `insert into ad_hold(occurrence,campaign_id,version,micros,day_key,created_ms,expires_ms) values ('o','p',1,20,'1970-01-01',0,10)`;
+    await transaction(async (c) => {
+      await c.execute(
+        "create table house_campaign(id varchar2(36) primary key,tenant_id varchar2(64),version number)",
+      );
+      await c.execute(
+        "create table house_revision(campaign_id varchar2(36),version number,cpm number,spot_id varchar2(36),primary key(campaign_id,version))",
+      );
+      await c.execute("insert into house_campaign values ('p','t',1)");
+      await c.execute("insert into house_revision values ('p',1,2,'s')");
+      await c.execute(
+        "create table ad_choice (occurrence varchar2(36) primary key,fingerprint varchar2(64) not null,outcome varchar2(1000) not null,reason varchar2(80) not null, created_at timestamp with time zone default systimestamp not null)",
+      );
+      await migrateHolds(c);
+      await migrateLedger(c);
+      await c.execute(choice);
+      await c.execute(hold.replace(",20,", ",21,"));
+    });
+    await assert.rejects(migrateDecisions(), /Inconsistent ledger/);
+    await exec("update ad_hold set micros=20");
+    await exec(choice.replace("'o'", "'archive'"));
+    await exec(
+      "update ad_choice set created_at=timestamp '2026-01-01 00:00:00 UTC' where occurrence='archive'",
+    );
+    await assert.rejects(migrateDecisions(), /Inconsistent ledger/);
+    await migrateDecisions(new Date("2026-01-02T00:00:00Z"));
+    await assert.rejects(exec(hold.replace("'o'", "'archive'")), /ORA-20061/);
+    await assert.rejects(
+      exec(
+        choice
+          .replace("'o'", "'bypass'")
+          .replace("reason)", "reason,pre_ledger)")
+          .replace("'selected')", "'selected',1)"),
+      ),
+      /ORA-20063/,
+    );
+    await migrateDecisions();
+    const empty = choice
+      .replace("'o'", "'empty'")
+      .replace(/\{.*\}/, '{"fill":false}');
+    await exec(empty);
+    await assert.rejects(
+      exec(empty.replace("'empty'", "'bad'").replace('{"fill":false}', "{}")),
+      /ORA-02290/,
+    );
+    await assert.rejects(exec(hold.replace("'o'", "'empty'")), /ORA-20061/);
+    await transaction(async (c) => {
+      await c.execute(choice.replace("'o'", "'release'"));
+      await c.execute(hold.replace("'o'", "'release'"));
+      await c.execute(
+        "update ad_hold set state='released' where occurrence='release'",
+      );
+      await c.execute(
+        "insert into ad_settlement values ('release','released',0,1)",
+      );
+    });
+    await assert.rejects(
+      exec("update ad_hold set micros=30 where occurrence='o'"),
+      /ORA-20061/,
+    );
+    await assert.rejects(
+      exec("update ad_settlement set debit_micros=1"),
+      /ORA-20062/,
+    );
+    await assert.rejects(
+      exec("update ad_choice set outcome='{}'"),
+      /ORA-20063/,
+    );
+    const spent = "update ad_hold set state='spent' where occurrence='o'";
+    await assert.rejects(exec(spent), /ORA-02291/);
+    await assert.rejects(exec(choice.replace("'o'", "'x'")), /ORA-02291/);
+    for (const bad of [
+      hold.replace(",20,", ",10,"),
+      hold.replace("01-01", "01-02"),
+      hold.replace(",0,10", ",0,0"),
+    ]) {
+      await assert.rejects(
+        transaction(async (c) => {
+          await c.execute(choice.replace("'o'", "'x'"));
+          await c.execute(bad.replace("'o'", "'x'"));
+        }),
+        /ORA-20061|ORA-02290/,
+      );
+    }
+    await assert.rejects(
+      transaction(async (c) => {
+        await c.execute(choice.replace("'o'", "'x'").replace('"s"', '"wrong"'));
+        await c.execute(hold.replace("'o'", "'x'"));
+      }),
+      /ORA-20061/,
+    );
+    for (const values of ["'released',0", "'spent',19"]) {
+      await assert.rejects(
+        transaction(async (c) => {
+          await c.execute(spent);
+          await c.execute(`insert into ad_settlement values ('o',${values},1)`);
+        }),
+        /ORA-20062|ORA-02291/,
+      );
+    }
+    await transaction(async (c) => {
+      await c.execute(spent);
+      await c.execute("insert into ad_settlement values ('o','spent',20,1)");
+    });
+    await migrateDecisions();
+    assert.deepEqual(
+      (
+        await exec(
+          "select spent_micros,debit_micros,mismatches from ad_balance",
+        )
+      ).rows,
+      [[20, 20, 0]],
+    );
+  } finally {
+    await close();
+  }
+});

@@ -77,6 +77,9 @@ jobs:
         if: steps.reuse.outputs.confirmed != 'true'
         shell: bash
         run: |
+          node --import tsx --test --test-concurrency=1 tests/house-normalization.mjs tests/house-upgrade.mjs tests/event-normalization.mjs tests/ledger-normalization.mjs
+          node tests/campaign-scale.mjs
+          node --env-file=.local/stream.env tests/stream-normalization.mjs
           npm run house:store
           if ! command -v ffprobe || ! command -v ffmpeg; then
             sudo apt-get update -qq
@@ -84,6 +87,8 @@ jobs:
           fi
           mkdir -p .local/media
           ffmpeg -loglevel error -f lavfi -i color=size=960x540:rate=24:duration=10 -c:v libvpx-vp9 -deadline realtime .local/media/spot.webm
+          ffmpeg -loglevel error -y -i .local/media/spot.webm -frames:v 1 .local/media/cover.jpg
+          node --env-file=.local/stream.env tests/publication-normalization.mjs
           bash scripts/roles.sh
           PP_PROFILE=local node --env-file=.local/db.env --env-file=.local/stream.env --env-file=.local/roles.env --env-file=.local/issuer.env dist/apps/api/main.js &
           server=$!

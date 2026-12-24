@@ -1,3 +1,4 @@
+import { housePayload } from "./house-row.js";
 import { migrateEvents } from "./events.js";
 import { missingObjects } from "./bootstrap.js";
 import { lockedTime, oracleMillis } from "./clock.js";
@@ -13,6 +14,7 @@ import {
   observeChoice,
   scanCandidates,
   type Recheck,
+  type Row,
 } from "./candidate-scan.js";
 
 const calendar = new Intl.DateTimeFormat("sv-SE", {
@@ -90,47 +92,39 @@ async function candidates(
   cache: Recheck,
   topOnly = true,
 ): ReturnType<typeof scanCandidates> {
-  const { resultSet } = await c.execute<
-    [string, number, number, number, number | null, number | null]
-  >(
-    `with eligible as (
- ${
-   topOnly
-     ? `select pick.id,pick.version,rev.payload,pick.peers from (select * from (select tier.*,count(*) over () peers from (
- `
-     : ""
- }
- select /*+ leading(r h) index_desc(r house_target_rank) use_nl(h) index(h house_head_version) */ h.id,h.version,${topOnly ? "json_value(r.payload,'$.budget' returning number) budget" : "r.payload"} from house_campaign h join house_revision r on r.campaign_id=h.id and r.version=h.version
- where json_value(r.payload,'$.status' returning varchar2(16))='running'
- and json_value(r.payload,'$.publisher' returning varchar2(320))=:publisher
- and json_value(r.payload,'$.content' returning varchar2(320))=:content
- and json_value(r.payload,'$.category' returning varchar2(320))=:category
- and json_value(r.payload,'$.placement' returning varchar2(320))=:placement
- ${
-   topOnly
-     ? `and json_value(r.payload,'$.start' returning varchar2(24))<=:instant
- and json_value(r.payload,'$.end' returning varchar2(24))>:instant
- order by json_value(r.payload,'$.priority' returning number) desc fetch first 1 row with ties
- ) tier order by tier.budget desc,
- standard_hash(:occ || tier.id,'SHA256')) where rownum<=8) pick join house_revision rev on rev.campaign_id=pick.id and rev.version=pick.version`
-     : ""
- }
+  const match = `from house_campaign h join house_revision r on r.campaign_id=h.id and r.version=h.version
+ where r.status='running' and r.publisher=:publisher and r.content=:content
+ and r.category=:category and r.placement=:placement`;
+  const eligible = topOnly
+    ? `select pick.id,pick.version,rev.spot_id,rev.start_ms,rev.end_ms,rev.pace,rev.priority,rev.budget,rev.daily,rev.cpm,rev.cap,pick.peers
+ from (
+   select * from (
+     select tier.*,count(*) over () peers from (
+       select /*+ leading(r h) index_desc(r house_target_rank) use_nl(h) index(h house_head_version) */ h.id,h.version,r.budget
+       ${match}
+       and r.start_ms<=:instant and r.end_ms>:instant
+       order by r.priority desc fetch first 1 row with ties
+     ) tier order by tier.budget desc,standard_hash(:occ || tier.id,'SHA256')
+   ) where rownum<=8
+ ) pick join house_revision rev on rev.campaign_id=pick.id and rev.version=pick.version`
+    : `select /*+ index(h house_head_version) */ h.id,h.version,r.spot_id,r.start_ms,r.end_ms,r.pace,r.priority,r.budget,r.daily,r.cpm,r.cap ${match}`;
+  const { resultSet } = await c.execute<Row>(
+    `with eligible as (${eligible}
  ), totals as (
  select /*+ leading(e a) use_nl(a) index(a ad_hold_balance) */ a.campaign_id,sum(a.micros) used_total,
  sum(case when a.day_key=:today then a.micros else 0 end) used_day
  from ad_hold a join eligible e on e.id=a.campaign_id where ${held} group by a.campaign_id)
- select e.payload,nvl(t.used_total,0)+nvl(l.spent_micros,0),nvl(t.used_day,0)+nvl(d.spent_micros,0),
+ select nvl(t.used_total,0)+nvl(l.spent_micros,0),nvl(t.used_day,0)+nvl(d.spent_micros,0),
  (select count(*) from ad_hold a where a.campaign_id=e.id and a.session_id=:sid
- and a.created_ms>:cutoff and ${active}),b.origin_ms,b.baseline${topOnly ? ",e.peers" : ""}
+ and a.created_ms>:cutoff and ${active}),b.origin_ms,b.baseline,
+ e.id,e.version,e.spot_id,e.start_ms,e.end_ms,e.pace,e.priority,e.budget,e.daily,e.cpm,e.cap${topOnly ? ",e.peers" : ""}
  from eligible e left join ad_curve b on b.campaign_id=e.id and b.version=e.version
  left join totals t on e.id=t.campaign_id
  left join ad_balance l on l.campaign_id=e.id
  left join ad_daily d on d.campaign_id=e.id and d.day_key=:today`,
     {
       today: businessDay(now),
-      ...(topOnly
-        ? { instant: new Date(now).toISOString(), occ: context.occurrence }
-        : {}),
+      ...(topOnly ? { instant: now, occ: context.occurrence } : {}),
       sid: context.session,
       cutoff: now - 86400000,
       stamp: now,
@@ -140,7 +134,6 @@ async function candidates(
       placement: context.placement,
     },
     {
-      fetchInfo: { PAYLOAD: { type: db.STRING } },
       resultSet: true,
       fetchArraySize: 256,
       prefetchRows: 64,
@@ -233,7 +226,7 @@ export async function reserve(
 export async function forecast(c: db.Connection, id: string, now = Date.now()) {
   const row = (
     await c.execute<[string, number, number, number]>(
-      `select r.payload,b.origin_ms,b.baseline,
+      `select ${housePayload} as payload,b.origin_ms,b.baseline,
  nvl((select spent_micros from ad_balance where campaign_id=h.id),0)+
  (select nvl(sum(a.micros),0) from ad_hold a where a.campaign_id=h.id and ${held})
  from house_campaign h join house_revision r on h.id=r.campaign_id and h.version=r.version

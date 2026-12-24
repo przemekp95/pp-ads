@@ -35,7 +35,7 @@ Do próby #14 użyj osobnego Oracle Free na 127.0.0.1:1521/FREEPDB1 ze schematam
 
 ## Wybór z wielu partii
 
-Oracle sprawdza aktualną wersję, status, kontekst oraz okno UTC w indeksie HOUSE_TARGET_RANK. Daty wejściowe mają kanoniczny format ISO o długości 24 znaków. W najwyższej grupie priorytetu wybiera do ośmiu identyfikatorów według malejącego budżetu i rosnącego SHA-256 z wystąpienia oraz identyfikatora kampanii. Dopiero dla nich odczytuje dokument i wylicza salda. Licznik pp_campaign_top_tier_max_rows mierzy największą liczebność grupy w procesie. pp_campaign_scan_max_rows mierzy wiersze przekazane do aplikacji.
+Oracle sprawdza aktualną wersję, status, kontekst oraz okno UTC w indeksie HOUSE_TARGET_RANK. Okno porównujemy z zegarem bazy w milisekundach od epoki UTC. W najwyższej grupie priorytetu wybiera do ośmiu identyfikatorów według malejącego budżetu i rosnącego SHA-256 z wystąpienia oraz identyfikatora kampanii. Dopiero dla nich odczytuje kolumny potrzebne do rankingu i wylicza salda. Licznik pp_campaign_top_tier_max_rows mierzy największą liczebność grupy w procesie. pp_campaign_scan_max_rows mierzy wiersze przekazane do aplikacji.
 
 Budżet ogranicza z góry różnicę między planem a wydatkami. Jeżeli zwycięzca ma tryb fast i zerowe wykorzystanie, osiąga tę granicę. Pominięta kampania nie może wygrać także przy remisie skrótem. Jeżeli pobrano całą najwyższą grupę, wystarczy dowolny uprawniony zwycięzca tej grupy. W pozostałych przypadkach ponawiamy pełny wybór, także dla niższych priorytetów. Osiem to rozmiar próby, bez limitu kampanii. Pełny odczyt nadal może przekroczyć 150 ms, np. przy wielu kampaniach z pacingiem even.
 
@@ -77,3 +77,17 @@ Próba z rezerwacją mierzy sam wybór, bez przygotowania stanu i obliczenia
 wzorca. Maksimum grupy wynosiło 10 000, maksimum odebranych wierszy 8.
 Licznik wyborów powyżej 150 ms wyniósł zero. Są to krótkie pomiary
 syntetyczne bez równoległego ruchu 320 cykli/s.
+
+### Integracja z kolumnami Oracle
+
+W lokalnym porównaniu z 87f7cec mediana trzech wyborów pojedynczego
+lidera dla 500, 1000 i 10 000 kampanii spadła odpowiednio z 17,81 do
+5,61 ms, z 24,85 do 2,78 ms i ze 149,87 do 8,82 ms. Przy 10 000 kampanii
+liczba pobrań kursora zmalała z 80 do 2 przy czterech wywołaniach execute.
+Pełny remis zajął 60,30 ms, a wybór po zajęciu budżetu lidera 97,84 ms.
+To pojedyncze próby syntetyczne. CI sprawdza poprawność oraz liczbę
+wywołań i pobrań, bez progu czasu zależnego od maszyny.
+
+Indeks HOUSE_TARGET_RANK używa kolumn wersji kampanii. Po usunięciu
+payload Oracle usuwa powiązany indeks funkcyjny, dlatego migracja
+odświeża listę obiektów przed odtworzeniem indeksu w tym samym przebiegu.

@@ -1,10 +1,13 @@
+import { seedCampaign } from "./ads-fixture.mjs";
+import { migrateBalances } from "../dist/apps/api/ads/balances.js";
+import { migrateReporting } from "../dist/apps/api/ads/reporting.js";
 import { randomUUID, randomBytes } from "node:crypto";
 import { createHttp } from "../dist/apps/api/main.js";
 import db from "oracledb";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isolatedOracle } from "../infra/federation/oracle.mjs";
-import { migrateHouse, migrateDecisions } from "../dist/apps/api/ads/index.js";
+import { migrateHouse } from "../dist/apps/api/ads/index.js";
 import { migrateLedger, receipt } from "../dist/apps/api/ads/ledger.js";
 import {
   migrateHolds,
@@ -25,10 +28,7 @@ test("backfill, deltas, expiry, retry and historical corrections", async (t) => 
       );
       await migrateHolds(c);
       await migrateLedger(c);
-      await c.execute("insert into house_campaign(id,version) values ('p',1)");
-      await c.execute(
-        "insert into house_revision(campaign_id,version,payload) values ('p',1,'{}')",
-      );
+      await seedCampaign(c, "p");
       for (const [id, state, expires] of [
         ["old", "spent", 1],
         ["live", "held", Date.now() + 60000],
@@ -42,8 +42,16 @@ test("backfill, deltas, expiry, retry and historical corrections", async (t) => 
       }
       await c.execute("insert into ad_settlement values('old','spent',11,0)");
     });
-    await migrateDecisions();
-    await migrateDecisions();
+    // Historical corrections exercise the legacy schema before immutable ledger guards.
+    const migrateLegacy = () =>
+      transaction(async (c) => {
+        await migrateHolds(c);
+        await migrateLedger(c);
+        await migrateReporting(c);
+        await migrateBalances(c);
+      });
+    await migrateLegacy();
+    await migrateLegacy();
     await t.test(
       "replica can start during hold and account transactions",
       async () => {
@@ -60,7 +68,7 @@ test("backfill, deltas, expiry, retry and historical corrections", async (t) => 
             "insert into pp_member values ('test-lock','demo','sample','tenant','author',1)",
           );
           await migrateHouse();
-          await migrateDecisions();
+          await migrateLegacy();
         } finally {
           await writer.rollback();
           await writer.close();
@@ -176,14 +184,8 @@ test("backfill, deltas, expiry, retry and historical corrections", async (t) => 
           PP_PROFILE: "local",
         });
         await transaction(async (c) => {
-          await c.execute(
-            "insert into house_campaign(id,version) values (:id,1)",
-            { id },
-          );
-          await c.execute(
-            "insert into house_campaign(id,version,tenant_id) values (:id,1,'other')",
-            { id: foreign },
-          );
+          await seedCampaign(c, id);
+          await seedCampaign(c, foreign, "other");
         });
         const app = await createHttp("ads");
         try {
@@ -213,7 +215,7 @@ test("backfill, deltas, expiry, retry and historical corrections", async (t) => 
     );
     await t.test("partial restore must never quietly zero funds", async () => {
       await transaction((c) => c.execute("truncate table ad_daily"));
-      await migrateDecisions();
+      await migrateLegacy();
       await check(23, 11, 2, 0);
     });
   } finally {

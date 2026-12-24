@@ -195,3 +195,16 @@
   background: #344967;
   color: white;
 }
+.lab-pages {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.lab-pages button {
+  background: #203451;
+  color: white;
+  padding: 8px 12px;
+  border-radius: 6px;
+}

@@ -66,7 +66,7 @@ SQL
  docker exec "$oracle" healthcheck.sh
 fi
 grep ^STREAM_PASS "$dir/stream.env" | bash scripts/stream-bootstrap.sh | docker exec -i "$oracle" sqlplus -s -L / as sysdba >"$dir/bootstrap"
-for name in media-library ingest webhook editorial delivery publication; do
+for name in media-library ingest webhook publication-keys editorial delivery publication; do
  { echo 'whenever sqlerror exit failure rollback'; echo 'alter session set container=FREEPDB1;'; cat "scripts/$name.sql"; } | docker exec -i "$oracle" sqlplus -s -L / as sysdba >"$dir/$name"
 done
 clean_node(){ env -i PATH="$PATH" HOME="$HOME" node --env-file="$dir/ads.env" "$@"; }
