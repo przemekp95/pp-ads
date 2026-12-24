@@ -42,7 +42,7 @@ function body(response) {
     return null;
   }
 }
-export default function () {
+export function reserve() {
   const ticket = post(4322, "stream/break", '{"vp9":true}');
   if (!check(ticket, { issued: (r) => body(r) !== null })) return;
   const choice = post(4321, "decisions", ticket.body);
@@ -57,6 +57,12 @@ export default function () {
     })
   )
     return;
+  return { ticket, ad };
+}
+export default function () {
+  const reservation = reserve();
+  if (!reservation) return;
+  const { ticket, ad } = reservation;
   const release = post(4321, "decisions/release", ticket.body);
   const receipt = body(release);
   check(release, {
@@ -66,3 +72,5 @@ export default function () {
       receipt.reconciled === true,
   });
 }
+
+export { post, body };

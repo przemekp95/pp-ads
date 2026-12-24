@@ -59,3 +59,25 @@ class Catalog {
 export class StreamModule {}
 export { SessionController } from "./session.js";
 export { inspectLab } from "./lab.js";
+
+// A cold pool can miss the first checkout while multiple pods start.
+// Keep runtime request timeouts unchanged and propagate persistent failures.
+export async function prepareStream(
+  probe: () => Promise<unknown> = streamHealth,
+) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await probe();
+      return;
+    } catch (error) {
+      if (
+        attempt >= 3 ||
+        !(error instanceof Error) ||
+        !("code" in error) ||
+        error.code !== "NJS-040"
+      )
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
+    }
+  }
+}
