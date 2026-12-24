@@ -1,3 +1,4 @@
+import db from "oracledb";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -211,8 +212,32 @@ try {
   );
   assert.deepEqual(await sql("select count(*) from ad_event_receipt"), [[6]]);
   await sql(
-    "insert into ad_outbox(event_id,tenant_id,campaign_id,event_type,created_ms) select 'CampaignPaused:proof:'||level,'pp-solutions','proof','CampaignPaused',100+level from dual connect by level<=240",
+    "insert into ad_outbox(event_id,tenant_id,campaign_id,event_type,created_ms) select 'CampaignPaused:proof:'||level,'pp-solutions','proof','CampaignPaused',100+level from dual connect by level<=265",
   );
+  // Count driver statements, not internal round trips or commits.
+  const calls = [];
+  for (const size of [1, 24]) {
+    const proto = db.Connection.prototype;
+    const methods = ["execute", "executeMany"];
+    const originals = methods.map((k) => proto[k]);
+    let count = 0;
+    try {
+      methods.forEach((k, i) => {
+        proto[k] = function (...args) {
+          count++;
+          return originals[i].apply(this, args);
+        };
+      });
+      assert.equal((await runEventBatch({ batchSize: size })).acked, size);
+    } finally {
+      methods.forEach((k, i) => {
+        proto[k] = originals[i];
+      });
+    }
+    calls.push(count);
+  }
+  console.log("Statements for 1 and 24 events", calls);
+  assert.ok(calls[1] <= calls[0] && calls[1] <= 2);
   const start = performance.now();
   const drain = async () => {
     for (let i = 0; i < 24; i++) {
@@ -223,9 +248,32 @@ try {
   console.log("240 events ms", Math.round(performance.now() - start));
   assert.deepEqual(
     await sql("select count(*) from ad_outbox where status='done'"),
-    [[246]],
+    [[271]],
   );
-  assert.deepEqual(await sql("select count(*) from ad_event_receipt"), [[246]]);
+  assert.deepEqual(await sql("select count(*) from ad_event_receipt"), [[271]]);
+  await seed("good");
+  await seed("bad");
+  await sql("update ad_outbox set created_ms=2 where event_id='bad'");
+  await sql(`create trigger reject_bad before insert on ad_event_receipt
+    for each row begin if :new.event_id='bad' then raise_application_error(-20062,'test'); end if; end;`);
+  const fallback = await runEventBatch({ maxAttempts: 1 });
+  assert.equal(fallback.fallback, true);
+  assert.equal(fallback.dead, 1);
+  assert.equal(fallback.acked, 1);
+  await sql("drop trigger reject_bad");
+  assert.deepEqual(
+    await sql(
+      "select o.event_id,o.status,count(r.event_id) from ad_outbox o left join ad_event_receipt r on r.event_id=o.event_id where o.event_id in ('bad','good') group by o.event_id,o.status order by 1",
+    ),
+    [
+      ["bad", "dead", 0],
+      ["good", "done", 1],
+    ],
+  );
+  assert.deepEqual(
+    await sql("select count(*) from ad_event_history where action='done'"),
+    [[272]],
+  );
   const page = await transaction((c) => readEvents(c, user.tenant, 0));
   assert.equal(page.items.length, 20);
   assert.equal(page.more, true);

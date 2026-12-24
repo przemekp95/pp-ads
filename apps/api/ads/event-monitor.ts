@@ -3,9 +3,10 @@ import { oracleMillis } from "./clock.js";
 import { withConnection } from "./db.js";
 
 const fields = ["claimed", "acked", "retried", "dead", "stale"] as const;
-type Batch = Record<(typeof fields)[number], number>;
+type Batch = Record<(typeof fields)[number], number> & { fallback?: boolean };
 const counts: Batch = { claimed: 0, acked: 0, retried: 0, dead: 0, stale: 0 };
 let failures = 0;
+let fallbacks = 0;
 
 export async function observeEventBatch<T extends Batch>(
   run: () => Promise<T>,
@@ -14,6 +15,7 @@ export async function observeEventBatch<T extends Batch>(
   let result: T | undefined;
   try {
     result = await run();
+    if (result.fallback) fallbacks++;
     for (const field of fields) counts[field] += result[field];
     return result;
   } catch (error) {
@@ -67,6 +69,7 @@ async function snapshot() {
 export async function eventMetrics(read: () => Promise<Snapshot> = snapshot) {
   const lines = fields.map((key) => `pp_outbox_${key}_total ${counts[key]}`);
   lines.push(`pp_outbox_failed_batches_total ${failures}`);
+  lines.push(`pp_outbox_fallback_batches_total ${fallbacks}`);
   try {
     const values = await read();
     lines.push("pp_outbox_snapshot_ok 1");

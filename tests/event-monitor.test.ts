@@ -19,6 +19,7 @@ test("worker metrics separate live depth, attempts and failures without leaking 
     retried: 1,
     dead: 1,
     stale: 1,
+    fallback: true,
     secret: "private",
   };
   assert.equal(await observeEventBatch(async () => result), result);
@@ -33,7 +34,14 @@ test("worker metrics separate live depth, attempts and failures without leaking 
   assert.match(samples, /pp_outbox_pending 7\n/);
   assert.match(samples, /pp_outbox_dead 4\n/);
   assert.match(samples, /pp_outbox_due_seconds 91\n/);
-  for (const key of ["acked", "retried", "stale", "dead", "failed_batches"])
+  for (const key of [
+    "acked",
+    "retried",
+    "stale",
+    "dead",
+    "failed_batches",
+    "fallback_batches",
+  ])
     assert.ok(samples.includes("pp_outbox_" + key + "_total 1\n"));
   assert.equal(logs.mock.calls.length, 2);
   assert.doesNotMatch(
