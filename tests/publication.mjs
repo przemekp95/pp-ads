@@ -188,7 +188,7 @@ try {
   await current(404);
   const [audit] = (
     await c.execute(
-      "select count(*) from media_release_log where title_id=:title",
+      "select count(*) from media_release_log where publisher_id='pp' and title_id=:title",
       { title },
     )
   ).rows;

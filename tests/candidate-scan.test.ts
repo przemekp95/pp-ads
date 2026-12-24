@@ -19,22 +19,8 @@ const request = {
   maxSeconds: 10,
   codecs: ["vp9"],
 };
-const payload = JSON.stringify({
-  ...target,
-  status: "running",
-  id: "late",
-  spot: "spot",
-  version: 1,
-  start: new Date(1000).toISOString(),
-  end: new Date(2000).toISOString(),
-  pace: "fast",
-  priority: 1,
-  budget: 10000,
-  daily: 10000,
-  cpm: 100,
-  cap: 2,
-});
-const row = [payload, 9000, 9000, 1, null, null];
+const fields = ["late", 1, "spot", 1000, 2000, "fast", 1, 10000, 10000, 100, 2];
+const row = [9000, 9000, 1, null, null, ...fields];
 async function run(
   next: unknown[],
   stamp = 1501,
@@ -66,32 +52,48 @@ async function run(
     assert.equal(reads, expectedScans);
   }
 }
-test("fast recheck retains a bounded snapshot only while balances, contacts, payload and time match", async (t) => {
-  const parse = t.mock.method(JSON, "parse");
+test("fast recheck retains a bounded snapshot only while balances, contacts, revision and time match", async () => {
+  const reuses = () => Number(scanMetrics().match(/reused_total (\d+)/)?.[1]);
+  const before = reuses();
   assert.equal((await run(row)).hold?.stamp, 1501);
+  assert.equal(reuses(), before + 1);
   assert.equal(
-    parse.mock.calls.filter((x) => x.arguments[0] === payload).length,
-    1,
-  );
-  assert.equal(
-    (await run([payload, 9001, ...row.slice(2)], 1501, row, 3)).reason,
+    (await run([9001, ...row.slice(1)], 1501, row, 3)).reason,
     "budget",
   );
   assert.equal(
-    (await run([payload, 9000, 9001, ...row.slice(3)], 1501, row, 3)).reason,
+    (await run([9000, 9001, ...row.slice(2)], 1501, row, 3)).reason,
     "daily",
   );
   assert.equal(
-    (await run([payload, 9000, 9000, 2, null, null], 1501, row, 3)).reason,
+    (await run([9000, 9000, 2, ...row.slice(3)], 1501, row, 3)).reason,
     "cap",
   );
   assert.equal((await run(row, 2000, row, 3)).reason, "window");
   assert.equal((await run(row, 2500)).reason, "invalid_context");
-  await assert.rejects(run(["{", ...row.slice(1)]), SyntaxError);
+  assert.equal(
+    (await run([...row.slice(0, 7), null, ...row.slice(8)], 1501, row, 3))
+      .reason,
+    "inactive",
+  );
+  assert.equal(
+    (await run([...row.slice(0, 6), 2, ...row.slice(7)])).result.fill,
+    true,
+  );
+  assert.equal(reuses(), before + 1);
   assert.match(scanMetrics(), /pp_campaign_scans_total [1-9]/);
 });
 test("even pacing must be recomputed at locked time", async () => {
-  const even = [payload.replace('"fast"', '"even"'), 4000, 4000, 0, null, null];
+  const even = [
+    4000,
+    4000,
+    0,
+    null,
+    null,
+    ...fields.slice(0, 5),
+    "even",
+    ...fields.slice(6),
+  ];
   assert.equal((await run(even, 1000, even, 3)).reason, "pacing");
 });
 test("locked scan can change the winner after row 500 and releases the previous head", async () => {
@@ -103,17 +105,18 @@ test("locked scan can change the winner after row 500 and releases the previous 
       if (sql.includes("with eligible")) {
         let offset = 0;
         const entries = Array.from({ length: 502 }, (_, i) => [
-          JSON.stringify({
-            ...JSON.parse(payload),
-            id: String(i),
-            priority: i === (scans ? 501 : 500) ? 10 : 1,
-            cpm: i === 501 ? 90 : 100,
-          }),
           0,
           0,
           0,
           null,
           null,
+          String(i),
+          ...fields.slice(1, 6),
+          i === (scans ? 501 : 500) ? 10 : 1,
+          10000,
+          10000,
+          i === 501 ? 90 : 100,
+          2,
         ]);
         scans++;
         return {
@@ -142,4 +145,53 @@ test("locked scan can change the winner after row 500 and releases the previous 
 test("a spent optimistic leader with peers requires full ranking on both reads", async () => {
   const leader = [...row, 2];
   assert.equal((await run(leader, 1501, leader, 4)).result.fill, true);
+});
+test("a ninth peer after locking invalidates the eight-row result and changes the winner", async () => {
+  const locks: string[] = [];
+  let scans = 0,
+    rollbacks = 0;
+  const tier = Array.from({ length: 8 }, (_, i) => [
+    1000 + i,
+    0,
+    0,
+    null,
+    null,
+    String(i),
+    ...fields.slice(1),
+  ]);
+  const extra = [
+    0,
+    0,
+    0,
+    null,
+    null,
+    "new",
+    ...fields.slice(1, 7),
+    9900,
+    ...fields.slice(8),
+  ];
+  const c = {
+    async execute(sql: string, args: { id: string }) {
+      if (sql.includes("with eligible")) {
+        scans++;
+        const entries =
+          scans === 1
+            ? tier.map((r) => [...r, 8])
+            : scans % 2 === 0
+              ? tier.map((r) => [...r, 9])
+              : [...tier, extra];
+        return {
+          resultSet: { getRows: async () => entries, close: async () => {} },
+        };
+      }
+      if (sql.includes("rollback to")) rollbacks++;
+      if (sql.includes("for update")) locks.push(args.id);
+      return { outBinds: { stamp: 1500 + locks.length } };
+    },
+  };
+  const selected = await choose(c as unknown as db.Connection, request);
+  assert.equal(selected.result.fill && selected.result.campaign, "new");
+  assert.deepEqual(locks, ["0", "new"]);
+  assert.equal(rollbacks, 1);
+  assert.equal(scans, 5);
 });

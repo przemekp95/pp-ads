@@ -1,5 +1,7 @@
 # Oracle PP Ads • przegląd normalizacji schematu PP_DEMO
 
+> Audyt historyczny sprzed migracji. [Bieżący model, procedura aktualizacji i wyniki](oracle-normalization.md). Diagramy pokazują stan po migracji.
+
 **Najważniejsze ryzyka** dotyczą niespójnego wyboru spotu, kwot i uprawnień. W pierwotnej wersji przed wdrożeniem sald rozpoznano 13 tabel, 13 PK, 2 dodatkowe klucze kandydujące, 8 FK i 3 jawne polecenia tworzenia indeksów. To analiza definicji, bez połączenia z bazą. Nie potwierdza stanu fizycznego instancji, jakości danych ani użycia indeksów. Obejmuje migracje federacji w drzewie roboczym z 23 grudnia 2026. Pomija PP_STREAM, klony odtworzeniowe i tabele tworzone tylko na potrzeby testów.
 
 ## Priorytety przed zmianą modelu

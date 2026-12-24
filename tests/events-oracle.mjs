@@ -1,3 +1,4 @@
+import { seedCampaign } from "./ads-fixture.mjs";
 import db from "oracledb";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -29,18 +30,18 @@ try {
   await sql(
     "create table ad_outbox(occurrence varchar2(36) primary key,event_type varchar2(32),created_ms number)",
   );
-  await sql("insert into house_campaign(id,version) values ('proof',1)");
-  await sql(
-    `insert into house_revision(campaign_id,version,payload) values ('proof',1,'{"id":"proof","status":"draft","name":"Test","version":1}')`,
-  );
+  const outcome = await transaction((c) => seedCampaign(c, "proof"));
   await migrateDecisions();
   await sql("select event_id from ad_outbox");
-  await sql(
-    "insert into ad_choice(occurrence,fingerprint,outcome,reason) values ('old','test','{}','fixture')",
-  );
-  await sql(
-    "insert into ad_hold(occurrence,campaign_id,version,micros,day_key,created_ms,expires_ms) values ('old','proof',1,20000,'2026-01-01',0,1)",
-  );
+  await transaction(async (c) => {
+    await c.execute(
+      "insert into ad_choice(occurrence,fingerprint,outcome,reason) values ('old','test',:data,'fixture')",
+      { data: outcome },
+    );
+    await c.execute(
+      "insert into ad_hold(occurrence,campaign_id,version,micros,day_key,created_ms,expires_ms) values ('old','proof',1,20000,'1970-01-01',0,1)",
+    );
+  });
   await sql("insert into ad_outbox_v0 values ('old','reserved',0)");
   await migrateDecisions();
   await migrateDecisions();
@@ -98,9 +99,7 @@ try {
     await sql("select count(*) from ad_event_receipt where event_id='lost'"),
     [[1]],
   );
-  await sql(
-    "insert into house_campaign(id,version,tenant_id) values ('other',1,'tenant-b')",
-  );
+  await transaction((c) => seedCampaign(c, "other", "tenant-b"));
   await seed("foreign", "other");
   assert.equal(
     (await runEventBatch({ beforeReceipt: crash, maxAttempts: 1 })).dead,

@@ -7,7 +7,7 @@ import type {
 } from "../../../packages/contracts/break.js";
 import type { House } from "../../../packages/contracts/house.js";
 export type Candidate = {
-  house: House;
+  house: Omit<House, "name" | "url" | "actor" | "author" | "updated">;
   spent: number;
   dailySpent: number;
   contacts: number;
@@ -56,7 +56,8 @@ export function rank(
       return reject(price.code ?? "invalid_balance");
     },
   );
-  let best: { house: House; gap: number; tie?: Buffer } | undefined;
+  let best:
+    { house: Candidate["house"]; gap: number; tie?: Buffer } | undefined;
   for (const { house, spent, resumedAtMs, spentAtResumeMicros } of eligible) {
     let planned = house.budget;
     if (house.pace === "even") {

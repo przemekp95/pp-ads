@@ -116,7 +116,7 @@ try {
   await auth();
   const audit = (
     await c.execute(
-      "select revision_no,actor,approved from media_review_log where title_id=:title order by seq",
+      "select revision_no,actor,approved from media_review_log where publisher_id='pp' and title_id=:title order by seq",
       { title },
     )
   ).rows;

@@ -1,6 +1,7 @@
 erDiagram
-    %% PP_DEMO. Tylko FK z DDL. PK i UK wielokolumnowe czytaj łącznie.
+    %% PP_DEMO. Klucze złożone opisują etykiety połączeń. Tabele aktywne.
     HOUSE_CAMPAIGN ||--o{ HOUSE_REVISION : campaign_id
+    HOUSE_REVISION ||..o| HOUSE_CAMPAIGN : "id, version"
     HOUSE_SPOT |o..o{ HOUSE_REVISION : spot_id
     HOUSE_REVISION ||--o| AD_CURVE : "campaign_id, version"
     HOUSE_REVISION ||..o{ AD_HOLD : "campaign_id, version"
@@ -15,7 +16,8 @@ erDiagram
     HOUSE_CAMPAIGN {
         varchar2 id PK
         number created_seq UK
-        number version
+        number version FK
+        varchar2 author_id
         varchar2 tenant_id
     }
     HOUSE_SPOT {
@@ -26,7 +28,23 @@ erDiagram
         varchar2 campaign_id PK, FK
         number version PK
         varchar2 spot_id FK
-        clob payload
+        varchar2 actor_id
+        varchar2 name
+        varchar2 publisher
+        varchar2 placement
+        varchar2 category
+        varchar2 content
+        varchar2 status
+        varchar2 pace
+        varchar2 url
+        number start_ms
+        number end_ms
+        number updated_ms
+        number cpm
+        number budget
+        number daily
+        number cap
+        number priority
     }
     AD_CURVE {
         varchar2 campaign_id PK, FK
@@ -36,12 +54,15 @@ erDiagram
     }
     AD_CHOICE {
         varchar2 occurrence PK
+        number pre_ledger
+        varchar2 fill_ref FK
         varchar2 fingerprint
         varchar2 outcome
         varchar2 reason
         timestamp_tz created_at
     }
     AD_HOLD {
+        varchar2 final_ref FK
         varchar2 occurrence PK, FK
         varchar2 campaign_id FK
         number version FK
@@ -130,4 +151,25 @@ erDiagram
         number debit
         number expected
         number mismatches
+    }
+    AD_HOLD |o..o| AD_CHOICE : fill_ref
+    AD_SETTLEMENT |o..o| AD_HOLD : final_ref
+    AD_HOLD |o..o{ AD_OUTBOX : "occurrence, campaign_id"
+    HOUSE_CAMPAIGN ||..o{ AD_OUTBOX : "campaign_id, tenant_id"
+    AD_OUTBOX ||..o| AD_EVENT_RECEIPT : "event_id, tenant_id, campaign_id, event_type"
+    AD_EVENT_HISTORY {
+        number seq PK
+        varchar2 event_id FK
+        varchar2 action
+        number attempt
+        number at_ms
+        varchar2 actor
+        varchar2 reason
+    }
+    AD_EVENT_RECEIPT {
+        varchar2 event_id PK, FK
+        varchar2 tenant_id FK
+        varchar2 campaign_id FK
+        varchar2 event_type FK
+        number processed_ms
     }
