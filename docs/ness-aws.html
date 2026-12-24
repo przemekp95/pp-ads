@@ -4,7 +4,7 @@
 <style>body{margin:0;background:#10151d;color:#eef6ff;font:20px system-ui}main{overflow-x:auto}svg{display:block;width:100%;min-width:1280px;fill:#eef6ff}text{font-family:Geist,Arial,sans-serif}.label{font:600 16px "Geist Mono",monospace;letter-spacing:1px;fill:#8acbff}.name{font-size:25px;font-weight:600}.detail{font-size:20px;fill:#d1dfed}</style></head>
 <body><main><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-labelledby="ness-aws-title ness-aws-desc">
 <title id="ness-aws-title">PP Ads and PP Stream on AWS</title>
-<desc id="ness-aws-desc">VOD and live feeds converge on MediaTailor, which requests an ad from PP Ads, while player evidence drives settlement in Oracle.</desc>
+<desc id="ness-aws-desc">VOD and live feeds converge on MediaTailor, which requests an ad from PP Ads, while player evidence drives settlement in Oracle and a separate outbox relay feeds reporting.</desc>
 <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#8acbff"/></marker></defs>
 <rect width="1280" height="720" fill="#10151d"/>
 <text x="48" y="52" class="label">PP ADS   /   PP STREAM     •     AWS PROPOSAL     /     NO CLOUD DEPLOYMENT</text>
@@ -45,12 +45,15 @@
 <g><rect x="48" y="476" width="332" height="120" rx="6" fill="#14332f" stroke="#60dfbf"/>
 <text x="68" y="508" class="label">04   /   SINGLE WRITER</text>
 <text x="68" y="544" class="name">RDS for Oracle</text>
-<text x="68" y="576" class="detail">One debit per occurrence</text>
+<text x="68" y="576" class="detail">One debit + outbox event</text>
 </g>
 <text x="624" y="446" class="label">VAST REQUEST</text>
 <text x="1048" y="468" class="label">FRAME EVENT</text>
-<path d="M48 640H1232" stroke="#596b82"/>
-<text x="48" y="684" class="label">BLUE ARROWS   /   FLOW</text>
-<text x="368" y="684" class="label" style="fill:#60dfbf">GREEN   /   BILLING</text>
-<text x="832" y="684" class="detail">No frame evidence? Release the hold.</text>
+<path d="M214 596 V628" stroke="#8acbff" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="48" y="628" width="1184" height="72" rx="6" fill="#19212e" stroke="#596b82"/>
+<text x="68" y="656" class="label">05   /   ASYNC REPORTING</text>
+<text x="68" y="684" class="detail">Outbox relay → SQS → idempotent worker</text>
+<text x="624" y="656" class="label">OPTIONAL ROUTING BEFORE SQS</text>
+<text x="624" y="684" class="detail">SNS for fan-out or EventBridge for selective delivery</text>
+<text x="832" y="584" class="detail">No frame? Release the hold.</text>
 </svg></main></body></html>

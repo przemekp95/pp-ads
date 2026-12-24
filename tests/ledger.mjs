@@ -11,6 +11,7 @@ import {
   connect,
   migrateHouse,
   migrateDecisions,
+  startEvents,
 } from "../dist/apps/api/ads/index.js";
 
 assert.equal(process.env.PP_PROOF, "1", "Requires isolated proof DB");
@@ -22,6 +23,13 @@ if (process.argv[2] === "worker") {
   await migrateDecisions();
   const app = await createHttp("ads");
   await app.listen(0, "127.0.0.1");
+  // Test-only IPC. No operational control endpoint is exposed.
+  const halt = process.argv[3] === "first" ? startEvents() : async () => {};
+  await halt();
+  process.once("message", () => {
+    startEvents();
+    process.send("running");
+  });
   process.send(await app.getUrl());
 } else await proof();
 
@@ -33,8 +41,14 @@ async function proof() {
     child.kill("SIGTERM");
     await exit;
   }
+  let first = true;
   async function start() {
-    child = fork(new URL(import.meta.url), ["worker"], { execArgv: [] });
+    child = fork(
+      new URL(import.meta.url),
+      ["worker", first ? "first" : "restart"],
+      { execArgv: [] },
+    );
+    first = false;
     const signal = AbortSignal.timeout(20000);
     [origin] = await Promise.race([
       once(child, "message", { signal }),
@@ -103,7 +117,7 @@ async function proof() {
         end: "2099-01-01T00:00:00.000Z",
         priority: 100,
         cpm: 2000,
-        budget: 20000,
+        budget: 30000,
         daily: 20000,
         pace: "fast",
         cap: 1,
@@ -162,6 +176,48 @@ async function proof() {
         ["released", "released", 0],
         ["spent", "spent", 20000],
       ],
+    );
+    await Promise.all([
+      post("decisions/complete", ad),
+      post("decisions/complete", ad),
+    ]);
+    await post("decisions/complete", unused, 409);
+    await change("pause");
+    assert.deepEqual(
+      (
+        await c.execute(
+          "select event_type,count(*) from ad_outbox where campaign_id=:id group by event_type order by 1",
+          { id: h.id },
+        )
+      ).rows,
+      [
+        ["AdCompleted", 1],
+        ["AdImpressionConfirmed", 1],
+        ["AdReserved", 2],
+        ["CampaignBudgetExhausted", 1],
+        ["CampaignPaused", 1],
+        ["SettlementRecorded", 2],
+      ],
+    );
+    const backlog = async () =>
+      (
+        await c.execute(
+          "select count(*),count(r.event_id) from ad_outbox o left join ad_event_receipt r on r.event_id=o.event_id where o.campaign_id=:id",
+          { id: h.id },
+        )
+      ).rows[0];
+    assert.deepEqual(await backlog(), [8, 0]);
+    const running = once(child, "message", {
+      signal: AbortSignal.timeout(5000),
+    });
+    child.send("resume");
+    await running;
+    for (let i = 0; i < 60 && (await backlog())[1] !== 8; i++)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(await backlog(), [8, 8]);
+    assert.equal((await post("decisions/report", ad)).spentMicros, 20000);
+    console.log(
+      "Worker paused during service, 8 receipts after recovery, one debit",
     );
     await change("end");
     console.log(

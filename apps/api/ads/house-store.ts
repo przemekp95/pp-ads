@@ -1,3 +1,4 @@
+import { oracleMillis } from "./clock.js";
 import { missingObjects } from "./bootstrap.js";
 import { migrateFederation } from "./federation.js";
 import { checkLimits, beginCurve } from "./reservations.js";
@@ -179,6 +180,13 @@ export async function updateHouse(
         v: next.version,
       },
     );
+    if (previous.status === "running" && next.status === "paused")
+      await c.execute(
+        `insert into ad_outbox(event_id,tenant_id,campaign_id,event_type,created_ms)
+      select 'CampaignPaused:'||id||':'||version,tenant_id,id,'CampaignPaused',${oracleMillis}
+      from house_campaign where id=:id`,
+        { id },
+      );
     return next;
   });
 }

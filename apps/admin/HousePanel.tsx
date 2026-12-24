@@ -1,3 +1,4 @@
+import { EventPanel } from "./EventPanel.js";
 import { CampaignAudit, money } from "./CampaignAudit.js";
 import { loginProvider, login, logout, active, access } from "./sso.js";
 import { useEffectEvent, useEffect, useState } from "react";
@@ -22,9 +23,14 @@ const messages: Record<number, string> = {
   413: "Plik przekracza 10 MiB.",
   415: "Wybierz WebM z obrazem VP9.",
 };
-async function request(token: string, path: string, init?: RequestInit) {
+async function request(
+  token: string,
+  path: string,
+  init?: RequestInit,
+  resource: "campaigns" | "events" = "campaigns",
+) {
   const bearer = token === "@sso" && active() ? await access() : token;
-  const response = await fetch(`/api/v1/campaigns${path}`, {
+  const response = await fetch(`/api/v1/${resource}${path}`, {
     cache: "no-store",
     redirect: "error",
     ...init,
@@ -319,6 +325,12 @@ export function HousePanel() {
       </div>
       {error && <p role="alert">{error}</p>}
       <fieldset disabled={busy} aria-busy={busy}>
+        {token && (
+          <EventPanel
+            key={token}
+            request={(path, init) => request(token, path, init, "events")}
+          />
+        )}
         {!token ? (
           <section className="house-login">
             <h2>Dostęp do kampanii</h2>

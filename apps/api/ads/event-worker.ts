@@ -1,0 +1,200 @@
+import { randomUUID } from "node:crypto";
+import type db from "oracledb";
+import { oracleMillis } from "./clock.js";
+import { transaction } from "./db.js";
+
+export interface ClaimedEvent {
+  eventId: string;
+  tenantId: string;
+  campaignId: string;
+  eventType: string;
+  ownerToken: string;
+  attempts: number;
+}
+export interface WorkerOptions {
+  batchSize?: number;
+  leaseSeconds?: number;
+  maxAttempts?: number;
+  beforeReceipt?: (event: ClaimedEvent) => Promise<void>;
+  afterReceipt?: (event: ClaimedEvent) => Promise<void>;
+}
+
+export function retryDelayMs(attempts: number, random = Math.random) {
+  const ceiling = Math.min(60000, 1000 * 2 ** (attempts - 1));
+  return Math.floor((ceiling * (1 + random())) / 2);
+}
+
+async function history(
+  c: db.Connection,
+  id: string,
+  action: string,
+  attempt: number,
+) {
+  await c.execute(
+    `insert into ad_event_history(event_id,action,at_ms,attempt)
+ values (:id,:act,${oracleMillis},:attempt)`,
+    { id, act: action, attempt },
+  );
+}
+
+async function take({
+  batchSize = 6,
+  leaseSeconds = 30,
+  maxAttempts = 5,
+}: WorkerOptions) {
+  if (
+    !Number.isInteger(batchSize) ||
+    batchSize < 1 ||
+    batchSize > 100 ||
+    !Number.isInteger(maxAttempts) ||
+    maxAttempts < 1 ||
+    maxAttempts > 100 ||
+    !Number.isFinite(leaseSeconds) ||
+    leaseSeconds < 0.1 ||
+    leaseSeconds > 3600
+  )
+    throw new RangeError("Invalid outbox limits");
+
+  return transaction(async (c) => {
+    // SKIP LOCKED acquires row locks on fetch. Avoid prefetching work for other workers.
+    const { resultSet } = await c.execute<
+      [string, string, string, string, number, string]
+    >(
+      `select event_id,tenant_id,campaign_id,event_type,attempts,status
+ from ad_outbox where (status in ('pending','retry') and next_ms<=${oracleMillis})
+ or (status='processing' and lease_ms<=${oracleMillis})
+ order by case when status='processing' then lease_ms when next_ms=0 then created_ms else next_ms end,created_ms,event_id for update skip locked`,
+      [],
+      { resultSet: true, prefetchRows: 0, fetchArraySize: batchSize },
+    );
+    if (!resultSet) throw Error("Missing outbox cursor");
+    const rows = await resultSet
+      .getRows(batchSize)
+      .finally(() => resultSet.close());
+    const events: ClaimedEvent[] = [];
+    let dead = 0;
+    for (const [
+      eventId,
+      tenantId,
+      campaignId,
+      eventType,
+      attempts,
+      status,
+    ] of rows) {
+      // Count even crashes between claiming the job and recording its failure.
+      if (attempts >= maxAttempts) {
+        await c.execute(
+          `update ad_outbox set status='dead',last_error='attempt_limit',
+ owner_token=null,lease_ms=null where event_id=:id`,
+          { id: eventId },
+        );
+        await history(c, eventId, "dead", attempts);
+        dead++;
+        continue;
+      }
+      const ownerToken = randomUUID();
+      await c.execute(
+        `update ad_outbox set status='processing',attempts=attempts+1,
+ owner_token=:token,lease_ms=${oracleMillis}+:duration where event_id=:id`,
+        {
+          id: eventId,
+          token: ownerToken,
+          duration: Math.round(leaseSeconds * 1000),
+        },
+      );
+      await history(
+        c,
+        eventId,
+        status === "processing" ? "reclaimed" : "claimed",
+        attempts + 1,
+      );
+      events.push({
+        eventId,
+        tenantId,
+        campaignId,
+        eventType,
+        attempts: attempts + 1,
+        ownerToken,
+      });
+    }
+    return { events, dead, maxAttempts };
+  });
+}
+
+export async function claimEvents(options: WorkerOptions = {}) {
+  return (await take(options)).events;
+}
+
+const owned = `event_id=:id and owner_token=:token and status='processing' and lease_ms>${oracleMillis}`;
+
+// A transaction per effect. Read tenant and campaign exclusively from the locked row.
+export function recordReceipt(event: ClaimedEvent) {
+  return transaction(async (c) => {
+    const binds = { id: event.eventId, token: event.ownerToken };
+    const lock = await c.execute(
+      `select event_id from ad_outbox where ${owned} for update`,
+      binds,
+    );
+    if (!lock.rows?.length) return false;
+    await c.execute(
+      `insert into ad_event_receipt(event_id,tenant_id,campaign_id,event_type,processed_ms)
+ select event_id,tenant_id,campaign_id,event_type,${oracleMillis} from ad_outbox
+ where ${owned} and not exists (select 1 from ad_event_receipt where event_id=:id)`,
+      binds,
+    );
+    return true;
+  });
+}
+
+async function finish(event: ClaimedEvent, status: "retry" | "done" | "dead") {
+  return transaction(async (c) => {
+    const result = await c.execute(
+      `update ad_outbox set status=:state,owner_token=null,
+ lease_ms=null,last_error=case when :state='done' then null else 'delivery_failed' end,
+ next_ms=${oracleMillis}+:delay where ${owned}
+ and (:state!='done' or exists (select 1 from ad_event_receipt where event_id=:id))`,
+      {
+        id: event.eventId,
+        token: event.ownerToken,
+        state: status,
+        delay: status === "retry" ? retryDelayMs(event.attempts) : 0,
+      },
+    );
+    if (!result.rowsAffected) return false;
+    await history(c, event.eventId, status, event.attempts);
+    return true;
+  });
+}
+export function ackEvent(event: ClaimedEvent) {
+  return finish(event, "done");
+}
+
+export async function runEventBatch(options: WorkerOptions = {}) {
+  const { events, dead, maxAttempts } = await take(options);
+  const totals = {
+    claimed: events.length,
+    acked: 0,
+    retried: 0,
+    dead,
+    stale: 0,
+  };
+  const results = await Promise.allSettled(
+    events.map(async (event) => {
+      try {
+        await options.beforeReceipt?.(event);
+        if (!(await recordReceipt(event))) return "stale";
+        await options.afterReceipt?.(event);
+        return (await ackEvent(event)) ? "acked" : "stale";
+      } catch {
+        const status = event.attempts >= maxAttempts ? "dead" : "retry";
+        if (!(await finish(event, status))) return "stale";
+        return status === "dead" ? "dead" : "retried";
+      }
+    }),
+  );
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
+    totals[result.value]++;
+  }
+  return totals;
+}

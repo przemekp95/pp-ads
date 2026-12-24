@@ -82,6 +82,45 @@ export async function settle(
   }
   if (report()) emit(kind, "Brak potwierdzenia");
 }
+// Position alone also advances on seeks. Require one continuous played range.
+export function playedThrough(played: TimeRanges, start: number, end: number) {
+  for (let i = 0; i < played.length; i++) {
+    if (played.start(i) <= start + 0.001 && played.end(i) >= end - 0.001)
+      return true;
+  }
+  return false;
+}
+
+export function confirmSpot(
+  signed: Signed,
+  drop: boolean,
+  kind: Placement,
+  report: () => boolean,
+) {
+  const confirmation = settle(signed, true, drop, kind, report);
+  let sent = false;
+  return async () => {
+    if (sent) return;
+    sent = true;
+    // Serialize the two writes even when a short spot ends during an ACK retry.
+    // Ads validates the spent state if both confirmation responses were lost.
+    await confirmation;
+    for (let i = 0; i < 2; i++) {
+      try {
+        const response = await post(
+          "decisions/complete",
+          signed,
+          AbortSignal.timeout(2000),
+        );
+        if ((await response.json()).completed === true) return;
+      } catch {
+        // Best effort only. Never delay film playback or repeat billing.
+      }
+    }
+    if (report()) emit(kind, "Brak potwierdzenia");
+  };
+}
+
 export function PosterStart({
   start,
   label = "Rozpocznij seans",
