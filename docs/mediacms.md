@@ -36,3 +36,11 @@ is pinned by digest from the same day. Date alone cannot establish source
 provenance. Confirm the image revision, scan all images and review licensing
 before adoption. No CMS code is linked into the application. Remove this
 profile independently to drop the integration.
+
+## Local acceptance
+
+The pinned image passed a fresh isolated smoke run with Orbita. POST returned
+201 and the detail GET returned 200. This version exposes the media ID in
+the local view URL on GET. The adapter verifies the exact URL against the
+POST identifier and checks the title. No redirect or second upload is needed.
+The disposable stack was removed after the check. The image remains cached.
