@@ -8,7 +8,12 @@ import {
 import { closeMediaPool, MediaModule } from "./media/module.js";
 import { resolve } from "node:path";
 import { telemetry } from "../../packages/contracts/telemetry.js";
-import { AdClient, StreamModule, streamHealth } from "./stream/index.js";
+import {
+  AdClient,
+  StreamModule,
+  streamHealth,
+  prepareStream,
+} from "./stream/index.js";
 import {
   vastSummary,
   AdsModule,
@@ -49,7 +54,7 @@ async function start() {
           ? 4318
           : 4317;
 
-  if (mode === "stream") await streamHealth();
+  if (mode === "stream") await prepareStream();
   else {
     await connect(mode === "ads");
     await migrate();

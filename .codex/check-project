@@ -6,6 +6,7 @@ bash -n scripts/kube-io.sh
 bash -n tests/load/d15/io-check.sh
 bash -n tests/load/d15/kube-soak.sh
 bash -n tests/load/d15/kube-steps.sh
+bash -n tests/load/d15/kube-settle.sh
 bash -n tests/load/d15/endurance.sh
 gitleaks git --redact --no-banner --log-opts="HEAD" .
 gitleaks git --redact --no-banner --staged .

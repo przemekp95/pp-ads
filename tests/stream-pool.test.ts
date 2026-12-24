@@ -57,3 +57,30 @@ test("Stream retries initialization after pool creation fails", async (t) => {
     await assert.rejects(stream.streamHealth(), /unavailable/);
   assert.equal(create.mock.callCount(), 2);
 });
+
+test("Stream startup retries only transient pool acquisition timeouts", async () => {
+  const timeout = Object.assign(new Error("queue"), { code: "NJS-040" });
+  let calls = 0;
+  await stream.prepareStream(async () => {
+    if (++calls < 3) throw timeout;
+  });
+  assert.equal(calls, 3);
+  calls = 0;
+  await assert.rejects(
+    stream.prepareStream(async () => {
+      calls++;
+      throw timeout;
+    }),
+    timeout,
+  );
+  assert.equal(calls, 3);
+  calls = 0;
+  await assert.rejects(
+    stream.prepareStream(async () => {
+      calls++;
+      throw Error("credentials");
+    }),
+    /credentials/,
+  );
+  assert.equal(calls, 1);
+});
