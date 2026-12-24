@@ -1,3 +1,4 @@
+import { pageWindow, sequenceCursor } from "./page-window.js";
 import {
   BadRequestException,
   Body,
@@ -34,19 +35,39 @@ export async function readEvents(
   tenant: string,
   offset: number,
   status?: string,
+  after?: string,
 ) {
   if (
     status !== undefined &&
     !["pending", "processing", "retry", "done", "dead"].includes(status)
   )
     throw new BadRequestException();
+  const window = pageWindow(offset, after);
+  const base = `select event_id,status,attempts,created_ms,event_type,campaign_id from ad_outbox
+ where tenant_id=:tenant ${status ? "and status=:state" : ""}`;
+  const order = " order by created_ms desc,event_id desc";
+  const cap = " fetch next 21 rows only";
+  const binds = {
+    tenant,
+    ...window.binds,
+    ...(status ? { state: status } : {}),
+  };
+  const anchor = after?.match(/^(\d{1,16}):([a-zA-Z0-9:_-]{1,160})$/);
+  if (after && (!anchor || !Number.isSafeInteger(Number(anchor[1]))))
+    throw new BadRequestException();
+  // Two bounded index ranges avoid walking a large group of timestamp ties.
+  const query = anchor
+    ? `select * from (
+  select * from (${base} and created_ms=:ms and event_id<:lastId${order}${cap})
+  union all
+  select * from (${base} and created_ms<:ms${order}${cap})
+  )${order}${cap}`
+    : base + order + window.sql + cap;
   const { rows = [] } = await c.execute<
     [string, string, number, number, string, string]
   >(
-    `select event_id,status,attempts,created_ms,event_type,campaign_id from ad_outbox
- where tenant_id=:tenant ${status ? "and status=:state" : ""}
- order by created_ms desc,event_id desc offset :skip rows fetch next 21 rows only`,
-    { tenant, skip: offset, ...(status ? { state: status } : {}) },
+    query,
+    anchor ? { ...binds, ms: Number(anchor[1]), lastId: anchor[2] } : binds,
   );
   return {
     more: rows.length > 20,
@@ -67,16 +88,23 @@ export async function readHistory(
   tenant: string,
   id: string,
   offset: number,
+  after?: string,
 ) {
   checkId(id);
+  const window = pageWindow(offset, after);
   const { rows = [] } = await c.execute<
     [string, string, number, number, string | null, string | null]
   >(
     `select to_char(h.seq),h.action,h.at_ms,h.attempt,h.actor,h.reason
  from ad_event_history h join ad_outbox o on o.event_id=h.event_id
  where o.tenant_id=:tenant and o.event_id=:id
- order by h.seq desc offset :skip rows fetch next 21 rows only`,
-    { tenant, id, skip: offset },
+ ${after ? "and h.seq<to_number(:anchor)" : ""} order by h.seq desc${window.sql} fetch next 21 rows only`,
+    {
+      tenant,
+      id,
+      ...window.binds,
+      ...(after ? { anchor: sequenceCursor(after) } : {}),
+    },
   );
   return {
     more: rows.length > 20,
@@ -141,13 +169,14 @@ export class EventPanelController {
   async list(
     @Req() req: Request,
     @Query("offset") offset?: string,
+    @Query("after") after?: string,
     @Query("status") status?: string,
   ) {
     const user = await operator(req);
     const [start] = page(offset);
     return {
       ...(await withConnection((c) =>
-        readEvents(c, user.tenant, start, status),
+        readEvents(c, user.tenant, start, status, after),
       )),
       canReplay: user.role === "reviewer",
     };
@@ -158,10 +187,11 @@ export class EventPanelController {
     @Req() req: Request,
     @Param("id") id: string,
     @Query("offset") offset?: string,
+    @Query("after") after?: string,
   ) {
     const user = await operator(req);
     const [start] = page(offset);
-    return withConnection((c) => readHistory(c, user.tenant, id, start));
+    return withConnection((c) => readHistory(c, user.tenant, id, start, after));
   }
   @Post(":id/replay")
   async replay(

@@ -1,3 +1,4 @@
+import { nextPage, pageQuery, type PageCursor } from "./page-cursor.js";
 import { useState } from "react";
 const states = {
   pending: "W kolejce",
@@ -30,24 +31,35 @@ type Entry = {
   actor: string | null;
   reason: string | null;
 };
-type Page<T> = { items: T[]; more: boolean; offset: number };
+type Page<T> = { items: T[]; more: boolean; cursor?: PageCursor };
 const date = (ms: number) => new Date(ms).toLocaleString("pl-PL");
 function Pages({
   page,
   load,
 }: {
-  page: Page<unknown>;
-  load: (offset: number) => void;
+  page: Page<Item | Entry>;
+  load: (cursor?: PageCursor) => void;
 }) {
+  const last = page.items.at(-1);
   return (
     <div className="house-row">
-      {page.offset > 0 && (
-        <button type="button" onClick={() => load(page.offset - 20)}>
+      {page.cursor && (
+        <button type="button" onClick={() => load(page.cursor?.previous)}>
           Nowsze
         </button>
       )}
-      {page.more && (
-        <button type="button" onClick={() => load(page.offset + 20)}>
+      {page.more && last && (
+        <button
+          type="button"
+          onClick={() =>
+            load(
+              nextPage(
+                "seq" in last ? last.seq : `${last.created}:${last.id}`,
+                page.cursor,
+              ),
+            )
+          }
+        >
           Starsze
         </button>
       )}
@@ -79,19 +91,19 @@ export function EventPanel({
       setBusy(false);
     }
   }
-  async function list(offset = 0, status = filter) {
+  async function list(cursor?: PageCursor, status = filter) {
     const response = await request(
-      `?offset=${offset}${status ? `&status=${status}` : ""}`,
+      `?${pageQuery(cursor)}${status ? `&status=${status}` : ""}`,
     );
-    setEvents({ ...(await response.json()), offset });
+    setEvents({ ...(await response.json()), cursor });
     setHistory(undefined);
   }
-  function inspect(event: Item, offset = 0) {
+  function inspect(event: Item, cursor?: PageCursor) {
     void run(async () => {
       const response = await request(
-        `/${encodeURIComponent(event.id)}/history?offset=${offset}`,
+        `/${encodeURIComponent(event.id)}/history?${pageQuery(cursor)}`,
       );
-      setHistory({ ...(await response.json()), event, offset });
+      setHistory({ ...(await response.json()), event, cursor });
     });
   }
   const latest = history?.items[0];
@@ -131,7 +143,7 @@ export function EventPanel({
                 onChange={(e) => {
                   const value = e.target.value;
                   setFilter(value);
-                  void run(() => list(0, value));
+                  void run(() => list(undefined, value));
                 }}
               >
                 <option value="">Wszystkie</option>
@@ -166,7 +178,7 @@ export function EventPanel({
               ))}
               <Pages
                 page={events}
-                load={(offset) => void run(() => list(offset))}
+                load={(cursor) => void run(() => list(cursor))}
               />
             </div>
             {history ? (
@@ -175,7 +187,7 @@ export function EventPanel({
                 <p>Kampania {history.event.campaign}</p>
                 {events.canReplay &&
                   history.event.status === "dead" &&
-                  history.offset === 0 &&
+                  !history.cursor &&
                   latest?.action === "dead" && (
                     <form
                       onSubmit={(e) => {
@@ -233,7 +245,7 @@ export function EventPanel({
                 ))}
                 <Pages
                   page={history}
-                  load={(offset) => inspect(history.event, offset)}
+                  load={(cursor) => inspect(history.event, cursor)}
                 />
               </div>
             ) : (

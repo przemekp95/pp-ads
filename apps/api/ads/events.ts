@@ -32,6 +32,9 @@ export async function migrateEvents(c: db.Connection) {
     "create index if not exists ad_event_page on ad_outbox(tenant_id,created_ms,event_id)",
   );
   await create(
+    "create index if not exists ad_event_status_page on ad_outbox(tenant_id,status,created_ms,event_id)",
+  );
+  await create(
     "create index if not exists ad_event_hold on ad_outbox(occurrence)",
   );
   await create(`create table if not exists ad_event_history(
