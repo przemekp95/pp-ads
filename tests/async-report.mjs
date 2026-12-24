@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { isolatedOracle } from "../infra/federation/oracle.mjs";
 import { transaction, withConnection } from "../apps/api/ads/db.ts";
 import { migrateLedger } from "../apps/api/ads/ledger.ts";
+import { migrateBalances } from "../apps/api/ads/balances.ts";
 import * as reports from "../apps/api/ads/reporting.ts";
 
 assert.equal(typeof reports.refreshReports, "function");
@@ -29,8 +30,24 @@ try {
  into ad_hold values('4','B','spent',10,0)
  select 1 from dual`);
     await c.execute("insert into ad_settlement values('1','spent',8,1)");
+    await c.execute("insert into house_campaign values ('A')");
+    await c.execute("insert into house_campaign values ('B')");
+    await c.execute(
+      "alter table ad_hold add day_key varchar2(10) default '2020-01-01' not null",
+    );
+    await c.execute(
+      "create table ad_balance(campaign_id varchar2(36) primary key,spent_count number default 0, spent_micros number default 0,debit_micros number default 0,mismatches number default 0)",
+    );
+    await c.execute(
+      "create trigger ad_hold_delta after insert on ad_hold begin null; end;",
+    );
+    await c.execute(
+      "create trigger ad_settlement_delta after insert on ad_settlement begin null; end;",
+    );
     await migrateReporting(c);
     await migrateReporting(c);
+    await migrateBalances(c);
+    await migrateBalances(c);
   });
   assert.equal((await read()).freshness, "pending");
   await transaction(async (c) => {
@@ -40,7 +57,9 @@ try {
     assert.equal(empty.holds, 0);
     assert.equal(empty.spentMicros, 0);
     assert.equal((await readReport(c, "unknown")).freshness, "pending");
-    await c.execute("insert into ad_hold values('5','empty','held',9,0)");
+    await c.execute(
+      "insert into ad_hold values('5','empty','held',9,0,'2020-01-01')",
+    );
     assert.equal((await readReport(c, "empty")).freshness, "pending");
     await markReportDirty(c, "empty");
     assert.equal((await readReport(c, "empty")).freshness, "pending");
@@ -123,6 +142,53 @@ try {
     await refreshReports();
     assert.equal((await read()).reconciled, true);
   }
+  // Large existing histories still publish from the per-campaign counters.
+  await transaction((c) =>
+    c.execute(`insert into ad_hold
+    select 'bulk-'||level,'A','held',10,0,'2020-01-01' from dual connect by level<=1000`),
+  );
+  await refreshReports();
+  assert.equal((await read()).holds, 1003);
+  await transaction(async (c) => {
+    await c.execute(
+      "update ad_hold set state='released' where occurrence='bulk-1'",
+    );
+    await c.execute(
+      "insert into ad_settlement values ('bulk-1','released',0,1)",
+    );
+    await c.execute("delete from ad_hold where occurrence='bulk-2'");
+  });
+  await refreshReports();
+  const updated = await read();
+  assert.equal(updated.holds, 1002);
+  assert.equal(updated.finalized, 3);
+  assert.equal(updated.matched, 3);
+  assert.equal(updated.settlements, 3);
+  assert.equal(updated.reconciled, true);
+  await transaction(async (c) => {
+    await c.execute("delete from ad_balance where campaign_id='A'");
+    await markReportDirty(c, "A");
+  });
+  await refreshReports();
+  assert.equal(
+    (await read()).freshness,
+    "stale",
+    "missing counters must not publish zero totals",
+  );
+  await transaction(migrateBalances);
+  await refreshReports();
+  assert.deepEqual(
+    { ...(await read()), generatedAt: null },
+    { ...updated, generatedAt: null },
+  );
+  await transaction((c) =>
+    c.execute("delete from ad_hold where occurrence='5'"),
+  );
+  await transaction(migrateBalances);
+  await refreshReports();
+  const cleared = await transaction((c) => readReport(c, "empty"));
+  assert.equal(cleared.freshness, "fresh");
+  assert.equal(cleared.holds, 0);
   console.log("Oracle async report OK");
 } finally {
   await close();
