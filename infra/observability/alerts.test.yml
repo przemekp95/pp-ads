@@ -77,3 +77,17 @@ tests:
       - eval_time: 33s
         alertname: PPOutboxSnapshotFailed
         exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'pp_campaign_choices_over_150ms_total{job="pp-local"}'
+        values: '0 0 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: PPCampaignScanSlow
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: warning}
+            exp_annotations:
+              summary: 'PPCampaignScanSlow • docs/decisions.md'
+      - eval_time: 105s
+        alertname: PPCampaignScanSlow
+        exp_alerts: []

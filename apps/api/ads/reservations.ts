@@ -9,7 +9,11 @@ import type {
   BreakContext,
   Outcome,
 } from "../../../packages/contracts/break.js";
-import { rank } from "./rank.js";
+import {
+  observeChoice,
+  scanCandidates,
+  type Recheck,
+} from "./candidate-scan.js";
 
 const calendar = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Europe/Warsaw",
@@ -83,16 +87,18 @@ async function candidates(
   c: db.Connection,
   context: BreakContext,
   now: number,
+  cache: Recheck,
 ) {
-  const rows =
-    (
-      await c.execute<
-        [string, number, number, number, number | null, number | null]
-      >(
-        `with eligible as (
+  const { resultSet } = await c.execute<
+    [string, number, number, number, number | null, number | null]
+  >(
+    `with eligible as (
  select /*+ index(h house_head_version) */ h.id,h.version,r.payload from house_campaign h join house_revision r on r.campaign_id=h.id and r.version=h.version
  where json_value(r.payload,'$.status')='running'
- order by h.id fetch first 501 rows only
+ and json_value(r.payload,'$.publisher')=:publisher
+ and json_value(r.payload,'$.content')=:content
+ and json_value(r.payload,'$.category')=:category
+ and json_value(r.payload,'$.placement')=:placement
  ), totals as (
  select /*+ leading(e a) use_nl(a) index(a ad_hold_balance) */ a.campaign_id,sum(a.micros) used_total,
  sum(case when a.day_key=:today then a.micros else 0 end) used_day
@@ -104,27 +110,30 @@ async function candidates(
  left join totals t on e.id=t.campaign_id
  left join ad_balance l on l.campaign_id=e.id
  left join ad_daily d on d.campaign_id=e.id and d.day_key=:today`,
-        {
-          today: businessDay(now),
-          sid: context.session,
-          cutoff: now - 86400000,
-          stamp: now,
-        },
-        { fetchInfo: { PAYLOAD: { type: db.STRING } }, fetchArraySize: 501 },
-      )
-    ).rows ?? [];
-  return rows.map(
-    ([payload, spent, dailySpent, contacts, origin, baseline]) => ({
-      resumedAtMs: origin ?? undefined,
-      spentAtResumeMicros: baseline ?? undefined,
-      house: JSON.parse(payload) as House,
-      spent,
-      dailySpent,
-      contacts,
-    }),
+    {
+      today: businessDay(now),
+      sid: context.session,
+      cutoff: now - 86400000,
+      stamp: now,
+      publisher: context.publisher,
+      content: context.content,
+      category: context.category,
+      placement: context.placement,
+    },
+    {
+      fetchInfo: { PAYLOAD: { type: db.STRING } },
+      resultSet: true,
+      fetchArraySize: 256,
+      prefetchRows: 0,
+    },
   );
+  if (!resultSet) throw Error("Missing campaign cursor");
+  return scanCandidates(resultSet, context, now, cache);
 }
-export async function choose(
+export function choose(c: db.Connection, context: BreakContext) {
+  return observeChoice(() => chooseLocked(c, context));
+}
+async function chooseLocked(
   c: db.Connection,
   context: BreakContext,
 ): Promise<Outcome & { hold?: { micros: number; stamp: number } }> {
@@ -136,25 +145,16 @@ export async function choose(
   );
   if (!initial.outBinds) throw Error("Missing database clock");
   let stamp = initial.outBinds.stamp;
-  let list = await candidates(c, context, stamp);
-  if (list.length > 500) return { result: { fill: false }, reason: "capacity" };
-  let selected = rank(context, list, stamp);
-  if (!selected.result.fill) return selected;
+  const cache: Recheck = {};
+  let selected = await candidates(c, context, stamp, cache);
   // The same head serializes budget and contact changes. Never hold two heads.
   for (let attempt = 0; attempt < 3; attempt++) {
     if (!selected.result.fill) return selected;
     const id = selected.result.campaign;
     stamp = await lockedTime(c, id, 1);
-    list = await candidates(c, context, stamp);
-    if (list.length > 500)
-      return { result: { fill: false }, reason: "capacity" };
-    selected = rank(context, list, stamp);
+    selected = await candidates(c, context, stamp, cache);
     if (!selected.result.fill) return selected;
-    if (selected.result.campaign === id) {
-      const row = list.find((x) => x.house.id === id);
-      if (!row) throw Error("Missing campaign");
-      return { ...selected, hold: { micros: row.house.cpm * 10, stamp } };
-    }
+    if (selected.result.campaign === id) return selected;
     await c.execute("rollback to before_head");
   }
   return { result: { fill: false }, reason: "contention" };

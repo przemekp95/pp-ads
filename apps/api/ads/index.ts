@@ -1,5 +1,9 @@
+import { scanMetrics } from "./candidate-scan.js";
 export { startEvents } from "./events.js";
-export { eventMetrics } from "./event-monitor.js";
+import { eventMetrics as outboxMetrics } from "./event-monitor.js";
+export async function eventMetrics() {
+  return (await outboxMetrics()) + scanMetrics();
+}
 import { EventPanelController } from "./event-panel.js";
 import { Federation } from "./federation.js";
 import { Decisions } from "./decisions.js";

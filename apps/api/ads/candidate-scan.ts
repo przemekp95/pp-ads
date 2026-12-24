@@ -1,0 +1,124 @@
+import type db from "oracledb";
+import { rank, type Candidate } from "./rank.js";
+import type {
+  BreakContext,
+  Outcome,
+} from "../../../packages/contracts/break.js";
+type Row = [string, number, number, number, number | null, number | null];
+export type Recheck = {
+  snapshot?: { rows: Row[]; winner: Candidate; from: number; until: number };
+};
+let reused = 0;
+let scans = 0,
+  large = 0,
+  slow = 0,
+  peak = 0;
+export function scanMetrics() {
+  return (
+    [
+      `pp_campaign_rechecks_reused_total ${reused}`,
+      `pp_campaign_scans_total ${scans}`,
+      `pp_campaign_scans_over_500_total ${large}`,
+      `pp_campaign_choices_over_150ms_total ${slow}`,
+      `pp_campaign_scan_max_rows ${peak}`,
+    ].join("\n") + "\n"
+  );
+}
+// One statement snapshot. Carry only the previous winner across fetches.
+// Each comparison uses the same occurrence and clock for the entire scan.
+export async function scanCandidates(
+  cursor: Pick<db.ResultSet<Row>, "getRows" | "close">,
+  context: BreakContext,
+  now: number,
+  cache: Recheck = {},
+): Promise<Outcome & { hold?: { micros: number; stamp: number } }> {
+  const prior = cache.snapshot;
+  cache.snapshot = undefined;
+  let count = 0,
+    winner: Candidate | undefined;
+  let outcome = rank(context, [], now);
+  try {
+    while (true) {
+      const rows = await cursor.getRows(256);
+      if (!rows.length) break;
+      count += rows.length;
+      // A single short page is the entire snapshot. Never reuse partial results.
+      if (
+        prior &&
+        count === rows.length &&
+        rows.length === prior.rows.length &&
+        now >= prior.from &&
+        now < prior.until &&
+        now < context.expires &&
+        rows.every((row, i) => row.every((v, j) => v === prior.rows[i][j]))
+      ) {
+        reused++;
+        const h = prior.winner.house;
+        if (!h.spot) throw Error("Missing spot");
+        return {
+          result: {
+            fill: true,
+            campaign: h.id,
+            version: h.version,
+            spot: h.spot,
+          },
+          reason: "selected",
+          hold: { micros: h.cpm * 10, stamp: now },
+        };
+      }
+      const batch: Candidate[] = rows.map(
+        ([payload, spent, dailySpent, contacts, origin, baseline]) => ({
+          house: JSON.parse(payload),
+          spent,
+          dailySpent,
+          contacts,
+          resumedAtMs: origin ?? undefined,
+          spentAtResumeMicros: baseline ?? undefined,
+        }),
+      );
+      if (winner) batch.push(winner);
+      outcome = rank(context, batch, now);
+      const result = outcome.result;
+      if (result.fill) {
+        winner = batch.find((row) => row.house.id === result.campaign);
+        if (!winner) throw Error("Missing campaign");
+        if (
+          count === rows.length &&
+          rows.length < 256 &&
+          batch.every(
+            ({ house: h }) =>
+              h.pace === "fast" &&
+              Date.parse(h.start) <= now &&
+              now < Date.parse(h.end),
+          )
+        ) {
+          cache.snapshot = {
+            rows,
+            winner,
+            from: Math.max(...batch.map((x) => Date.parse(x.house.start))),
+            until: Math.min(...batch.map((x) => Date.parse(x.house.end))),
+          };
+        }
+      }
+      if (rows.length < 256) break;
+    }
+    return winner
+      ? { ...outcome, hold: { micros: winner.house.cpm * 10, stamp: now } }
+      : outcome;
+  } finally {
+    scans++;
+    if (count > 500) large++;
+
+    peak = Math.max(peak, count);
+    await cursor.close();
+  }
+}
+
+export async function observeChoice<T>(work: () => Promise<T>) {
+  const start = performance.now();
+  try {
+    return await work();
+  } finally {
+    if (performance.now() - start > 150) slow++;
+  }
+}
