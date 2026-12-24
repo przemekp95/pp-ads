@@ -26,7 +26,7 @@ A separate failed experiment with HPA capped at two pods and 250m target CPU sho
 
 Separating campaign rows on disk did not remove the throughput limit. A diagnostic PP_K6_POOL=2 image also failed at 160/s. Both changes were reverted. The shipped code keeps six pool slots. A separate wait involved a file header. To test segment allocation independent of file size, we reserved 16 MiB per growing heap and normal index (ten segments, 160 MiB requested). This is an observed improvement on one node with a changing dataset. It does not isolate a unique root cause.
 
-For the preallocated profile only, use a fresh, disposable PP_DEMO database in the guest with at least 192 MiB free in USERS. Seed three campaigns and run a low-rate mixed step (4/s) to materialize the segments. Stop traffic and reconcile before running `PP_DISPOSABLE=pp-hpa bash prepare-settlement.sh` once. The helper uses the existing local database administrator inside pp-demo. DDL commits per segment. If interrupted or partially applied, discard the guest and recreate it. Never apply this to a persistent database. Use the same allocation for every profile. Reverting the application needs no schema migration.
+For the preallocated profile only, use a fresh, disposable PP_DEMO database in the guest with at least 272 MiB free in USERS (15 × 16 MiB plus 32 MiB spare). Seed three campaigns and run a low-rate mixed step (4/s) to materialize the segments. Stop traffic and reconcile before running `PP_DISPOSABLE=pp-hpa bash prepare-settlement.sh` once. The helper uses the existing local database administrator inside pp-demo. DDL commits per segment. If interrupted or partially applied, discard the guest and recreate it. Never apply this to a persistent database. Use the same allocation for every profile. Reverting the application needs no schema migration.
 
 ## Short-run evidence on the first guest
 
@@ -265,3 +265,42 @@ SQL_FULLTEXT. The final cumulative audit including warm-ups, aborted
 runs and probes found 80,292 spent, 69 expired, 241,083 events and zero
 invalid events or inconsistent holds. All four ledger totals agreed at
 1,605,840,000 micro-PLN. Production acceptance remains open.
+
+## Recheck on normalized main bba041d
+
+After #108, more runs on 6a37935 showed intermittent misses on both
+profiles under host pressure. The 96-VU diagnostic alone did not resolve
+them. After aborted runs all 146 abandoned holds expired, with zero
+inconsistencies across 353,043 events. Do not treat the first four passes
+as a guaranteed limit.
+
+After #109 the disposable fixture has four tables and eleven normal
+indexes in the allocation set. The former 13-segment guard rejected a
+fresh seed. Check for 15 segments and 272 MiB of free space before DDL.
+The normalized Oracle Free ranking test measured 12.10, 11.87 and 9.13 ms
+at 10,000 campaigns, 16.53 ms with a future leader, 66.41 ms for the
+full tie and 146.38 ms with the winning budget held. No observed choice
+exceeded 150 ms in that run. Measure the fallback separately.
+
+Fresh guest, 64 VUs, 320 cycles/s, same pools and warm-up as above.
+The first six trials in order gave fixed/HPA decision p95 of 7.51/9.11 ms,
+then HPA 9.40 ms and a failed fixed run, then fixed/HPA 7.22/7.90 ms.
+The aborted fixed trial missed 58 starts. TX waits increased by 10.803 s
+across sessions. All 53 pending holds expired with zero charge. The
+short completed iterations excluded unfinished requests. Do not interpret
+the failed trial's latency distribution as evidence of capacity.
+The four pod IDs stayed unchanged but application CPU masks later read
+0–7. Check the effective masks before and after each measured step,
+even without a restart. Discard affinity comparisons without these checks.
+
+Two more pairs checked CPU masks for all four application pods and 2 × 6
+Ads sessions before and after each window. All had 3,201 cycles, zero
+missed starts, HTTP errors or duplicate charges. In order, decision
+p95/p99 in ms was fixed 8.54/16.05, HPA 8.77/12.64, HPA 11.01/16.75,
+fixed 20.37/42.80. This is a warm comparison, not a scale-out test.
+After a separate 100-request probe, the cumulative audit showed 64,920
+charges, 53 releases, 194,919 valid events, no inconsistent holds and
+four matching totals of 1,298,400,000 micro-PLN. The normalized plan had
+one head index access and no head table reads. Probe calls and response
+sizes remained unchanged. Duplicate median was 2.05 ms for identity and
+1.94 ms for requested gzip, with no compression applied.
