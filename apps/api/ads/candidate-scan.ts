@@ -22,6 +22,7 @@ export type Row = [
   cpm: number,
   cap: number,
   peers?: number,
+  nextBudget?: number | null,
 ];
 export type Recheck = {
   needsFullScan?: boolean;
@@ -146,8 +147,11 @@ export async function scanCandidates(
         winner = batch.find((row) => row.house.id === result.campaign);
         if (!winner) throw Error("Missing campaign");
         cache.needsFullScan =
-          tierSize > rows.length &&
-          (winner.spent !== 0 || winner.house.pace !== "fast");
+          (tierSize > rows.length &&
+            (winner.spent !== 0 || winner.house.pace !== "fast")) ||
+          (rows[0][17] != null &&
+            (winner.house.pace !== "fast" ||
+              winner.house.budget - winner.spent <= rows[0][17]));
         if (
           !cache.needsFullScan &&
           count === rows.length &&

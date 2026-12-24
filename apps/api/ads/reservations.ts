@@ -96,17 +96,23 @@ async function candidates(
  where r.status='running' and r.publisher=:publisher and r.content=:content
  and r.category=:category and r.placement=:placement`;
   const eligible = topOnly
-    ? `select pick.id,pick.version,rev.spot_id,rev.start_ms,rev.end_ms,rev.pace,rev.priority,rev.budget,rev.daily,rev.cpm,rev.cap,pick.peers
+    ? `select pick.id,pick.version,rev.spot_id,rev.start_ms,rev.end_ms,rev.pace,rev.priority,rev.budget,rev.daily,rev.cpm,rev.cap,pick.peers,
+ (select /*+ leading(r h) index_desc(r house_target_rank) use_nl(h) index(h house_head_version) */ r.budget
+   ${match} and r.start_ms<=:instant and r.end_ms>:instant
+   and r.priority=pick.priority and r.budget<pick.budget
+   order by r.budget desc fetch first 1 row only) next_budget
  from (
-   select * from (
-     select tier.*,count(*) over () peers from (
-       select /*+ leading(r h) index_desc(r house_target_rank) use_nl(h) index(h house_head_version) */ h.id,h.version,r.budget
-       ${match}
-       and r.start_ms<=:instant and r.end_ms>:instant
-       order by r.priority desc fetch first 1 row with ties
-     ) tier order by tier.budget desc,standard_hash(:occ || tier.id,'SHA256')
-   ) where rownum<=8
- ) pick join house_revision rev on rev.campaign_id=pick.id and rev.version=pick.version`
+   select probe.*,max(probe.pos) over () peers from (
+     select hashed.*,rownum pos from (
+       select tier.* from (
+         select /*+ leading(r h) index_desc(r house_target_rank) use_nl(h) index(h house_head_version) */ h.id,h.version,r.priority,r.budget
+         ${match}
+         and r.start_ms<=:instant and r.end_ms>:instant
+         order by r.priority desc,r.budget desc fetch first 1 row with ties
+       ) tier order by standard_hash(:occ || tier.id,'SHA256')
+     ) hashed where rownum<=9
+   ) probe
+ ) pick join house_revision rev on rev.campaign_id=pick.id and rev.version=pick.version where pick.pos<=8`
     : `select /*+ index(h house_head_version) */ h.id,h.version,r.spot_id,r.start_ms,r.end_ms,r.pace,r.priority,r.budget,r.daily,r.cpm,r.cap ${match}`;
   const { resultSet } = await c.execute<Row>(
     `with eligible as (${eligible}
@@ -117,7 +123,7 @@ async function candidates(
  select nvl(t.used_total,0)+nvl(l.spent_micros,0),nvl(t.used_day,0)+nvl(d.spent_micros,0),
  (select count(*) from ad_hold a where a.campaign_id=e.id and a.session_id=:sid
  and a.created_ms>:cutoff and ${active}),b.origin_ms,b.baseline,
- e.id,e.version,e.spot_id,e.start_ms,e.end_ms,e.pace,e.priority,e.budget,e.daily,e.cpm,e.cap${topOnly ? ",e.peers" : ""}
+ e.id,e.version,e.spot_id,e.start_ms,e.end_ms,e.pace,e.priority,e.budget,e.daily,e.cpm,e.cap${topOnly ? ",e.peers,e.next_budget" : ""}
  from eligible e left join ad_curve b on b.campaign_id=e.id and b.version=e.version
  left join totals t on e.id=t.campaign_id
  left join ad_balance l on l.campaign_id=e.id
@@ -141,8 +147,8 @@ async function candidates(
   );
   if (!resultSet) throw Error("Missing campaign cursor");
   const selected = await scanCandidates(resultSet, context, now, cache);
-  // Budget bounds every gap from above, even with pacing. A fast,
-  // untouched winner among the first eight reaches that bound and already wins the digest tie.
+  // Hash only the highest priority and budget tie. A ninth row signals
+  // overflow. The next lower budget bounds the gap of all other peers.
   // Otherwise rerank a complete fresh snapshot, including rejected rows.
   if (
     topOnly &&

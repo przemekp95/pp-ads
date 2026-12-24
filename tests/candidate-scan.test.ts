@@ -195,3 +195,45 @@ test("a ninth peer after locking invalidates the eight-row result and changes th
   assert.equal(rollbacks, 1);
   assert.equal(scans, 5);
 });
+
+test("the optimistic Oracle probe limits the priority and budget prefix before tie hashing", async () => {
+  const c = {
+    async execute(sql: string) {
+      if (!sql.includes("with eligible")) return { outBinds: { stamp: 1500 } };
+      assert.match(
+        sql,
+        /order by r\.priority desc,\s*r\.budget desc fetch first 1 row with ties/i,
+      );
+      assert.doesNotMatch(sql, /count\(\*\) over/i);
+      return {
+        resultSet: {
+          getRows: async () => [[0, ...row.slice(1)]],
+          close: async () => {},
+        },
+      };
+    },
+  };
+  assert.equal(
+    (await choose(c as unknown as db.Connection, request)).result.fill,
+    true,
+  );
+});
+test("the omitted budget bound must be strictly below the winning gap even after locking", async () => {
+  const cheap = [...row, 1, 999];
+  const tied = [...row, 1, 1000];
+  const c = {
+    async execute(sql: string) {
+      if (!sql.includes("with eligible")) return { outBinds: { stamp: 1500 } };
+      const entries = ++reads === 1 ? [cheap] : reads === 2 ? [tied] : [row];
+      return {
+        resultSet: { getRows: async () => entries, close: async () => {} },
+      };
+    },
+  };
+  let reads = 0;
+  assert.equal(
+    (await choose(c as unknown as db.Connection, request)).result.fill,
+    true,
+  );
+  assert.equal(reads, 3);
+});
