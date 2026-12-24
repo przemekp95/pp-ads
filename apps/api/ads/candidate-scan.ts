@@ -4,14 +4,24 @@ import type {
   BreakContext,
   Outcome,
 } from "../../../packages/contracts/break.js";
-type Row = [
-  string,
-  number,
-  number,
-  number,
-  number | null,
-  number | null,
-  number?,
+export type Row = [
+  spent: number,
+  dailySpent: number,
+  contacts: number,
+  origin: number | null,
+  baseline: number | null,
+  id: string,
+  version: number,
+  spot: string | null,
+  startMs: number,
+  endMs: number,
+  pace: "even" | "fast",
+  priority: number,
+  budget: number,
+  daily: number,
+  cpm: number,
+  cap: number,
+  peers?: number,
 ];
 export type Recheck = {
   needsFullScan?: boolean;
@@ -54,7 +64,7 @@ export async function scanCandidates(
       const rows = await cursor.getRows(256);
       if (!rows.length) break;
       count += rows.length;
-      const tierSize = rows[0][6] ?? 0;
+      const tierSize = rows[0][16] ?? 0;
       peers = Math.max(peers, tierSize);
       // A single short page is the entire snapshot. Never reuse partial results.
       if (
@@ -85,8 +95,43 @@ export async function scanCandidates(
         };
       }
       const batch: Candidate[] = rows.map(
-        ([payload, spent, dailySpent, contacts, origin, baseline]) => ({
-          house: JSON.parse(payload),
+        ([
+          spent,
+          dailySpent,
+          contacts,
+          origin,
+          baseline,
+          id,
+          version,
+          spot,
+          startMs,
+          endMs,
+          pace,
+          priority,
+          budget,
+          daily,
+          cpm,
+          cap,
+        ]) => ({
+          // These equality predicates are fixed in the eligible CTE.
+          house: {
+            publisher: context.publisher,
+            content: context.content,
+            placement: context.placement,
+            category: context.category,
+            status: "running",
+            id,
+            version,
+            spot,
+            start: new Date(startMs).toISOString(),
+            end: new Date(endMs).toISOString(),
+            pace,
+            priority,
+            budget,
+            daily,
+            cpm,
+            cap,
+          },
           spent,
           dailySpent,
           contacts,

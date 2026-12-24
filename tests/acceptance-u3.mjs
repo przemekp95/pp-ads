@@ -183,7 +183,7 @@ try {
     await version(14);
     const rows = (
       await c.execute(
-        "select version,json_value(payload,'$.actor'),json_value(payload,'$.status') from house_revision where campaign_id=:id order by version",
+        "select version,actor_id,status from house_revision where campaign_id=:id order by version",
         { id: campaign.id },
       )
     ).rows;

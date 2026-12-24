@@ -42,7 +42,7 @@ async function lock(c: db.Connection, ref: Ref) {
   );
   const key = { title: ref.title, v: ref.version };
   const r = await c.execute(
-    "select revision_no from media_gate where title_id=:title and revision_no=:v for update wait 2",
+    "select revision_no from media_gate where publisher_id='pp' and title_id=:title and revision_no=:v for update wait 2",
     key,
   );
   if (!r.rows?.length) throw new ForbiddenException();
@@ -57,10 +57,10 @@ export async function authorize(c: db.Connection, ref: Ref & Scope) {
       `select g.source_id,i.digest,json_value(r.payload,'$.rights.from'),json_value(r.payload,'$.rights.until')
  from media_gate g join media_revision r on r.publisher_id=g.publisher_id and r.title_id=g.title_id and r.revision_no=g.revision_no
  join media_ingest i on i.ingest_id=g.source_id
- where g.title_id=:title and g.revision_no=:v and g.tech_ok=1 and g.legal_ok=1 and g.editor_ok=1
+ where g.publisher_id='pp' and g.title_id=:title and g.revision_no=:v and g.tech_ok=1 and g.legal_ok=1 and g.editor_ok=1
  and i.verdict='accepted' and i.digest=json_value(r.payload,'$.source.sha256')
  and g.device=:device and g.play_mode=:playMode and g.avod=:avod and json_value(r.payload,'$.rights.territory')=:territory
- and not exists(select 1 from media_revision x where x.publisher_id='pp' and x.title_id=g.title_id and x.revision_no>g.revision_no)`,
+ and not exists(select 1 from media_revision x where x.publisher_id=g.publisher_id and x.title_id=g.title_id and x.revision_no>g.revision_no)`,
       {
         ...key,
         device: ref.device,
@@ -111,7 +111,7 @@ export class EditorialController {
       }
       const version = base + 1;
       await c.execute(
-        "insert into media_gate(title_id,revision_no,source_id,device,play_mode,avod) values (:title,:v,:sourceId,:device,:playMode,:avod)",
+        "insert into media_gate(publisher_id,title_id,revision_no,source_id,device,play_mode,avod) values ('pp',:title,:v,:sourceId,:device,:playMode,:avod)",
         {
           title,
           v: version,
@@ -136,12 +136,12 @@ export class EditorialController {
       const key = await lock(c, input);
       const approved = Number(input.approve);
       const updated = await c.execute(
-        `update media_gate set ${actor}_ok=:approved where title_id=:title and revision_no=:v and (:approved=0 or not exists(select 1 from media_revision where publisher_id='pp' and title_id=:title and revision_no>:v))`,
+        `update media_gate set ${actor}_ok=:approved where publisher_id='pp' and title_id=:title and revision_no=:v and (:approved=0 or not exists(select 1 from media_revision where publisher_id='pp' and title_id=:title and revision_no>:v))`,
         { ...key, approved },
       );
       if (updated.rowsAffected !== 1) throw new ConflictException();
       await c.execute(
-        "insert into media_review_log(title_id,revision_no,actor,approved) values (:title,:v,:actor,:approved)",
+        "insert into media_review_log(publisher_id,title_id,revision_no,actor,approved) values ('pp',:title,:v,:actor,:approved)",
         { ...key, actor, approved },
       );
       if (!approved) await withdraw(c, key.title, key.v, actor);

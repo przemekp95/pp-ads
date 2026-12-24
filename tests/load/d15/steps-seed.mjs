@@ -14,17 +14,18 @@ try {
   assert.deepEqual((await c.execute("select count(*) from ad_hold")).rows, [
     [34],
   ]);
-  const [[id, v]] = (
+  const [[id, v, micros, spot]] = (
     await c.execute(
-      "select campaign_id,version from ad_hold where state='released' group by campaign_id,version order by count(*) desc fetch first 1 row only",
+      "select h.campaign_id,h.version,h.micros,r.spot_id from ad_hold h join house_revision r on r.campaign_id=h.campaign_id and r.version=h.version where h.state='released' group by h.campaign_id,h.version,h.micros,r.spot_id order by count(*) desc fetch first 1 row only",
     )
   ).rows;
   await c.execute(
-    "insert into ad_choice(occurrence,fingerprint,outcome,reason) select 'bulk-'||level,'proof','{}','fixture' from dual connect by level<=57560",
+    "insert into ad_choice(occurrence,fingerprint,outcome,reason) select 'bulk-'||level,'proof',:data,'fixture' from dual connect by level<=57560",
+    { data: JSON.stringify({ fill: true, campaign: id, version: v, spot }) },
   );
   await c.execute(
-    "insert into ad_hold(occurrence,campaign_id,version,micros,day_key,created_ms,expires_ms,state) select occurrence,:id,:v,20000,'2026-01-01',0,1,'released' from ad_choice where reason='fixture'",
-    { id, v },
+    "insert into ad_hold(occurrence,campaign_id,version,micros,day_key,created_ms,expires_ms,state) select occurrence,:id,:v,:micros,'1970-01-01',0,1,'released' from ad_choice where reason='fixture'",
+    { id, v, micros },
   );
   await c.execute(
     "insert into ad_settlement select occurrence,'released',0,2 from ad_hold where occurrence like 'bulk-%'",

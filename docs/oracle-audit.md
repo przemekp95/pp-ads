@@ -1,5 +1,7 @@
 # Oracle Free • audyt z 23 grudnia 2026
 
+> Audyt historyczny sprzed migracji. [Bieżący model, procedura aktualizacji i wyniki](oracle-normalization.md). Diagramy pokazują stan po migracji.
+
 **Priorytetem jest zgodność identyfikatorów wersji reklamy.** W izolowanej bazie syntetycznej Oracle przyjął HOUSE_REVISION z campaign_id równym proof, version 1 i pustym spot_id oraz dokumentem wskazującym inne ID, wersję 2 i inny spot. Po ROLLBACK nie pozostał żaden wiersz próby. To dowód luki w wymuszeniu spójności. Brak danych o jej wystąpieniu w rzeczywistych kampaniach.
 
 1. Przyjąć kolumny jako źródło identyfikatorów, skontrolować rozbieżności przed migracją i odseparować konflikty do rozstrzygnięcia. Sprawdzić odczyt starych wersji, NULL, brak pola, powtórzenie importu i rollback. Nie przepisywać historii bez potwierdzenia jej znaczenia.

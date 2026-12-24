@@ -1,5 +1,7 @@
 # Oracle PP_STREAM • audyt normalizacji
 
+> Audyt historyczny sprzed migracji. [Bieżący model, procedura aktualizacji i wyniki](oracle-normalization.md). Diagramy pokazują stan po migracji.
+
 ## Najważniejsze ustalenia
 
 1. **Przed drugim wydawcą** trzeba rozstrzygnąć zakres kluczy. Tylko MEDIA_REVISION ma wydawcę w PK. MEDIA_GATE wymusza `pp`, a kopie, publikacja i historia identyfikują tytuł bez wydawcy. Samo zdjęcie ograniczenia dopuściłoby konflikt identycznych tytułów i numerów wersji. Podobnie historia ról używa globalnego PK `revision`, choć aplikacja zwiększa numer dla pojedynczej roli.
