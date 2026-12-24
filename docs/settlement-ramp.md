@@ -69,3 +69,33 @@ Repeated the three-campaign HPA 1–2 ramp from 24/s on a fresh isolated guest. 
 During the abort, samples of V$SESSION every 80 ms joined waiting TX sessions to their blocking SID. SID 226 was itself waiting on buffer busy waits for file 24 block 76 for up to 982 ms. DBA_EXTENTS mapped it to HOUSE_CAMPAIGN. V$SQL identified the eligible campaign query (gbvb8jcm6msm1). This shows how one delayed holder stalled other reservations. It does not identify the process pinning the buffer or establish a universal HPA penalty. The previous 256/s failure remains relevant. Preserve serialization and revalidation of budget and status. Next experiment should capture the buffer owner and compare fixed two pods against HPA at equal total pool size.
 
 After draining and 100 additional requests, 15,451 holds reconciled to 15,449 postings and two releases. Ledger, balance, daily sum and report matched at 308,980,000 micro-PLN. The executed plan used the balance index with zero full hold scans. The probe counted six DB calls per decision, three per first confirmation and two per replay. Connection acquisition peaked at 0.1 ms over the last 16 samples only. Responses were 121, 159 and 158 bytes respectively with no-store. Requesting gzip left the replay at 158 bytes. No production acceptance or higher sustained rate follows from this repeat.
+
+## Matched pool and buffer investigation (#62)
+
+On a disposable guest the old query failed the new plan check (two HOUSE_CAMPAIGN accesses). A cold 48/s attempt failed latency during overlapping diagnostic sampling and is excluded from paired results. With two fixed replicas the old ramp missed 22 starts at 240/s. With HPA and two ready replicas it failed at 192/s with ten HTTP failures and 130 missed starts. These attempts had different warm-up histories.
+
+During the latter failure 11 distinct TX waiters named PP Ads Node session 54 (serial 28597). It held the campaign row while reranking (gbvb8jcm6msm1), waiting up to 950 ms observed on file 24 block 76, shared by all three heads. Oracle reported NO HOLDER for that buffer wait. No separate buffer owner was confirmed. This is evidence for a TX blocker only. To sample again, start tests/load/d15/settlement-waits.sql just before a step in a separate disposable diagnostic session. Match file and block to DBA_EXTENTS in the correct PDB. The 15 s helper uses 50 ms sampling and skips waits under 20 ms. It may miss short waits. Do not grant the service additional privileges.
+
+HOUSE_HEAD_VERSION covers the ID and version read by eligible. The executed cursor 1tdvrh9ja1bqu used the new index twice with zero head table accesses, one AD_HOLD_BALANCE range scan and no full hold scans. The separate FOR UPDATE and post-lock ranking stay intact. Version changes incur index maintenance. For rollback revert the app first and drop only the added index in a maintenance window after verifying no consumer depends on it.
+
+### Post-change paired run
+
+One K3s guest, three campaigns, 64 VUs, same Ads pods, HPA first then fixed. With HPA 1–2 set the downscale stabilization window to 240 s and pre-scale both services to two. For fixed remove both autoscalers and keep both deployments at two. Run 24 and 96/s warm-up steps before each ramp. Check two ready replicas before and after each step. Verify the following counts on both sides of each ramp. Exclude one-off probe sessions.
+
+```sql
+select username, machine, count(*) from v$session
+where username in ('PP_DEMO','PP_STREAM') group by username,machine;
+```
+
+PP_DEMO had 6 sessions per pod in both arms. Stream allows up to 4 per pod on demand. The combined pool ceiling was 20. This isolates the steady replica count, not the scale-up interval. Each step lasts at most ten seconds of offered load. Values show decision p95 / p99 in ms.
+
+| Cycles/s | HPA | Fixed |
+|---|---|---|
+| 192 | 11.26 / 44.19 | 8.05 / 11.23 |
+| 240 | 11.27 / 16.81 | 12.48 / 18.68 |
+| 256 | 14.13 / 25.60 | 28.98 / 66.71 |
+| 288 | 19.83 / 37.49 | 15.85 / 22.02 |
+| 320 | 81.44 / 110.76 (8 missed, failed) | 86.31 / 100.65 |
+| 352 | stopped | 97.36 / 109.23 (45 missed, failed) |
+
+No HTTP failures in either post-change ramp. No sampled long buffer wait on the head, although global buffer waits still increased. At 320/s TX waits rose by 13.481 session-seconds in the aborted HPA step and 35.631 in the full fixed step. Different durations preclude comparing those totals directly. A single sequential pair cannot attribute the difference to HPA. After all attempts and the probe, 33,415 holds matched 33,347 debits and 68 releases. All totals agreed at 666,940,000 micro-PLN. The sustained acceptance criteria remain open.
