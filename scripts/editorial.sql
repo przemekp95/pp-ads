@@ -1,0 +1,19 @@
+whenever sqlerror exit failure rollback
+whenever oserror exit failure rollback
+create table if not exists PP_STREAM.media_gate (
+ publisher_id varchar2(64) default 'pp' not null check(publisher_id='pp'),
+ title_id varchar2(64), revision_no number(10),
+ source_id varchar2(36) not null references PP_STREAM.media_ingest(ingest_id),
+ device varchar2(12) not null,play_mode varchar2(12) not null,avod number(1) not null,
+ tech_ok number(1) default 0 not null,legal_ok number(1) default 0 not null,editor_ok number(1) default 0 not null,
+ primary key(title_id,revision_no),
+ foreign key(publisher_id,title_id,revision_no) references PP_STREAM.media_revision(publisher_id,title_id,revision_no)
+) tablespace USERS;
+create table if not exists PP_STREAM.media_review_log (
+ seq number generated always as identity primary key,
+ title_id varchar2(64) not null,revision_no number(10) not null,
+ actor varchar2(24) not null,approved number(1) not null,
+ created_utc timestamp default sys_extract_utc(systimestamp) not null,
+ foreign key(title_id,revision_no) references PP_STREAM.media_gate(title_id,revision_no)
+) tablespace USERS;
+exit success

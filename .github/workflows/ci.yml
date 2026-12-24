@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, pp-ads-ness]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -91,3 +91,5 @@ jobs:
           curl --silent --show-error --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4317/api/health
           npm run house:http
           npm run decision:test
+          node --test --test-concurrency=1 tests/expiry-oracle.mjs tests/balances-oracle.mjs
+          node --import tsx tests/async-report.mjs

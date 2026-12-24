@@ -116,3 +116,52 @@
     padding: 16px;
   }
 }
+.house .campaign-audit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 8px 12px;
+  overflow-wrap: anywhere;
+}
+.house .campaign-audit dt {
+  color: var(--soft);
+}
+.house .campaign-audit dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.house .house-filter {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.house-filter legend {
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.house-row {
+  align-items: center;
+}
+.house-grid > section {
+  min-width: 0;
+}
+.house h3 {
+  overflow-wrap: anywhere;
+}
+.house video {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  background: #101722;
+}
+.house section[aria-label="Raport rozliczeń"] {
+  padding: 0 0 16px;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.house :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}

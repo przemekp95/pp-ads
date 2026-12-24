@@ -1,0 +1,200 @@
+import { mock } from "node:test";
+import { publish as stage } from "../dist/apps/api/media/publication.js";
+import { authorize } from "../dist/apps/api/media/editorial.js";
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import db from "oracledb";
+import { chromium } from "playwright";
+import { draft } from "../dist/tests/media-library-fixture.js";
+const origin = "http://127.0.0.1:4318",
+  title = randomUUID();
+assert.equal(process.env.PP_DB_CONNECT, "127.0.0.1:1521/FREEPDB1");
+const hash = (b) => createHash("sha256").update(b).digest("hex");
+async function call(actor, path, data, expected = 201) {
+  const response = await fetch(`${origin}/api/v1/media/${path}`, {
+    method: "POST",
+    headers: {
+      origin,
+      authorization: `Bearer ${process.env[`MEDIA_${actor}_TOKEN`]}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(data),
+  });
+  assert.equal(response.status, expected, path);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  return response.json();
+}
+const scope = { territory: "PL", device: "web", mode: "vod", avod: true };
+const current = (status) => call("ADMIN", "current", { title }, status);
+const publish = (version, status) =>
+  call("ADMIN", "publish", { title, version, ...scope }, status);
+const c = await db.getConnection({
+  user: "PP_STREAM",
+  password: process.env.STREAM_PASS,
+  connectString: process.env.PP_DB_CONNECT,
+});
+const browser = await chromium.launch();
+try {
+  await current(404);
+  const rows = (
+    await c.execute(
+      "select ingest_id,digest from media_ingest where verdict='accepted' and length(ingest_id)=32 and actor='operator' and duration_ms=10000 order by ingest_id fetch first 80 rows only",
+    )
+  ).rows;
+  assert.equal(rows.length, 80);
+  const page = await browser.newPage();
+  await page.goto(origin + "/#media");
+  const cover = hash(await readFile(".local/media/cover.jpg"));
+  const data = JSON.parse(
+    JSON.stringify(draft()).replaceAll("pp/film/", `pp/${title}/`),
+  );
+  data.rights.from = "2020-01-01";
+  data.rights.until = "2099-01-01";
+  data.artwork.sha256 = cover;
+  data.tracks = [];
+  data.bundle.files = [data.source.id, data.artwork.id];
+  async function prepare(version, [sourceId, digest]) {
+    data.source.sha256 = digest;
+    await call("EDITOR", "draft", {
+      title,
+      base: version - 1,
+      sourceId,
+      data,
+      ...scope,
+    });
+    for (const role of ["TECH", "LEGAL", "EDITOR"])
+      await call(role, "review", { title, version, approve: true });
+  }
+  async function file(key, part, expected) {
+    const r = await fetch(origin + "/api/v1/media/asset", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ title, key, part }),
+    });
+    assert.equal(r.status, expected);
+    assert.equal(r.headers.get("cache-control"), "no-store");
+    return Buffer.from(await r.arrayBuffer());
+  }
+  let last;
+  for (let i = 0; i < 80; i++) {
+    const version = i + 1;
+    await prepare(version, rows[i]);
+    if (last) {
+      const same = await current();
+      assert.equal(same.version, version - 1);
+      assert.equal(hash(await file(last.key, "video", 201)), rows[i - 1][1]);
+    }
+    if (i === 0 || i === 79) {
+      const spy = mock.method(c, "execute");
+      const time = performance.now();
+      try {
+        const granted = await authorize(c, { title, version, ...scope });
+        assert.equal(granted.digest, rows[i][1]);
+        console.log(
+          "cost",
+          version,
+          spy.mock.callCount(),
+          performance.now() - time,
+        );
+        assert.equal(spy.mock.callCount(), 2);
+      } finally {
+        spy.mock.restore();
+        await c.rollback();
+      }
+    }
+    if (i === 1) {
+      try {
+        await stage(c, { title, version, ...scope });
+        assert.equal((await current()).version, 1);
+      } finally {
+        await c.rollback();
+      }
+      assert.equal((await current()).version, 1);
+      assert.equal(hash(await file(last.key, "video", 201)), rows[0][1]);
+      console.log("Rollback after staging confirmed");
+    }
+    await publish(version);
+    if (i === 0) {
+      const early = await current();
+      const request = { title, version, key: early.key };
+      await call("ADMIN", "withdraw", request);
+      await publish(version);
+      await call("ADMIN", "withdraw", request, 409);
+      await file(early.key, "video", 403);
+    }
+    const ticket = await current();
+    assert.equal(ticket.version, version);
+    if (last) await file(last.key, "cover", 403);
+    assert.equal(hash(await file(ticket.key, "cover", 201)), cover);
+    const played = await page.evaluate(
+      async ({ title, key }) => {
+        const r = await fetch("/api/v1/media/asset", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title, key, part: "video" }),
+        });
+        if (!r.ok) throw Error("Video unavailable");
+        const blob = await r.blob();
+        const video = document.createElement("video");
+        video.muted = true;
+        const url = URL.createObjectURL(blob);
+        try {
+          video.src = url;
+          await Promise.race([
+            video.play(),
+            new Promise((_, reject) =>
+              setTimeout(() => reject(Error("timeout")), 5000),
+            ),
+          ]);
+          return {
+            frames: video.readyState,
+            sha: Array.from(
+              new Uint8Array(
+                await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()),
+              ),
+              (b) => b.toString(16).padStart(2, "0"),
+            ).join(""),
+          };
+        } finally {
+          video.pause();
+          video.removeAttribute("src");
+          video.load();
+          URL.revokeObjectURL(url);
+        }
+      },
+      { title, key: ticket.key },
+    );
+    assert.ok(played.frames >= 2);
+    assert.equal(played.sha, rows[i][1]);
+    last = ticket;
+    console.log(version, played.sha, played.frames);
+  }
+  await publish(79, 403);
+  await call("LEGAL", "review", { title, version: 80, approve: false });
+  await current(404);
+  await file(last.key, "video", 403);
+
+  await publish(80, 403);
+  await current(404);
+  await call("LEGAL", "review", { title, version: 80, approve: true });
+  await current(404);
+  await file(last.key, "video", 403);
+  await prepare(81, rows[0]);
+  await publish(81);
+  const restored = await current();
+  assert.equal(hash(await file(restored.key, "video", 201)), rows[0][1]);
+  await call("ADMIN", "withdraw", { title, version: 81, key: restored.key });
+  await current(404);
+  const [audit] = (
+    await c.execute(
+      "select count(*) from media_release_log where title_id=:title",
+      { title },
+    )
+  ).rows;
+  assert.equal(audit[0], 85);
+  console.log("80 versions, withdrawal, revocation and stale keys OK");
+} finally {
+  await c.close();
+  await browser.close();
+}

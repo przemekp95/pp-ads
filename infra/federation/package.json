@@ -1,0 +1,21 @@
+{
+  "name": "pp-saml-proof",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.19.1",
+  "scripts": {
+    "test": "node --test saml.test.mjs cas.test.mjs panel.test.mjs docker.test.mjs",
+    "proof": "node --test login.test.mjs",
+    "cas": "bash cas-proof.sh",
+    "compile": "../../node_modules/.bin/tsc -p ../../tsconfig.json --outDir .compiled",
+    "preoracle": "npm run compile",
+    "oracle": "node --test oracle.test.mjs",
+    "precas": "npm run compile",
+    "preproof": "npm run compile",
+    "preoidc": "npm run compile",
+    "oidc": "node --test oidc.test.mjs"
+  },
+  "dependencies": {
+    "@node-saml/node-saml": "5.2.0"
+  }
+}

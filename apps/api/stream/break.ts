@@ -4,22 +4,33 @@ import { sign } from "../../../packages/contracts/sign.js";
 
 @Controller("api/v1/stream")
 export class BreakIssuer {
-  @Post("break") issue(@Body() body: { vp9: boolean }) {
+  @Post("break") issue(
+    @Body() body: { vp9: boolean; placement?: string; session?: string },
+  ) {
     if (
       process.env.PP_PROFILE !== "local" ||
       typeof body?.vp9 !== "boolean" ||
-      Object.keys(body).length !== 1
+      (body.session !== undefined &&
+        (typeof body.session !== "string" ||
+          !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+            body.session,
+          ))) ||
+      Object.keys(body).some(
+        (k) => k !== "vp9" && k !== "placement" && k !== "session",
+      ) ||
+      (body.placement !== undefined &&
+        !["pre-roll", "mid-roll", "post-roll"].includes(body.placement))
     )
       throw new BadRequestException();
     // Each playback is a separate local session. Only this synthetic asset is cleared.
     return sign(
       {
         publisher: "PP Stream",
-        session: randomUUID(),
+        session: body.session ?? randomUUID(),
         occurrence: randomUUID(),
         content: "orbita",
         category: "science",
-        placement: "pre-roll",
+        placement: body.placement ?? "pre-roll",
         rights: true,
         scope: "session",
         codecs: body.vp9 ? ["vp9"] : [],

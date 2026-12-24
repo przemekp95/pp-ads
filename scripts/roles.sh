@@ -18,3 +18,11 @@ if [[ ! -e .local/issuer.env ]]; then
   ln "$tmpIssuer" .local/issuer.env
   rm -f "$tmpIssuer"
 fi
+if [[ ! -e .local/media.env ]]; then
+  tmpMedia=$(mktemp .local/access.XXXXXX)
+  trap 'rm -f "$tmpMedia"' EXIT
+  for key in MEDIA_ADMIN_TOKEN MEDIA_OPERATOR_TOKEN MEDIA_EDITOR_TOKEN MEDIA_TECH_TOKEN MEDIA_LEGAL_TOKEN HOOK_A_KEY HOOK_B_KEY; do
+    printf '%s=%s\n' "$key" "$(openssl rand -hex 32)" >>"$tmpMedia"
+  done
+  ln "$tmpMedia" .local/media.env
+fi

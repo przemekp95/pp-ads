@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { CampaignAudit, money } from "./CampaignAudit.js";
+import { loginProvider, login, logout, active, access } from "./sso.js";
+import { useEffectEvent, useEffect, useState } from "react";
 import type { Fields, House } from "../../packages/contracts/house.js";
 import "./house.css";
 
@@ -21,11 +23,12 @@ const messages: Record<number, string> = {
   415: "Wybierz WebM z obrazem VP9.",
 };
 async function request(token: string, path: string, init?: RequestInit) {
+  const bearer = token === "@sso" && active() ? await access() : token;
   const response = await fetch(`/api/v1/campaigns${path}`, {
     cache: "no-store",
     redirect: "error",
     ...init,
-    headers: { Authorization: `Bearer ${token}`, ...init?.headers },
+    headers: { Authorization: `Bearer ${bearer}`, ...init?.headers },
   });
   if (!response.ok)
     throw new Error(
@@ -82,7 +85,7 @@ function Settings({
   dirty: boolean;
   onChange: () => void;
 }) {
-  const locked = item && item.status !== "draft";
+  const locked = item && item.status !== "draft" && item.status !== "paused";
   const now = Date.now();
   const text = (name: keyof Fields, label: string, fallback: string) => (
     <label>
@@ -189,6 +192,18 @@ function Settings({
 export function HousePanel() {
   const [token, setToken] = useState("");
   const [rows, setRows] = useState<House[]>([]);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  function resetFilters() {
+    setQuery("");
+    setStatus("");
+  }
+  const needle = query.trim().toLocaleLowerCase("pl");
+  const visible = rows.filter(
+    (row) =>
+      (!status || row.status === status) &&
+      row.name.toLocaleLowerCase("pl").includes(needle),
+  );
   const [offset, setOffset] = useState(0);
   const [selected, select] = useState<House | "new">();
   const [history, setHistory] = useState<House[]>();
@@ -230,6 +245,10 @@ export function HousePanel() {
       open();
     });
   }
+  const resume = useEffectEvent(() => list(0, "@sso"));
+  useEffect(() => {
+    if (active()) void resume();
+  }, []);
   function write(action: string, data?: Fields | File) {
     run(async () => {
       const headers: Record<string, string> = {};
@@ -244,6 +263,7 @@ export function HousePanel() {
       });
       const next: House = await result.json();
       open(next);
+      if (!item) resetFilters();
       if (!item && offset > 0) {
         setOffset(0);
         setRows([next]);
@@ -283,12 +303,17 @@ export function HousePanel() {
             type="button"
             disabled={busy}
             onClick={() => {
+              if (active()) {
+                void run(logout);
+                return;
+              }
               setToken("");
+              resetFilters();
               setRows([]);
               open();
             }}
           >
-            Rozłącz
+            {active() ? "Wyloguj SSO" : "Rozłącz"}
           </button>
         )}
       </div>
@@ -297,6 +322,12 @@ export function HousePanel() {
         {!token ? (
           <section className="house-login">
             <h2>Dostęp do kampanii</h2>
+            <button
+              type="button"
+              onClick={() => void run(active() ? logout : login)}
+            >
+              {active() ? "Wyloguj SSO" : `Zaloguj przez ${loginProvider}`}
+            </button>
             <p>
               Użyj tokenu autora lub recenzenta. Po odświeżeniu strony podaj go
               ponownie.
@@ -336,8 +367,46 @@ export function HousePanel() {
                   Odśwież
                 </button>
               </div>
+              <fieldset className="house-filter">
+                <legend>Filtry na stronie {offset / limit + 1}</legend>
+                <label>
+                  Szukaj po nazwie
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Stan kampanii
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value)}
+                  >
+                    <option value="">Wszystkie</option>
+                    {Object.entries(labels).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </fieldset>
+              <div className="house-row">
+                <small role="status">
+                  {visible.length} z {rows.length}
+                </small>
+                {(query || status) && (
+                  <button type="button" onClick={resetFilters}>
+                    Wyczyść filtry
+                  </button>
+                )}
+              </div>
+              {rows.length > 0 && visible.length === 0 && (
+                <p>Brak dopasowań na tej stronie.</p>
+              )}
               {rows.length === 0 && <p>Brak kampanii na tej stronie.</p>}
-              {rows.map((row) => (
+              {visible.map((row) => (
                 <button
                   type="button"
                   className="house-entry"
@@ -352,6 +421,10 @@ export function HousePanel() {
                   {row.name}
                   <small>
                     {labels[row.status]} · v{row.version}
+                  </small>
+                  <small>
+                    Budżet {money(row.budget)} ·{" "}
+                    {row.spot ? "Spot WebM" : "Brak spotu"}
                   </small>
                 </button>
               ))}
@@ -384,6 +457,19 @@ export function HousePanel() {
                 </h2>
                 {item && (
                   <>
+                    <h3>{item.name}</h3>
+                    <CampaignAudit
+                      key={item.id}
+                      id={item.id}
+                      budget={item.budget}
+                      load={() =>
+                        request(token, `/${item.id}/audit`, {
+                          signal: AbortSignal.timeout(8000),
+                        })
+                      }
+                    />
+                    <h3>Kreacja</h3>
+                    {!item.spot && <p>Brak spotu</p>}
                     {item.spot && <Preview token={token} id={item.id} />}
                     {item.status === "draft" && (
                       <form

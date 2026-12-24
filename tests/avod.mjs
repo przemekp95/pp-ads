@@ -9,7 +9,11 @@ try {
   page.on("request", (req) => {
     if (req.method() === "POST") posts.push(new URL(req.url()).pathname);
   });
-  await page.goto("http://127.0.0.1:4317/#avod");
+  await page.goto(
+    process.env.PP_PROOF === "1"
+      ? "http://127.0.0.1:4318/#avod"
+      : "http://127.0.0.1:4317/#avod",
+  );
   await page.getByRole("button", { name: "Rozpocznij seans" }).click();
   await page.waitForFunction(() => {
     const v = document.querySelector("video");

@@ -1,3 +1,6 @@
+import { missingObjects } from "./bootstrap.js";
+import { migrateFederation } from "./federation.js";
+import { checkLimits, beginCurve } from "./reservations.js";
 import { randomUUID } from "node:crypto";
 import { ConflictException, NotFoundException } from "@nestjs/common";
 import db from "oracledb";
@@ -5,14 +8,28 @@ import type { Fields, House } from "../../../packages/contracts/house.js";
 import { transaction } from "./db.js";
 
 export async function migrateHouse() {
+  await migrateFederation();
   await transaction(async (c) => {
-    await c.execute(`create table if not exists house_campaign (
+    const create = await missingObjects(c);
+    await create(`create table if not exists house_campaign (
  id varchar2(36) primary key,
  created_seq number generated always as identity unique,
  version number not null)`);
-    await c.execute(`create table if not exists house_spot (
+    // Existing campaigns belonged to the only pre-federation tenant.
+    const column = await c.execute(
+      "select 1 from user_tab_columns where table_name='HOUSE_CAMPAIGN' and column_name='TENANT_ID'",
+    );
+    if (!column.rows?.length)
+      await c.execute(`begin
+      execute immediate 'alter table house_campaign add tenant_id varchar2(64) default ''pp-solutions'' not null';
+    exception when others then if sqlcode != -1430 then raise; end if;
+    end;`);
+    await create(
+      "create index if not exists house_tenant_page on house_campaign(tenant_id,created_seq)",
+    );
+    await create(`create table if not exists house_spot (
  id varchar2(36) primary key, video blob not null)`);
-    await c.execute(`create table if not exists house_revision (
+    await create(`create table if not exists house_revision (
  campaign_id varchar2(36) references house_campaign(id),
  version number not null,
  spot_id varchar2(36) references house_spot(id),
@@ -38,12 +55,17 @@ values (:id,:v,:spot,:payload)`,
 export async function createHouse(
   fields: Fields,
   actor: string,
+  tenant = "pp-solutions",
 ): Promise<House> {
   return transaction(async (c) => {
     const id = randomUUID();
-    await c.execute("insert into house_campaign(id,version) values (:id,1)", {
-      id,
-    });
+    await c.execute(
+      "insert into house_campaign(id,version,tenant_id) values (:id,1,:tenant)",
+      {
+        id,
+        tenant,
+      },
+    );
     return append(c, {
       ...fields,
       id,
@@ -61,10 +83,14 @@ const current = `house_campaign h join house_revision r
 on h.id=r.campaign_id and h.version=r.version`;
 const options = { fetchInfo: { PAYLOAD: { type: db.STRING } } };
 
-async function load(c: db.Connection, id: string): Promise<House> {
+async function load(
+  c: db.Connection,
+  id: string,
+  tenant: string,
+): Promise<House> {
   const result = await c.execute<[string]>(
-    `select r.payload from ${current} where h.id=:id`,
-    { id },
+    `select r.payload from ${current} where h.id=:id and h.tenant_id=:tenant`,
+    { id, tenant },
     options,
   );
   const row = result.rows?.[0];
@@ -72,25 +98,29 @@ async function load(c: db.Connection, id: string): Promise<House> {
   return JSON.parse(row[0]);
 }
 
-export async function getHouse(id: string): Promise<House> {
-  return transaction((c) => load(c, id));
+export async function getHouse(
+  id: string,
+  tenant = "pp-solutions",
+): Promise<House> {
+  return transaction((c) => load(c, id, tenant));
 }
 
 export async function listHouse(
   offset: number,
   limit: number,
   historyId?: string,
+  tenant = "pp-solutions",
 ): Promise<House[]> {
   return transaction(async (c) => {
-    const page = { skipRows: offset, takeRows: Math.min(limit, 50) };
+    const page = { tenant, skipRows: offset, takeRows: Math.min(limit, 50) };
     const pagination = " offset :skipRows rows fetch next :takeRows rows only";
     const query =
       historyId === undefined
-        ? `select r.payload from ${current} order by h.created_seq desc` +
+        ? `select r.payload from ${current} where h.tenant_id=:tenant order by h.created_seq desc` +
           pagination
         : `select p.payload from house_campaign h outer apply (
 select payload,version from house_revision where campaign_id=h.id order by version desc ${pagination}
-) p where h.id=:id order by p.version desc`;
+) p where h.id=:id and h.tenant_id=:tenant order by p.version desc`;
     const result = await c.execute<[string]>(
       query,
       historyId === undefined ? page : { ...page, id: historyId },
@@ -108,15 +138,16 @@ export async function updateHouse(
   version: number,
   change: (current: House) => House,
   video?: Buffer,
+  tenant = "pp-solutions",
 ): Promise<House> {
   return transaction(async (c) => {
     // Lock the head before reading the revision so a waiter sees the committed winner.
     const locked = await c.execute<[number]>(
-      "select version from house_campaign where id=:id for update",
-      { id },
+      "select version from house_campaign where id=:id and tenant_id=:tenant for update",
+      { id, tenant },
     );
     if (!locked.rows?.length) throw new NotFoundException();
-    const previous = await load(c, id);
+    const previous = await load(c, id, tenant);
     if (previous.version !== version) throw new ConflictException();
     const next = change({ ...previous });
     if (
@@ -126,25 +157,36 @@ export async function updateHouse(
       (video ? !next.spot : next.spot !== previous.spot)
     )
       throw new ConflictException();
+    if (previous.budget !== next.budget || previous.daily !== next.daily)
+      await checkLimits(c, next);
     if (video)
       await c.execute("insert into house_spot(id,video) values (:id,:video)", {
         id: next.spot,
         video: { type: db.BLOB, val: video },
       });
     await append(c, next);
-    await c.execute("update house_campaign set version=:v where id=:id", {
-      id,
-      v: next.version,
-    });
+    if (next.status === "running" && next.pace === "even")
+      await beginCurve(c, next);
+    await c.execute(
+      "update house_campaign set version=:v where id=:id and tenant_id=:tenant",
+      {
+        tenant,
+        id,
+        v: next.version,
+      },
+    );
     return next;
   });
 }
 
-export async function readSpot(id: string): Promise<Buffer> {
+export async function readSpot(
+  id: string,
+  tenant = "pp-solutions",
+): Promise<Buffer> {
   return transaction(async (c) => {
     const result = await c.execute<[Buffer]>(
-      `select s.video from ${current} join house_spot s on r.spot_id=s.id where h.id=:id`,
-      { id },
+      `select s.video from ${current} join house_spot s on r.spot_id=s.id where h.id=:id and h.tenant_id=:tenant`,
+      { id, tenant },
       { fetchInfo: { VIDEO: { type: db.BUFFER } } },
     );
     const row = result.rows?.[0];

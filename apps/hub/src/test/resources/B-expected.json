@@ -1,0 +1,55 @@
+{
+  "publisher": "pp",
+  "title": "B_film",
+  "data": {
+    "name": "Orbita",
+    "episode": {
+      "series": "pp/B_kosmos",
+      "number": 1
+    },
+    "source": {
+      "origin": "synthetic",
+      "sha256": "25e169d2254e7b3be9e682909cb3cc6646828f8f745f147b5349163618e30cee",
+      "id": "pp/B_film/master"
+    },
+    "artwork": {
+      "origin": "synthetic",
+      "sha256": "b1363150e6c8008d5e1ad8bd9c71da309dc63c0b8aea7f51d2523952bf08c3ef",
+      "id": "pp/B_film/cover"
+    },
+    "tracks": [
+      {
+        "origin": "synthetic",
+        "sha256": "8e43f22234895e2aca0edc2246866f4939a4a717b0c51590d914de9c0b5d5eb0",
+        "id": "pp/B_film/audio",
+        "kind": "audio",
+        "language": "pl",
+        "source": "pp/B_film/master"
+      },
+      {
+        "origin": "synthetic",
+        "sha256": "d79909edbcb6ac58aee145a51917a92ede532c63674a767649872d106870e681",
+        "id": "pp/B_film/subtitle",
+        "kind": "subtitle",
+        "language": "pl",
+        "source": "pp/B_film/master"
+      }
+    ],
+    "rights": {
+      "id": "pp/B_film/license",
+      "territory": "PL",
+      "from": "2030-01-01",
+      "until": "2031-01-01"
+    },
+    "bundle": {
+      "id": "pp/B_film/p1",
+      "files": [
+        "pp/B_film/master",
+        "pp/B_film/cover",
+        "pp/B_film/audio",
+        "pp/B_film/subtitle"
+      ],
+      "rights": "pp/B_film/license"
+    }
+  }
+}

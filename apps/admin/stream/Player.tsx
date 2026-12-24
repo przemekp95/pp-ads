@@ -1,8 +1,9 @@
 import { decision, impressionUrl } from "../../../packages/contracts/index.js";
 import { Play, MonitorPlay, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Result, Signed } from "../../../packages/contracts/break.js";
+import { isFill, type Signed } from "../../../packages/contracts/break.js";
 
+import { PosterStart } from "./Playback.js";
 async function avodSpot(video: HTMLVideoElement) {
   const signal = AbortSignal.timeout(3000);
   async function post(path: string, body: unknown) {
@@ -20,17 +21,19 @@ async function avodSpot(video: HTMLVideoElement) {
       vp9: Boolean(video.canPlayType('video/webm; codecs="vp9"')),
     })
   ).json();
-  const result: Result = await (await post("decisions", signed)).json();
-  if (result.fill !== true) return;
+  const result: unknown = await (await post("decisions", signed)).json();
+  if (!isFill(result)) return;
   return (await post("decisions/media", signed)).blob();
 }
 
 export function Player({
   stream,
   avod = false,
+  spotOnly = false,
 }: {
   stream: boolean;
   avod?: boolean;
+  spotOnly?: boolean;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [viewer, choose] = useState("A");
@@ -66,7 +69,15 @@ export function Player({
     cleanup.current();
     const v = video.current;
     if (!v) return;
-    v.onended = null;
+    if (spotOnly) {
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+      status("Koniec podglądu");
+      lock(false);
+      return;
+    }
+    v.onended = () => status("Koniec filmu");
     v.onerror = () => status("Błąd filmu");
     v.src = "/media/film.webm";
     status("Film · Orbita");
@@ -76,10 +87,12 @@ export function Player({
   async function start() {
     const v = video.current;
     if (!v || busy) return;
+    v.focus({ preventScroll: true });
     v.pause();
+    v.onended = null;
     lock(true);
     show("");
-    status("Decyzja…");
+    status(stream ? "Ładowanie…" : "Decyzja…");
     why("");
     try {
       let media: string;
@@ -108,13 +121,16 @@ export function Player({
         );
         const file = doc.querySelector("MediaFile")?.textContent;
         if (file !== `${location.origin}/media/spot.webm`) throw Error();
-        show(data.xml);
+
         why("Rezerwacja");
         media = file;
         url = impressionUrl(
           doc.querySelector("Impression")?.textContent,
           location.origin,
         );
+        for (const tag of doc.querySelectorAll("Impression, AdServingId"))
+          tag.textContent = "[ukryto]";
+        show(new XMLSerializer().serializeToString(doc));
       }
       status(avod ? "Reklama" : "Reklama · 10 s");
       v.src = media;
@@ -179,7 +195,13 @@ export function Player({
       </h2>
       <div className="screen">
         <video
-          controls={state !== "Gotowy"}
+          tabIndex={state === "Gotowy" ? -1 : 0}
+          controls={
+            state !== "Gotowy" &&
+            state !== "Koniec podglądu" &&
+            state !== "Koniec filmu" &&
+            state !== "Błąd filmu"
+          }
           muted
           playsInline
           ref={video}
@@ -187,19 +209,12 @@ export function Player({
           poster="/orbita.svg"
           aria-label="Orbita"
         />
-        {state === "Gotowy" && (
-          <button
-            type="button"
-            aria-label="Rozpocznij seans"
-            className="center"
-            onClick={start}
-          >
-            <Play fill="currentColor" />
-          </button>
+        {stream && ["Gotowy", "Koniec filmu", "Błąd filmu"].includes(state) && (
+          <PosterStart start={start} />
         )}
       </div>
       <div className="bar">
-        {!avod && (
+        {!stream && !avod && (
           <select
             aria-label="Sesja"
             disabled={busy}
@@ -213,21 +228,23 @@ export function Player({
             ))}
           </select>
         )}
-        <button
-          type="button"
-          className="primary"
-          disabled={busy}
-          onClick={start}
-        >
-          <Play fill="currentColor" />
-          Odtwórz
-        </button>
+        {!stream && (
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={start}
+          >
+            <Play fill="currentColor" />
+            Odtwórz
+          </button>
+        )}
         <span aria-live="polite">
           {state}
           {!stream && reason ? ` · ${reason}` : ""}
         </span>
       </div>
-      {!avod && (
+      {!stream && !avod && (
         <div className="bar extras">
           <label>
             <input
@@ -255,7 +272,7 @@ export function Player({
           Krótka animacja PP Solutions o rytmie ruchu orbitalnego.
         </div>
       )}
-      {xml && (
+      {!stream && xml && (
         <details className="xml">
           <summary>VAST 4.3</summary>
           <pre>{xml}</pre>

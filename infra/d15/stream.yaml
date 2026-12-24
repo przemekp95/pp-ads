@@ -1,0 +1,74 @@
+apiVersion: v1
+kind: Service
+metadata: {name: pp-stream}
+spec:
+  type: ClusterIP
+  selector: {app: pp-stream}
+  ports: [{port: 4322, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: pp-stream}
+spec:
+  replicas: 1
+  minReadySeconds: 4
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector: {matchLabels: {app: pp-stream}}
+  template:
+    metadata:
+      labels: {app: pp-stream}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      volumes:
+        - name: scratch
+          emptyDir: {sizeLimit: 128Mi}
+      containers:
+        - name: stream
+          image: pp-stream:d15
+          imagePullPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 768Mi}
+          volumeMounts:
+            - {name: scratch, mountPath: /tmp}
+          ports: [{name: http, containerPort: 4322}]
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
+          startupProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:
+            tcpSocket: {port: http}
+          readinessProbe:
+            timeoutSeconds: 4
+            httpGet:
+              port: http
+              path: /api/health
+              httpHeaders: [{name: Host, value: "127.0.0.1:4322"}]
+          env:
+            - {name: PP_PROFILE, value: local}
+            - {name: PP_SERVICE, value: stream}
+            - {name: PP_BIND_POD, value: "1"}
+            - {name: PP_DB_CONNECT, value: "pp-oracle:1521/FREEPDB1"}
+            - name: STREAM_PASS
+              valueFrom:
+                secretKeyRef: {name: pp-local, key: STREAM_PASS}
+            - name: ISSUER_KEY
+              valueFrom:
+                secretKeyRef: {name: pp-local, key: ISSUER_KEY}
+            - name: MEDIA_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef: {name: pp-local, key: MEDIA_ADMIN_TOKEN}

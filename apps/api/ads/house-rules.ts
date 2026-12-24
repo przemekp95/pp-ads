@@ -90,20 +90,23 @@ export function advance(
   action: string,
   actor: Actor,
   input?: unknown,
+  principalId: string = actor,
 ): House {
   const { status, author } = current;
   if (
     action === "approve"
-      ? actor !== "reviewer" || actor === author
-      : actor !== "author" || actor !== author
+      ? actor !== "reviewer" || principalId === author
+      : actor !== "author" || principalId !== author
   )
     throw new ForbiddenException();
   const next = {
     ...current,
-    actor,
+    actor: principalId,
     version: current.version + 1,
     updated: new Date().toISOString(),
   };
+  if (status === "paused" && action === "edit")
+    return { ...next, ...fields(input), status: "draft" };
   if (status === "draft") {
     if (action === "edit") return { ...next, ...fields(input) };
     if (action === "spot") return { ...next, spot: randomUUID() };
