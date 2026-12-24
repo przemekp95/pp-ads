@@ -96,3 +96,17 @@ class SettledCycles(unittest.TestCase):
         self.assertFalse(mix_ok(base, [325, 327, 329], 961))
         self.assertFalse(mix_ok(base, [966, 6, 9], 961))
         self.assertFalse(mix_ok(base, [326, 326], 961))
+
+
+class ArrivalDiagnostics(unittest.TestCase):
+    def test_abort_distinguishes_skipped_starts_from_http_errors(self):
+        from kube_summary import arrival_summary
+        metrics = {"vus_max": {"max": 64}, "iteration_duration": {"p(95)": 247.63, "avg": 160.63},
+                   "http_req_failed": {"passes": 0}, "dropped_iterations": {"count": 45}}
+        self.assertEqual(arrival_summary(metrics, 352),
+                         "VU limit 64, mean cycle budget 181.82 ms, cycle avg 160.63 ms, cycle p95 247.63 ms, missed starts 45, HTTP failures 0")
+        metrics["dropped_iterations"]["count"] = 0
+        metrics["http_req_failed"]["passes"] = 3
+        self.assertIn("missed starts 0, HTTP failures 3", arrival_summary(metrics, 352))
+        del metrics["dropped_iterations"]
+        self.assertIn("missed starts missing", arrival_summary(metrics, 352))
