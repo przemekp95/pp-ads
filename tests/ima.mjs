@@ -50,7 +50,15 @@ try {
     ),
     "CTA contrast",
   );
-  const gamButton = page.getByRole("button", { name: /GAM/ });
+  const gamButton = page.getByRole("button", { name: /GAM · test redirect/ });
+  const positive = page.getByRole("button", {
+    name: "GAM · Single Inline Linear",
+  });
+  assert.equal(
+    await positive.count(),
+    1,
+    "Offer the official positive GAM sample separately",
+  );
   await gamButton.hover();
   assert.ok(
     await gamButton.evaluate(
@@ -100,10 +108,28 @@ try {
     for (const text of ["start", "impression", "25%", "50%", "75%"])
       await page.getByText("pre-roll · IMA " + text, { exact: true }).waitFor();
     await pause();
-    await page.getByRole("button", { name: /GAM/ }).click();
+    const paid = before !== undefined ? await auditPreRoll() : undefined;
+    if (paid !== undefined) assert.equal(paid, before + 1);
+    const previous = gam;
+    await positive.click();
+    await page.getByText("pre-roll · GAM Single Inline Linear").waitFor();
+    await page.getByText("pre-roll · IMA complete").waitFor();
+    for (const text of ["start", "impression", "25%", "50%", "75%"])
+      await page.getByText("pre-roll · IMA " + text, { exact: true }).waitFor();
+    await film();
+    assert.ok(gam > previous);
+    assert.equal(confirm, lost ? 2 : 1);
+    assert.equal(release, 0);
+    if (paid !== undefined) assert.equal(await auditPreRoll(), paid);
+    console.log(
+      "GAM Single Inline Linear → SDK complete, film, no PP confirmation",
+    );
+    await pause();
+    const requests = gam;
+    await gamButton.click();
     await film();
     await page.getByText("pre-roll · IMA error 303").waitFor();
-    assert.ok(gam > 0);
+    assert.ok(gam > requests);
     assert.equal(confirm, lost ? 2 : 1);
     console.log("GAM test request → film, no new charge", {
       calls,

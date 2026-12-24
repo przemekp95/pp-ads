@@ -23,6 +23,68 @@
     <div id="ad"></div>
     <script>
       if (parent !== window && window.origin === "null") {
+        const xml = async (url) => {
+          const response = await fetch(url, {
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+          });
+          if (!response.ok) throw Error();
+          const source = await response.text();
+          if (source.includes("<!DOCTYPE")) throw Error();
+          return new DOMParser().parseFromString(source, "application/xml");
+        };
+        // Select the official sample's standalone DASH video track before fetching media.
+        const silentSample = async () => {
+          const vast = await xml(
+            "https://pubads.g.doubleclick.net/gampad/ads?iu=/21775744923/external/single_ad_samples&sz=640x480&cust_params=sample_ct%3Dlinear&ciu_szs=300x250%2C728x90&gdfp_req=1&output=vast&unviewed_position_start=1&env=vp&correlator=",
+          );
+          if (
+            vast.querySelector("AdTitle")?.textContent.trim() !==
+              "External - Single Inline Linear" ||
+            vast.querySelectorAll("Ad").length !== 1 ||
+            vast.querySelector("Wrapper,InteractiveCreativeFile,Mezzanine")
+          )
+            throw Error();
+          const dash = vast.querySelector(
+            'MediaFile[type="application/dash+xml"]',
+          );
+          const manifest = new URL(dash.textContent.trim());
+          if (
+            manifest.origin !== "https://redirector.gvt1.com" ||
+            !manifest.pathname.startsWith("/api/manifest/dash/")
+          )
+            throw Error();
+          const mpd = await xml(manifest);
+          const track = mpd.querySelector(
+            'AdaptationSet[mimeType="video/mp4"] Representation[id="134"][codecs^="avc1."]',
+          );
+          const url = new URL(
+            track.querySelector("BaseURL").textContent.trim(),
+          );
+          if (
+            url.protocol !== "https:" ||
+            !url.hostname.endsWith(".googlevideo.com") ||
+            url.searchParams.get("itag") !== "134"
+          )
+            throw Error();
+          const response = await fetch(url, {
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+          });
+          if (
+            !response.ok ||
+            !response.headers.get("content-type")?.startsWith("video/mp4")
+          )
+            throw Error();
+          const file = vast.createElement("MediaFile");
+          file.setAttribute("type", "video/mp4");
+          file.setAttribute("delivery", "progressive");
+          for (const dim of ["width", "height"])
+            file.setAttribute(dim, track.getAttribute(dim));
+          file.textContent = URL.createObjectURL(await response.blob());
+          dash.parentNode.replaceChildren(file);
+          return new XMLSerializer().serializeToString(vast);
+        };
         const send = (event) => parent.postMessage(event, "*");
         const fail = (e) =>
           send(e?.getError?.()?.getErrorCode() === 303 ? "error303" : "error");
@@ -30,7 +92,7 @@
         script.src = "https://imasdk.googleapis.com/js/sdkloader/ima3.js";
         script.onerror = fail;
         script.onload = () => send("ready");
-        window.addEventListener("message", function init(e) {
+        window.addEventListener("message", async function init(e) {
           if (
             e.source !== parent ||
             !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.origin)
@@ -50,7 +112,10 @@
             request.linearAdSlotHeight = innerHeight;
             request.setAdWillAutoPlay(true);
             request.setAdWillPlayMuted(true);
-            if (e.data.gam) {
+            if (e.data.gam === "linear") {
+              request.adsResponse = await silentSample();
+              send("linear");
+            } else if (e.data.gam) {
               request.adTagUrl =
                 "https://pubads.g.doubleclick.net/gampad/ads?iu=/21775744923/external/single_ad_samples&sz=640x480&cust_params=sample_ct%3Dredirecterror&ciu_szs=300x250%2C728x90&gdfp_req=1&output=vast&unviewed_position_start=1&env=vp&correlator=";
             } else {
@@ -68,7 +133,7 @@
               ima.AdsManagerLoadedEvent.Type.ADS_MANAGER_LOADED,
               (event) => {
                 try {
-                  if (e.data.gam) return fail();
+                  if (e.data.gam === "error") return fail();
                   const manager = event.getAdsManager(
                     document.createElement("video"),
                   );

@@ -16,7 +16,7 @@ export function Ima({ en, xml }: { en: boolean; xml?: string }) {
   const cancel = useRef<() => void>(() => {});
   const [active, setActive] = useState(false);
   useEffect(() => () => cancel.current(), []);
-  function start(gam: boolean) {
+  function start(gam: false | "linear" | "error") {
     const film = movie.current,
       slot = host.current;
     if (!film || !slot || active) return;
@@ -115,7 +115,9 @@ export function Ima({ en, xml }: { en: boolean; xml?: string }) {
         emit("pre-roll", "IMA błąd 303");
         finish();
       } else if (e.data === "CONTENT_RESUME_REQUESTED") finish();
-      else if (!gam && Object.hasOwn(messages, e.data)) {
+      else if (gam === "linear" && e.data === "linear")
+        emit("pre-roll", "GAM Single Inline Linear");
+      else if (gam !== "error" && Object.hasOwn(messages, e.data)) {
         emit("pre-roll", messages[e.data as keyof typeof messages]);
         if (e.data === "STARTED" && !started) {
           started = true;
@@ -148,8 +150,8 @@ export function Ima({ en, xml }: { en: boolean; xml?: string }) {
       </div>
       <p>
         {en
-          ? "Online test · Starting contacts Google. Use a clean browser and synthetic media only."
-          : "Test online · Start łączy z Google. Użyj czystej przeglądarki i tylko materiałów syntetycznych."}
+          ? "Online test · Starting contacts Google. Use a clean browser. PP synthetic spot or Google test tag only."
+          : "Test online · Start łączy z Google. Użyj czystej przeglądarki. Tylko syntetyczny spot PP lub tag testowy Google."}
       </p>
       <button
         type="button"
@@ -158,7 +160,10 @@ export function Ima({ en, xml }: { en: boolean; xml?: string }) {
       >
         PP Ads VAST
       </button>{" "}
-      <button type="button" disabled={active} onClick={() => start(true)}>
+      <button type="button" disabled={active} onClick={() => start("linear")}>
+        GAM · Single Inline Linear
+      </button>{" "}
+      <button type="button" disabled={active} onClick={() => start("error")}>
         {en ? "GAM · test redirect error" : "GAM · test błędu przekierowania"}
       </button>
     </section>
