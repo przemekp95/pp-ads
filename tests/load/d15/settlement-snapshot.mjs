@@ -32,11 +32,11 @@ try {
     if (!a[8] || i === 30) {
       if (process.env.PP_MIX === "three") {
         const { rows } = await c.execute(
-          `select json_value(r.payload,'$.placement'),nvl(b.spent_count,0)
+          `select r.placement,nvl(b.spent_count,0)
            from house_campaign h join house_revision r
            on r.campaign_id=h.id and r.version=h.version
            left join ad_balance b on b.campaign_id=h.id
-           where json_value(r.payload,'$.status')='running'`,
+           where r.status='running'`,
         );
         const counts = new Map(rows);
         if (rows.length !== 3 || counts.size !== 3)

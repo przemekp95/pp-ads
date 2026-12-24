@@ -6,43 +6,55 @@ erDiagram
         number revision_no PK
     }
     MEDIA_INGEST {
+        varchar2 role_principal FK
+        number role_revision FK
         varchar2 ingest_id PK
     }
     MEDIA_GATE {
-        varchar2 publisher_id FK
+        varchar2 publisher_id PK, FK
         varchar2 title_id PK, FK
         number revision_no PK, FK
         varchar2 source_id FK
     }
     MEDIA_REVIEW_LOG {
+        varchar2 publisher_id FK
         number seq PK
         varchar2 title_id FK
         number revision_no FK
     }
     MEDIA_COPY {
+        varchar2 publisher_id PK, FK
         varchar2 title_id PK, FK
         number revision_no PK, FK
     }
     MEDIA_RELEASE {
+        varchar2 publisher_id PK, FK
         varchar2 title_id PK, FK
         number revision_no FK
     }
     MEDIA_RELEASE_LOG {
+        varchar2 publisher_id FK
         number seq PK
         varchar2 title_id FK
         number revision_no FK
     }
     MEDIA_REVISION ||--o| MEDIA_GATE : "publisher_id + title_id + revision_no"
     MEDIA_INGEST ||..o{ MEDIA_GATE : "source_id"
-    MEDIA_GATE ||..o{ MEDIA_REVIEW_LOG : "title_id + revision_no"
-    MEDIA_GATE ||--o| MEDIA_COPY : "title_id + revision_no"
-    MEDIA_COPY ||..o| MEDIA_RELEASE : "title_id + revision_no"
-    MEDIA_COPY ||..o{ MEDIA_RELEASE_LOG : "title_id + revision_no"
+    MEDIA_GATE ||..o{ MEDIA_REVIEW_LOG : "publisher_id + title_id + revision_no"
+    MEDIA_GATE ||--o| MEDIA_COPY : "publisher_id + title_id + revision_no"
+    MEDIA_COPY ||..o| MEDIA_RELEASE : "publisher_id + title_id + revision_no"
+    MEDIA_COPY ||..o{ MEDIA_RELEASE_LOG : "publisher_id + title_id + revision_no"
     HOOK_INBOX {
+        varchar2 resource_id
+        number resource_version
+        varchar2 outcome
         varchar2 source_id PK
         varchar2 event_id PK
     }
     HOOK_OUTBOX {
+        varchar2 resource_id FK
+        number resource_version FK
+        varchar2 inbox_outcome FK
         varchar2 source_id PK, FK
         varchar2 event_id PK, FK
     }
@@ -65,6 +77,7 @@ erDiagram
         varchar2 principal PK
     }
     MEDIA_ROLE_AUDIT {
+        varchar2 principal PK, FK
         number revision PK
     }
     HOOK_RESOURCE {
@@ -78,3 +91,6 @@ erDiagram
     HOOK_COMPARISON {
         raw report_id PK
     }
+    MEDIA_ROLE ||--o{ MEDIA_ROLE_AUDIT : principal
+    MEDIA_ROLE_AUDIT |o..o{ MEDIA_INGEST : "role_principal + role_revision"
+    HOOK_INBOX ||..o| HOOK_OUTBOX : "event + resource + version + outcome"

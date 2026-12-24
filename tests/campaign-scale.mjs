@@ -1,3 +1,7 @@
+import {
+  revisionInsert,
+  revisionBinds,
+} from "../dist/apps/api/ads/house-row.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { isolatedOracle } from "../infra/federation/oracle.mjs";
@@ -17,7 +21,7 @@ const target = {
 };
 const spot = randomUUID();
 const updated = new Date().toISOString();
-function payload(n, overrides = {}) {
+function revision(n, overrides = {}) {
   const values = fields({
     ...target,
     name: "Scale",
@@ -32,7 +36,7 @@ function payload(n, overrides = {}) {
     url: "https://pp.example/test",
     ...overrides,
   });
-  return JSON.stringify({
+  return revisionBinds({
     ...values,
     id: id(n),
     spot,
@@ -76,12 +80,12 @@ try {
       );
       await transaction(async (c) => {
         await c.executeMany(
-          "insert into house_campaign(id,version) values (:1,1)",
+          "insert into house_campaign(id,version,author_id) values (:1,1,'author')",
           rows.map((k) => [id(k)]),
         );
         await c.executeMany(
-          "insert into house_revision(campaign_id,version,spot_id,payload) values (:1,1,:2,:3)",
-          rows.map((k) => [id(k), spot, payload(k)]),
+          revisionInsert,
+          rows.map((k) => revision(k)),
         );
       });
       count += rows.length;
@@ -149,12 +153,15 @@ try {
   assert.match(scanMetrics(), /pp_campaign_scan_max_rows 10000\n/);
   const last = sizes.at(-1);
   async function replace(n, overrides) {
-    await transaction((c) =>
-      c.execute(
-        "update house_revision set payload=:body where campaign_id=:id and version=1",
-        { body: payload(n, overrides), id: id(n) },
-      ),
-    );
+    await transaction(async (c) => {
+      await c.execute(revisionInsert, {
+        ...revision(n, overrides),
+        version: 2,
+      });
+      await c.execute("update house_campaign set version=2 where id=:id", {
+        id: id(n),
+      });
+    });
   }
   await replace(1, { priority: 14 });
   const request = context();

@@ -62,7 +62,7 @@ export async function recordSettlement(
           select 'CampaignBudgetExhausted:'||h.id||':'||h.version,h.tenant_id,h.id,:occ,'CampaignBudgetExhausted',now_ms
           from house_campaign h join house_revision r on r.campaign_id=h.id and r.version=h.version
           join ad_balance b on b.campaign_id=h.id
-          where h.id=:campaign and b.spent_micros+10*json_value(r.payload,'$.cpm' returning number)>json_value(r.payload,'$.budget' returning number)
+          where h.id=:campaign and b.spent_micros+10*r.cpm>r.budget
           and not exists(select 1 from ad_outbox where event_id='CampaignBudgetExhausted:'||h.id||':'||h.version);
         end if;
         :applied:=1;

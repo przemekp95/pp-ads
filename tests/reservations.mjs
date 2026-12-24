@@ -1,3 +1,4 @@
+import { oracleMillis } from "../dist/apps/api/ads/clock.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mock } from "node:test";
@@ -165,15 +166,17 @@ try {
   const winner = results.findIndex((r) => r.fill);
   assert.deepEqual(await api.select(requests[winner]), results[winner]);
   const { choose } = await import("../dist/apps/api/ads/reservations.js");
-  const now = Date.now();
+  const now = requests[winner].context.expires + 5000;
   const skew = mock.method(Date, "now", () => now - 20000);
   try {
     await transaction(async (c) => {
-      await c.execute(
-        "update ad_hold set expires_ms=:expires where occurrence=:occ",
-        { expires: now - 5000, occ: requests[winner].context.occurrence },
-      );
-      const choice = await choose(c, issue().context);
+      // Advance the database clock beyond the immutable deadline while the replica lags.
+      const clocked = {
+        execute(sql, ...args) {
+          return c.execute(sql.replaceAll(oracleMillis, String(now)), ...args);
+        },
+      };
+      const choice = await choose(clocked, issue().context);
       assert.equal(
         choice.result.fill,
         true,
@@ -241,26 +244,50 @@ try {
   assert.deepEqual(await audit(h.id), [3, 40010, 3]);
   await change(h, "end");
   const roomy = { daily: 200100, budget: 200100 };
-  const capped = await campaign(roomy);
-  const hits = await Promise.all(
-    Array.from({ length: 10 }, () => api.select(issue(session))),
-  );
+  const capped = await campaign({
+    ...roomy,
+    end: new Date(Date.now() + 90000000).toISOString(),
+  });
+  const hitsRequests = Array.from({ length: 10 }, () => issue(session));
+  const hits = await Promise.all(hitsRequests.map((x) => api.select(x)));
   assert.equal(hits.filter((r) => r.fill).length, 2);
   assert.equal((await api.select(issue())).fill, true);
-  await transaction((c) =>
-    c.execute(
-      "update ad_hold set state='spent',created_ms=:stamp where campaign_id=:id and session_id=:sid",
-      { id: capped.id, sid: session, stamp: Date.now() - 86300000 },
-    ),
+  const contacts = await transaction(
+    async (c) =>
+      (
+        await c.execute(
+          "select occurrence,created_ms from ad_hold where campaign_id=:id and session_id=:sid order by created_ms",
+          { id: capped.id, sid: session },
+        )
+      ).rows,
   );
-  assert.equal((await api.select(issue(session))).fill, false);
-  await transaction((c) =>
-    c.execute(
-      "update ad_hold set created_ms=created_ms-100001 where campaign_id=:id and session_id=:sid",
-      { id: capped.id, sid: session },
-    ),
-  );
-  assert.equal((await api.select(issue(session))).fill, true);
+  assert.equal(contacts.length, 2);
+  for (const [occurrence] of contacts)
+    await api.confirm(
+      hitsRequests.find((x) => x.context.occurrence === occurrence),
+    );
+  async function selectAt(stamp) {
+    const shift = mock.method(
+      db.Connection.prototype,
+      "execute",
+      function (sql, ...args) {
+        return real.call(
+          this,
+          sql.replaceAll(oracleMillis, String(stamp)),
+          ...args,
+        );
+      },
+    );
+    const replica = mock.method(Date, "now", () => stamp);
+    try {
+      return await api.select(issue(session));
+    } finally {
+      replica.mock.restore();
+      shift.mock.restore();
+    }
+  }
+  assert.equal((await selectAt(contacts[0][1] + 86300000)).fill, false);
+  assert.equal((await selectAt(contacts[1][1] + 86400001)).fill, true);
   await change(capped, "end");
   const high = await campaign(),
     low = await campaign({ priority: 1 });

@@ -34,4 +34,15 @@ create table if not exists PP_STREAM.hook_comparison (
  at_ms number(16) not null,
  report_body clob not null check(report_body is json)
 ) tablespace USERS;
+declare
+  n number;
+begin
+  select count(*) into n from dba_constraints
+    where owner='PP_STREAM' and constraint_name='HOOK_CHECKPOINT_SEQ_CK';
+  if n=0 then
+    execute immediate 'alter table PP_STREAM.hook_checkpoint add constraint hook_checkpoint_seq_ck check(seq_no>=0)';
+  end if;
+end;
+/
+create index if not exists PP_STREAM.hook_replay_event_ix on PP_STREAM.hook_replay(source_id,event_id,at_ms) tablespace USERS;
 exit success
