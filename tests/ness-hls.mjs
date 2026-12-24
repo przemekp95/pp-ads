@@ -1,3 +1,4 @@
+import { checkReceipts } from "./hls-receipts.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch();
@@ -7,13 +8,39 @@ try {
   const receipts = [],
     segments = [];
   let session;
+  const inject = process.argv.includes("--lost-ack");
+  let committed = false;
+  if (inject) {
+    await page.route(
+      "**/api/v1/decisions/confirm",
+      async (route) => {
+        const response = await route.fetch({ maxRedirects: 0, timeout: 1900 });
+        committed =
+          response.status() === 201 &&
+          (await response.json()).state === "spent";
+        await route.fulfill({ status: 503, body: "Unavailable" });
+      },
+      { times: 1 },
+    );
+  }
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/v1/decisions/confirm")
+      receipts.push(r);
+  });
   page.on("response", (response) => {
     const url = new URL(response.url());
     if (url.pathname === "/api/v1/stream/hls") session = response;
     if (url.pathname.startsWith("/hls/")) segments.push(response.status());
-    if (url.pathname.endsWith("/confirm")) receipts.push(response);
   });
   await page.goto("http://127.0.0.1:4322/#lab-hls");
+  // Playback may end before the final two bounded settlement attempts.
+  const outcomes = await page.evaluateHandle(() => {
+    const kinds = [];
+    window.addEventListener("pp:player", ({ detail }) => {
+      if (detail.reconciled === true) kinds.push(detail.kind);
+    });
+    return kinds;
+  });
   // Sample presented frames independently of the player's billing callbacks.
   const rendered = await page.locator("video").evaluateHandle((video) => {
     const intervals = new Set();
@@ -70,19 +97,60 @@ try {
     Array.from({ length: segments.length }, (_, i) => i),
   );
   console.log("Presented frames in", intervals.length, "two-second intervals");
-  assert.equal(receipts.length, expected.length);
-  for (const [i, r] of receipts.entries()) {
-    const receipt = await r.json();
-    assert.equal(receipt.state, "spent");
-    assert.equal(receipt.reconciled, true);
-    assert.equal(receipt.duplicate, false);
-    assert.equal(
-      r.request().postDataJSON().context.placement,
-      expected[i] + "-roll",
+  const settled = await page
+    .waitForFunction(
+      ({ outcomes, count }) => outcomes.length >= count,
+      { outcomes, count: expected.length },
+      { timeout: 4500 },
+    )
+    .then(
+      () => true,
+      () => false,
     );
-    console.log(expected[i], receipt.count, receipt.spentMicros);
+  const attempts = await Promise.all(
+    receipts.map(async (request) => {
+      const response = await request.response();
+      const status = response?.status() ?? 0;
+      const signed = request.postDataJSON();
+      const body = status === 201 ? await response.json() : undefined;
+      return { signed, status, body };
+    }),
+  );
+  for (const [i, a] of attempts.entries()) {
+    const n = data.breaks.findIndex(
+      (b) => b.signed.context.occurrence === a.signed.context.occurrence,
+    );
+    console.log(
+      "HLS ACK",
+      i + 1,
+      "break",
+      n + 1,
+      "HTTP",
+      a.status,
+      "duplicate",
+      a.body?.duplicate,
+    );
   }
-  console.log("HLS", segments.length, "segments", receipts.length, "confirmed");
+  const confirmed = checkReceipts(data.breaks, attempts);
+  assert.ok(settled, "player did not reconcile every break");
+  assert.deepEqual(
+    await outcomes.evaluate((kinds) => [...kinds].sort()),
+    expected.map((p) => p + "-roll").sort(),
+  );
+  if (inject) {
+    assert.ok(committed, "fault must follow a committed debit");
+    assert.equal(attempts[0].status, 503);
+    assert.equal(confirmed[0].duplicate, true);
+  }
+  console.log(
+    "HLS",
+    segments.length,
+    "segments",
+    confirmed.length,
+    "confirmed",
+    attempts.length,
+    "attempts",
+  );
 } finally {
   await browser.close();
 }
