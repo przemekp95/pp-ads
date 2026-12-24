@@ -2,6 +2,8 @@
 set -eu
 
 actionlint
+bash -n scripts/kube-io.sh
+bash -n tests/load/d15/io-check.sh
 gitleaks git --redact --no-banner --log-opts="HEAD" .
 gitleaks git --redact --no-banner --staged .
 python3 -B ./.codex/check-adrs.py
