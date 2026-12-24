@@ -63,7 +63,13 @@ for phase in phases:
             dashboard = read("dashboards/uid/pp-local-http")["dashboard"]
             rate, up, depth, lag, outcomes = [query(panel["targets"][0]["expr"]) for panel in dashboard["panels"]]
             if mode != "synthetic" and expected.get("127.0.0.1:4321") == "1":
-                if len(depth) != 4 or len(lag) != 1 or len(outcomes) != 6:
+                required = {f"pp_outbox_{key}_total" for key in (
+                    "claimed", "acked", "retried", "dead", "stale",
+                    "failed_batches", "fallback_batches",
+                )}
+                names = {sample["metric"].get("__name__") for sample in outcomes}
+                if (len(depth) != 4 or len(lag) != 1 or names != required
+                        or len(outcomes) != len(required)):
                     raise URLError("missing outbox metrics")
             actual = {s["metric"]["instance"]: s["value"][1] for s in up}
             samples = query('pp_http_requests_total{job="pp-local"}')
