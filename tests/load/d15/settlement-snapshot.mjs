@@ -24,7 +24,9 @@ try {
 (select count(*) from ad_balance b full outer join ad_report r on r.campaign_id=b.campaign_id
  where b.campaign_id is null or r.campaign_id is null or b.mismatches<>0
  or b.spent_count<>nvl(r.spent_count,-1) or b.debit_micros<>nvl(r.debit,-1)
- or b.spent_micros<>b.debit_micros) from dual`;
+ or b.spent_micros<>b.debit_micros),
+(select count(*) from ad_hold h join ad_settlement s on s.occurrence=h.occurrence
+ where h.state='released' and s.result_state='released' and s.debit_micros=0) from dual`;
   for (let i = 0; i < 31; i++) {
     const a = (await c.execute(q)).rows[0];
     if (!a[8] || i === 30) {

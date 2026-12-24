@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PP Ads · AWS proposal</title>
+<style>body{margin:0;background:#10151d;color:#eef6ff;font:20px system-ui}main{overflow-x:auto}svg{display:block;width:100%;min-width:1280px;fill:#eef6ff}text{font-family:Geist,Arial,sans-serif}.label{font:600 16px "Geist Mono",monospace;letter-spacing:1px;fill:#8acbff}.name{font-size:25px;font-weight:600}.detail{font-size:20px;fill:#d1dfed}</style></head>
+<body><main><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-labelledby="ness-aws-title ness-aws-desc">
+<title id="ness-aws-title">PP Ads and PP Stream on AWS</title>
+<desc id="ness-aws-desc">VOD and live feeds converge on MediaTailor, which requests an ad from PP Ads, while player evidence drives settlement in Oracle.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#8acbff"/></marker></defs>
+<rect width="1280" height="720" fill="#10151d"/>
+<text x="48" y="52" class="label">PP ADS   /   PP STREAM     •     AWS PROPOSAL     /     NO CLOUD DEPLOYMENT</text>
+<text x="48" y="112" font-size="44" font-weight="600">When does an ad become a charge?</text>
+<g fill="none" stroke="#8acbff" stroke-width="2.5" marker-end="url(#arrow)">
+<path d="M380 220 H440"/><path d="M380 342 H440"/>
+<path d="M772 280 H832"/><path d="M606 400 V476"/>
+<path d="M1032 400 V528 Q1032 536 1024 536 H772"/>
+<path d="M440 536 H380"/>
+</g>
+<g><rect x="48" y="160" width="332" height="120" rx="6" fill="#19212e" stroke="#596b82"/>
+<text x="68" y="192" class="label">VOD   /   HUB + STREAM</text>
+<text x="68" y="228" class="name">S3</text>
+<text x="68" y="260" class="detail">FFmpeg renditions</text>
+</g>
+<g><rect x="48" y="284" width="332" height="116" rx="6" fill="#19212e" stroke="#596b82"/>
+<text x="68" y="316" class="label">LIVE   /   SCTE-35</text>
+<text x="68" y="352" class="name" style="font-size:21px">MediaLive → MediaPackage</text>
+<text x="68" y="384" class="detail">Aligned ad breaks</text>
+</g>
+<g><rect x="440" y="160" width="332" height="240" rx="6" fill="#19212e" stroke="#596b82"/>
+<text x="460" y="192" class="label">01   /   DYNAMIC INSERTION</text>
+<text x="460" y="228" class="name">MediaTailor</text>
+<text x="460" y="260" class="detail">Personalised manifest</text>
+<text x="460" y="340" class="detail">Requests VAST from PP Ads</text>
+</g>
+<g><rect x="832" y="160" width="400" height="240" rx="6" fill="#19212e" stroke="#596b82"/>
+<text x="852" y="192" class="label">02   /   CLOUDFRONT</text>
+<text x="852" y="228" class="name">PP Stream player</text>
+<text x="852" y="260" class="detail">Plays HLS or DASH</text>
+<text x="852" y="340" class="detail">Reports the first ad frame</text>
+</g>
+<g><rect x="440" y="476" width="332" height="120" rx="6" fill="#14332f" stroke="#60dfbf"/>
+<text x="460" y="508" class="label">03   /   ECS FARGATE</text>
+<text x="460" y="544" class="name">PP Ads</text>
+<text x="460" y="576" class="detail">Reserve → validate → settle</text>
+</g>
+<g><rect x="48" y="476" width="332" height="120" rx="6" fill="#14332f" stroke="#60dfbf"/>
+<text x="68" y="508" class="label">04   /   SINGLE WRITER</text>
+<text x="68" y="544" class="name">RDS for Oracle</text>
+<text x="68" y="576" class="detail">One debit per occurrence</text>
+</g>
+<text x="624" y="446" class="label">VAST REQUEST</text>
+<text x="1048" y="468" class="label">FRAME EVENT</text>
+<path d="M48 640H1232" stroke="#596b82"/>
+<text x="48" y="684" class="label">BLUE ARROWS   /   FLOW</text>
+<text x="368" y="684" class="label" style="fill:#60dfbf">GREEN   /   BILLING</text>
+<text x="832" y="684" class="detail">No frame evidence? Release the hold.</text>
+</svg></main></body></html>

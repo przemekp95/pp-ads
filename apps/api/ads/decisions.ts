@@ -42,25 +42,37 @@ function authenticate(signed: Signed) {
 async function replay(
   c: db.Connection,
   { context, signature }: Signed,
-): Promise<Result | undefined> {
+  target?: FinalState,
+) {
   const row = (
-    await c.execute<[string, string]>(
-      "select fingerprint,outcome from ad_choice where occurrence=:id",
+    await c.execute<[string, string, string?, string?]>(
+      target
+        ? `select fingerprint,outcome,h.state,h.campaign_id from ad_choice a
+           left join ad_hold h on h.occurrence=a.occurrence where a.occurrence=:id`
+        : "select fingerprint,outcome from ad_choice where occurrence=:id",
       { id: context.occurrence },
     )
   ).rows?.[0];
   if (!row) return;
   if (row[0] !== signature) throw new ConflictException();
-  return JSON.parse(row[1]);
+  const result: Result = JSON.parse(row[1]);
+  // Terminal holds never transition again. Only bypass the writer for the
+  // same signed occurrence, campaign and committed final state.
+  const duplicate = Boolean(
+    target && result.fill && row[2] === target && row[3] === result.campaign,
+  );
+  return { result, duplicate };
 }
 @Controller("api/v1/decisions")
 export class Decisions {
   private settle(signed: Signed, target?: FinalState) {
     const { occurrence } = authenticate(signed);
     return withConnection(async (c) => {
-      const saved = await replay(c, signed);
-      if (!saved?.fill) throw new NotFoundException();
-      if (!target) return receipt(c, saved.campaign, occurrence);
+      const prior = await replay(c, signed, target);
+      if (!prior?.result.fill) throw new NotFoundException();
+      const saved = prior.result;
+      if (!target || prior.duplicate)
+        return receipt(c, saved.campaign, occurrence, prior.duplicate);
       const duplicate = await recordSettlement(
         c,
         saved.campaign,
@@ -86,7 +98,7 @@ export class Decisions {
     const context = authenticate(signed);
     const outcome = await transaction(async (c) => {
       const cached = await replay(c, signed);
-      if (cached) return cached;
+      if (cached) return cached.result;
       const choice = await choose(c, context);
       const { result, reason } = choice;
       authenticate(signed);
@@ -106,7 +118,7 @@ export class Decisions {
         if ((error as db.DBError).errorNum !== 1) throw error;
         const winner = await replay(c, signed);
         if (!winner) throw error;
-        return winner;
+        return winner.result;
       }
       authenticate(signed);
       return result;
@@ -117,7 +129,7 @@ export class Decisions {
   @Post("media") media(@Body() signed: Signed) {
     authenticate(signed);
     return withConnection(async (c) => {
-      const saved = await replay(c, signed);
+      const saved = (await replay(c, signed))?.result;
       if (!saved?.fill) throw new NotFoundException();
       const row = (
         await c.execute<[Buffer]>(

@@ -62,7 +62,7 @@ function navigate(hash: string) {
 }
 function App() {
   const [hash, view] = useState(current);
-  const lab = hash === "#lab" || hash === "#lab-hls";
+  const lab = hash === "#lab" || hash === "#lab-hls" || hash === "#lab-ima";
   const [language, setLanguage] = useState<"pl" | "en">("pl");
   const en = lab && language === "en";
   useEffect(() => {
@@ -202,6 +202,7 @@ function App() {
               lang={language}
               change={setLanguage}
               key={hash}
+              ima={hash === "#lab-ima"}
               hls={hash === "#lab-hls"}
             />
           ) : (

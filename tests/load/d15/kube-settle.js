@@ -3,18 +3,17 @@ import { Counter, Trend } from "k6/metrics";
 import { reserve, post, body } from "./endurance.js";
 import { options as steps } from "./kube-steps.js";
 
-if (
-  __ENV.PP_DISPOSABLE !== "pp-hpa" ||
-  __ENV.PP_VUS !== "24" ||
-  !(
-    (__ENV.PP_RATE === "4" && __ENV.PP_WINDOW === "10s") ||
-    (__ENV.PP_RATE === "24" && __ENV.PP_WINDOW === "60s")
-  )
-)
+const ramp = __ENV.PP_RAMP === "1";
+const allowed = ramp
+  ? __ENV.PP_WINDOW === "10s" && ["24", "64"].includes(__ENV.PP_VUS)
+  : __ENV.PP_VUS === "24" &&
+    ((__ENV.PP_RATE === "4" && __ENV.PP_WINDOW === "10s") ||
+      (__ENV.PP_RATE === "24" && __ENV.PP_WINDOW === "60s"));
+if (__ENV.PP_DISPOSABLE !== "pp-hpa" || !allowed)
   throw Error("Expected the disposable settlement comparison profile");
 export const options = {
   ...steps,
-  noConnectionReuse: true,
+  noConnectionReuse: !ramp,
   scenarios: { pairs: { ...steps.scenarios.pairs, duration: __ENV.PP_WINDOW } },
 };
 export default function () {
