@@ -32,7 +32,9 @@ begin
     end if;
     targets:=targets+1;
   end loop;
-  if targets<>13 or active_holds<>0 or free_bytes<251658240 then
+  -- Four tables and eleven indexes including AD_HOLD_EVENT_KEY and AD_EVENT_IDENTITY.
+  -- Leave 32 MiB for growth after allocating each 16 MiB extent.
+  if targets<>15 or active_holds<>0 or free_bytes<(targets*16+32)*1048576 then
     raise_application_error(-20062,'Check schema, active holds and USERS free space');
   end if;
   for s in segments loop
