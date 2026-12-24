@@ -88,3 +88,11 @@ class SettledCycles(unittest.TestCase):
         self.assertTrue(settled_ok(data, released(before, 2), released(after, 2), 24, 60))
         self.assertFalse(settled_ok(data, released(before, 2), released(after, 3), 24, 60))
         self.assertFalse(settled_ok(data, released(before, 2), after + [0], 24, 60))
+
+    def test_three_campaigns(self):
+        from kube_summary import mix_ok
+        base = [5, 6, 9]
+        self.assertTrue(mix_ok(base, [326, 326, 329], 961))
+        self.assertFalse(mix_ok(base, [325, 327, 329], 961))
+        self.assertFalse(mix_ok(base, [966, 6, 9], 961))
+        self.assertFalse(mix_ok(base, [326, 326], 961))

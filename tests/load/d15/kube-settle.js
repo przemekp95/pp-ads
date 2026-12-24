@@ -1,9 +1,12 @@
-import { check } from "k6";
-import { Counter, Trend } from "k6/metrics";
-import { reserve, post, body } from "./endurance.js";
+import exec from "k6/execution";
+import { settle } from "./settle-cycle.js";
 import { options as steps } from "./kube-steps.js";
 
 const ramp = __ENV.PP_RAMP === "1";
+const mix = __ENV.PP_MIX ?? "single";
+if (mix !== "single" && (!ramp || mix !== "three"))
+  throw Error("Three placements require a disposable ramp");
+const placements = ["pre-roll", "mid-roll", "post-roll"];
 const allowed = ramp
   ? __ENV.PP_WINDOW === "10s" && ["24", "64"].includes(__ENV.PP_VUS)
   : __ENV.PP_VUS === "24" &&
@@ -17,27 +20,7 @@ export const options = {
   scenarios: { pairs: { ...steps.scenarios.pairs, duration: __ENV.PP_WINDOW } },
 };
 export default function () {
-  const reservation = reserve();
-  if (!reservation) return;
-  const { ticket, ad } = reservation;
-  for (const retry of [false, true]) {
-    const res = post(4321, "decisions/confirm", ticket.body);
-    if (!retry) confirmMs.add(res.timings.duration);
-    const r = body(res);
-    if (
-      !check(res, {
-        [retry ? "duplicate" : "confirmed"]: () =>
-          r?.state === "spent" &&
-          r.campaign === ad.campaign &&
-          r.duplicate === retry &&
-          r.reconciled === true,
-      })
-    )
-      return;
-    if (retry) deduped.add(1);
-    else confirmed.add(1);
-  }
+  settle(
+    mix === "three" ? placements[exec.scenario.iterationInTest % 3] : undefined,
+  );
 }
-const confirmMs = new Trend("confirm_ms", true),
-  confirmed = new Counter("confirmed"),
-  deduped = new Counter("deduped");
