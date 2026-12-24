@@ -40,6 +40,14 @@ export async function migrateHouse() {
  spot_id varchar2(36) references house_spot(id),
  payload clob not null check (payload is json),
  primary key (campaign_id,version))`);
+    await create(`create index if not exists house_target_rank on house_revision(
+      json_value(payload,'$.status' returning varchar2(16)),
+      json_value(payload,'$.publisher' returning varchar2(320)),
+      json_value(payload,'$.content' returning varchar2(320)),
+      json_value(payload,'$.category' returning varchar2(320)),
+      json_value(payload,'$.placement' returning varchar2(320)),
+      json_value(payload,'$.priority' returning number),json_value(payload,'$.budget' returning number),
+      json_value(payload,'$.start' returning varchar2(24)),json_value(payload,'$.end' returning varchar2(24)),campaign_id,version)`);
   });
 }
 
