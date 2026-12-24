@@ -5,7 +5,24 @@ const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
   const reports = [];
+  function trace(request, status) {
+    const path = new URL(request.url()).pathname;
+    if (!path.startsWith("/api/v1/decisions") || request.method() !== "POST")
+      return;
+    const placement = request.postDataJSON()?.context?.placement;
+    if (!["pre-roll", "mid-roll", "post-roll"].includes(placement)) return;
+    console.log(
+      "CSAI",
+      placement,
+      path.split("/").pop(),
+      status,
+      Math.round(Date.now() - request.timing().startTime),
+      "ms",
+    );
+  }
+  page.on("requestfailed", (request) => trace(request, 0));
   page.on("response", (response) => {
+    trace(response.request(), response.status());
     if (response.url().endsWith("/api/v1/decisions/confirm")) {
       reports.push({ signed: response.request().postDataJSON(), response });
     }
