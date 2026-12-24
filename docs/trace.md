@@ -2,7 +2,7 @@
 
 Czy rośnie liczba błędów? Czy odczyt metryk działa dla wszystkich trzech usług? Czy dwa wywołania należą do jednego żądania?
 
-Stream przekazuje do Ads i Hub nagłówek `traceparent` wersji 00 z flagą 00 lub 01. Każdy etap generuje własny identyfikator odcinka. Brak lub błąd formatu rozpoczyna nowy ślad. Pole odpowiedzi `X-Request-Id` to 32 cyfry szesnastkowe identyfikatora śladu. Porównuj je podczas testów HTTP. To niezaufany znacznik diagnostyczny, bez roli w autoryzacji lub deduplikacji. Brak eksportera i magazynu śladów.
+Stream przekazuje do Ads i Hub nagłówek `traceparent` wersji 00 z flagą 00 lub 01. Każdy etap generuje własny identyfikator odcinka. Brak lub błąd formatu rozpoczyna nowy ślad. Pole odpowiedzi `X-Request-Id` to 32 cyfry szesnastkowe identyfikatora śladu. Porównuj je podczas testów HTTP. To niezaufany znacznik diagnostyczny, bez roli w autoryzacji lub deduplikacji. Domyślnie ślady pozostają w logach. Profil PP_TEMPO eksportuje jeden sprawdzony ślad do lokalnego Tempo.
 
 ## Widok dla dyżurnego
 
@@ -38,3 +38,19 @@ Prometheus odczytuje co sekundę nowe wartości przez pośrednika z ograniczenie
 Przy PP_PROOF=1 wywołujący processDelivery może przekazać piąty argument, zaufany traceparent wspólny dla kolejnych prób. Każda wysyłka ma osobny span consumer. Status opisuje wywołanie odbiorcy, nie zatwierdzenie transakcji. Wyłączenie próbkowania pomija zapis. Identyfikatory klientów i treść zdarzenia nie trafiają do spanów.
 
 W tests/trace-delivery.test.ts 100 syntetycznych zleceń wykonuje timeout oraz ponowienie z wynikiem 200. Łącznie 400 odcinków konsumenta i klienta. Osobny test wywołuje błąd zapisu diagnostyki. W tests/delivery-oracle.mjs na jednorazowym profilu Ness z PP_PROOF=1 zaobserwowano jeden ślad i osiem prób po ponownym połączeniu z bazą. Symulator zwrócił timeout i siedem razy 503. Kontekst utrzymuje wywołujący w pamięci. Przeniesienie go przez trwałą kolejkę po restarcie procesu i niezależny kolektor nadal wymagają odbioru.
+
+## Lokalny pokaz Grafana Tempo
+
+Na Linuksie użyj lokalnego Dockera z Compose i gniazdem Unix. Profil wymaga wolnej sieci 10.245.118.0/28, dostępu hosta do mostu i obrazów z [pliku Compose](../infra/tempo/compose.yaml). Nie uruchamiaj na współdzielonym serwerze. Grafana dopuszcza anonimowy odczyt. Tempo nie uwierzytelnia klientów. Nie ma publikacji portów ani połączenia sieci kontenerów z Internetem. Oba magazyny są tymczasowe. Nie podłączaj innych kontenerów ani proxy.
+
+Przygotuj [zależności demo](ness.md) i sprawdź wersje narzędzi. Pobierz przypięte obrazy poleceniem `docker compose -p pp-ness-tempo -f infra/tempo/compose.yaml pull`, jeśli brakuje ich lokalnie. Następnie wykonaj kolejno
+
+```bash
+docker compose -p pp-ness-tempo -f infra/tempo/compose.yaml up -d --pull never
+docker compose -p pp-ness-tempo -f infra/tempo/compose.yaml exec -T grafana curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://tempo:3200/ready
+PP_TEMPO=1 bash scripts/ness.sh
+```
+
+W wierszu `Tempo verified` znajdziesz identyfikator. Wklej go w Trace ID na [lokalnym dashboardzie](http://10.245.118.2:3000/d/pp-ness-trace/pp) i zatwierdź Enter. Rozwiń pp-ads i pp-hub. Sprawdź atrybut http.response.status_code, odpowiednio 201 i 200. Wersja rozszerzona `PP_TEMPO=1 PP_MEASURE=1 PP_FAST=1 bash scripts/ness.sh` dodatkowo uruchamia dotychczasowe próby Prometheusa z osobną instancją Grafany i test PP TV. Po pokazie zatrzymaj środowisko poleceniem `docker compose -p pp-ness-tempo -f infra/tempo/compose.yaml down`. Zatrzymanie usuwa dane z tmpfs.
+
+Klient weryfikuje 100 śladów, 200 gałęzi i 600 odcinków aplikacji. Eksportuje przez OTLP/HTTP ostatni kompletny ślad. Korzeń ness-client mierzy cały scenariusz, w tym oczekiwanie na odczyt logów. To dwa wywołania przez Stream z tym samym rodzicem, decyzja Ads oraz podgląd pakietu przez Hub. Odcinki klienta Node kończą się po nagłówkach odpowiedzi. Odcinki serwera mierzą obsługę HTTP w Node lub filtr Springa. Wspólny zegar hosta jest założeniem pokazu. Do Tempo trafiają identyfikatory, stałe nazwy, rodzaj, czasy i statusy HTTP. Procesy aplikacji nie wysyłają danych siecią do Tempo. Klient testowy weryfikuje odczyt siedmiu odcinków, w tym korzenia. Profil nie eksportuje ciągłego ruchu, adresów URL, nagłówków autoryzacji ani zawartości żądań. Nie publikuj plików środowiskowych i logów z .local.
