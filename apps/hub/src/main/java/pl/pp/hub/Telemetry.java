@@ -14,6 +14,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 class Telemetry extends OncePerRequestFilter {
     @org.springframework.beans.factory.annotation.Value("${PP_PROOF:0}")
     private String proof;
+    @org.springframework.beans.factory.annotation.Value("${PP_TEMPO:0}")
+    private String tempo;
     private static final Pattern PARENT = Pattern.compile(
             "00-((?!0{32})[0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-(0[01])");
     private final SecureRandom random = new SecureRandom();
@@ -54,11 +56,19 @@ class Telemetry extends OncePerRequestFilter {
         response.setHeader("X-Request-Id", trace);
         String span = id(8);
         response.setHeader("traceparent", "00-" + trace + "-" + span + "-" + flags);
+        boolean timed = "1".equals(proof) && "1".equals(tempo) && "01".equals(flags);
+        var started = timed ? java.time.Instant.now() : null;
         boolean completed = false;
         try {
             chain.doFilter(request, response);
             completed = true;
         } finally {
+            if (started != null) {
+                var ended = java.time.Instant.now();
+                long startNs = started.getEpochSecond() * 1_000_000_000L + started.getNano();
+                long endNs = ended.getEpochSecond() * 1_000_000_000L + ended.getNano();
+                System.out.printf("PP_TIME %s %s %d %d%n", trace, span, startNs, endNs);
+            }
             int status = completed ? response.getStatus() / 100 : 5;
             if ("1".equals(proof) && "01".equals(flags)) {
                 System.out.println("{\"service\":\"hub\",\"kind\":\"server\",\"trace\":\"" + trace

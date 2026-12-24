@@ -29,6 +29,17 @@ cleanup(){
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+tempo=${PP_TEMPO:-0}
+node_flags=()
+tempo_socket=
+if [[ $tempo == 1 ]]; then
+  tempo_socket=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+  [[ $tempo_socket == unix:///* && -S ${tempo_socket#unix://} ]]
+  [[ -z ${DOCKER_HOST:-} || $DOCKER_HOST == "$tempo_socket" ]]
+  docker --host "$tempo_socket" compose -p pp-ness-tempo -f infra/tempo/compose.yaml exec -T grafana \
+    curl -fsS --max-time 5 http://tempo:3200/ready >/dev/null
+  node_flags+=(--import=./infra/tempo/preload.mjs)
+fi
 for name in ads stream; do
  printf 'PP_PROFILE=local\nPP_PROOF=1\nPP_DB_CONNECT=127.0.0.1:1521/FREEPDB1\n' >"$dir/$name.env"
 done
@@ -61,19 +72,21 @@ done
 clean_node(){ env -i PATH="$PATH" HOME="$HOME" node --env-file="$dir/ads.env" "$@"; }
 clean_node tests/ledger.mjs
 start_ads(){
- env -i PATH="$PATH" HOME="$HOME" PP_SERVICE=ads node --env-file="$dir/ads.env" dist/apps/api/main.js >>"$dir/ads.log" 2>&1 & ads=$!
+ env -i PATH="$PATH" HOME="$HOME" PP_SERVICE=ads node "${node_flags[@]}" --env-file="$dir/ads.env" dist/apps/api/main.js >>"$dir/ads.log" 2>&1 & ads=$!
  curl -fs --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:4321/api/health >/dev/null
 }
 start_ads
-env -i PATH="$PATH" HOME="$HOME" PP_SERVICE=stream node --env-file="$dir/stream.env" dist/apps/api/main.js >"$dir/stream.log" 2>&1 & stream=$!
-PP_PROOF=1 java -jar apps/hub/target/media-hub-0.1.0.jar >"$dir/hub.log" 2>&1 & hub=$!
+env -i PATH="$PATH" HOME="$HOME" PP_SERVICE=stream node "${node_flags[@]}" --env-file="$dir/stream.env" dist/apps/api/main.js >"$dir/stream.log" 2>&1 & stream=$!
+PP_PROOF=1 PP_TEMPO="$tempo" java -jar apps/hub/target/media-hub-0.1.0.jar >"$dir/hub.log" 2>&1 & hub=$!
 curl -fs --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:4322/api/health >/dev/null
 for _ in {1..30}; do grep -q 'Started Hub in' "$dir/hub.log" && break; sleep 1; done
 grep -q 'Started Hub in' "$dir/hub.log"
 if [[ ${PP_MEASURE:-0} == 1 ]]; then
   bash infra/observability/verify.sh --cycle >"$dir/monitor.log" 2>&1 & monitor=$!
   monitor_phase READY
-  clean_node --env-file="$dir/stream.env" tests/trace-live.mjs "$dir" --100
+fi
+if [[ $tempo == 1 || ${PP_MEASURE:-0} == 1 ]]; then
+  env -i PATH="$PATH" HOME="$HOME" PP_TEMPO_SOCKET="$tempo_socket" PP_TEMPO="$tempo" node --env-file="$dir/stream.env" tests/trace-live.mjs "$dir" --100
 fi
 node --import tsx --test tests/hls.mjs
 clean_node --env-file="$dir/stream.env" tests/ness-seed.mjs
