@@ -33,3 +33,13 @@ W próbie z osobnym obrazem RAW zakończono pracę wyłącznie własnej VM, zach
 W tej kopii do dwóch grup po 10 MiB dodano trzy nowe grupy redo po 256 MiB (3, 4, 5), po czym wykonano ALTER SYSTEM SWITCH LOGFILE i ALTER SYSTEM CHECKPOINT. Weryfikuj GROUP#, BYTES i STATUS z V$LOG, wolne miejsce i brak plików o używanych nazwach przed zmianą. Zmiana dotyczy tylko testowej bazy i odsuwa kolejną zmianę grupy. Nie podnosi trwałej wydajności nośnika. Nie usuwać aktywnej grupy. Wycofanie profilu przez zamknięcie jednorazowej VM i powrót do oryginału, bez przenoszenia danych syntetycznych. Dla wdrożenia trwałego konieczny byłby osobny projekt rotacji i odtwarzania.
 
 [Wyniki pomiarów i decyzje po testach](kube-steps-results.md)
+
+## Pojedynczy wyższy stopień
+
+Na prywatnej VM opisanej powyżej wybierz pojedynczą całkowitą stawkę od 65 do 500 cykli/s. Domyślna seria wciąż kończy się na 64. Przykład po przygotowaniu środowiska i sprawdzeniu niższego stopnia na tym samym obrazie
+
+```bash
+PP_VUS=64 bash kube-steps.sh proba-192 192
+```
+
+Każdy stopień trwa 30 s. Dostępne są 24 VU (domyślnie) i 64 VU. Porównuj serie z tą samą liczbą VU, stanem HPA i historią. Nie powtarzaj w pętli. Kod niezerowy oznacza koniec eskalacji. Zachowaj status i JSON także po przerwaniu. Odczytaj iteration_duration, vus, vus_max, pominięcia i liczbę kontroli. Każdy cykl to trzy żądania. Zweryfikuj różnicę liczników rezerwacji i zwolnień przed i po próbie. Po przerwaniu sprawdź ponownie po upływie TTL i cyklu wygaszania. Dodatkowe zwolnienia nie zmieniają nieudanego wyniku k6.

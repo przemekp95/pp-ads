@@ -54,6 +54,50 @@ test("isolated Oracle ledger", async (t) => {
         );
       },
     );
+    await t.test(
+      "missing hold returns 404 and releases the campaign lock",
+      async () => {
+        const probe = await db.getConnection();
+        try {
+          await assert.rejects(
+            transaction((c) =>
+              recordSettlement(c, "proof", "missing", "released"),
+            ),
+            { status: 404 },
+          );
+          const head = await probe.execute(
+            "select version from house_campaign where id='proof' for update nowait",
+          );
+          assert.deepEqual(head.rows, [[1]]);
+        } finally {
+          await probe.close();
+        }
+      },
+    );
+    await t.test(
+      "inconsistent transition acknowledgement rolls back both writes",
+      async () => {
+        await assert.rejects(
+          transaction(async (c) => {
+            const inconsistent = {
+              async execute(...args) {
+                const result = await c.execute(...args);
+                assert.equal(result.outBinds.applied, 1);
+                return { outBinds: { ...result.outBinds, applied: 0 } };
+              },
+            };
+            await recordSettlement(inconsistent, "proof", "live", "spent");
+          }),
+          /Unexpected settlement transition/,
+        );
+        await transaction(async (c) => {
+          const saved = await c.execute(
+            "select h.state,s.debit_micros from ad_hold h left join ad_settlement s on s.occurrence=h.occurrence where h.occurrence='live'",
+          );
+          assert.deepEqual(saved.rows, [["held", null]]);
+        });
+      },
+    );
     const lock = await db.getConnection();
     try {
       await lock.execute(

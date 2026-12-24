@@ -5,7 +5,8 @@ umask 077
 out=${1:?output directory required}
 rates=(1 2 4 8 12 16 24 32 48 64)
 if (( $# > 1 )); then
-  [[ $# == 2 && $2 =~ ^(1|2|4|8|12|16|24|32|48|64)$ ]] || exit 2
+  [[ $# == 2 && $2 =~ ^[1-9][0-9]{0,2}$ ]] || exit 2
+  [[ " ${rates[*]} " == *" $2 "* ]] || (( $2 > 64 && $2 <= 500 )) || exit 2
   rates=("$2")
 fi
 [[ $(hostname -s) == pp-hpa && $(id -un) == lab ]] || exit 2
@@ -29,7 +30,7 @@ for rate in "${rates[@]}"; do
   code=0
   start=$(stamp)
   json="$out/steps-$rate.json"
-  PP_WINDOW=10s PP_RATE="$rate" PP_ADS_IP="$ads" PP_STREAM_IP="$stream" \
+  PP_VUS="${PP_VUS:-24}" PP_WINDOW=10s PP_RATE="$rate" PP_ADS_IP="$ads" PP_STREAM_IP="$stream" \
     k6 run --no-usage-report --quiet --summary-export="$json" kube-steps.js \
     >"$out/steps-$rate.log" 2>&1 &
   load=$!
