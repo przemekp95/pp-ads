@@ -1,36 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { type Signed, isFill } from "../../../packages/contracts/break.js";
 
-type Placement = "pre-roll" | "mid-roll" | "post-roll";
-async function post(path: string, body: unknown, signal: AbortSignal) {
-  const response = await fetch("/api/v1/" + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
-  });
-  if (!response.ok) throw Error();
-  return response;
-}
-async function settle(signed: Signed, seen: boolean, drop: boolean) {
-  const action = seen ? "confirm" : "release";
-  for (let i = 0; i < 2; i++) {
-    try {
-      const result = await (
-        await post("decisions/" + action, signed, AbortSignal.timeout(2000))
-      ).json();
-      if (drop && seen && !i) continue;
-      if (result.state === "released") return "Zwolniono rezerwację";
-      if (result.state === "spent")
-        return result.duplicate ? "Duplikat · bez dopłaty" : "Zaksięgowano";
-      break;
-    } catch {
-      /* A lost response can follow a committed transaction. Retry the same occurrence. */
-    }
-  }
-  return "Sprawdź stan w raporcie";
-}
-
+import {
+  PlaybackBar,
+  PosterStart,
+  post,
+  settle,
+  emit,
+  type Placement,
+} from "./Playback.js";
 function playSpot(
   video: HTMLVideoElement,
   blob: Blob,
@@ -47,7 +25,12 @@ function playSpot(
       done = true;
       clearTimeout(timer);
       signal.removeEventListener("abort", finish);
-      video.onended = video.onerror = video.ontimeupdate = null;
+      video.onended =
+        video.onerror =
+        video.ontimeupdate =
+        video.onplay =
+        video.onpause =
+          null;
       video.cancelVideoFrameCallback(frame);
       video.pause();
       video.removeAttribute("src");
@@ -64,19 +47,23 @@ function playSpot(
     });
     signal.addEventListener("abort", finish, { once: true });
     video.onended = video.onerror = finish;
-    video.ontimeupdate = arm;
+    video.onpause = () => clearTimeout(timer);
+    video.onplay = arm;
+    video.ontimeupdate = () => {
+      if (!video.paused) arm();
+    };
     arm();
     void video.play().catch(finish);
   });
 }
 
-export function Rolls() {
+export function Rolls({ lab = false }: { lab?: boolean }) {
   const movie = useRef<HTMLVideoElement>(null),
     ad = useRef<HTMLVideoElement>(null);
   const [busy, lock] = useState(false),
     [loss, simulate] = useState(false);
   const [state, status] = useState("Gotowy");
-  const [notes, setNotes] = useState<Partial<Record<Placement, string>>>({});
+
   const session = useRef<AbortController | null>(null);
   useEffect(() => () => session.current?.abort(), []);
   function start() {
@@ -84,11 +71,12 @@ export function Rolls() {
       spot = ad.current;
     if (!film || !spot || busy) return;
     const controller = new AbortController();
+    if (lab) window.dispatchEvent(new Event("pp:session-start"));
     session.current = controller;
     const playback = crypto.randomUUID();
     const signal = controller.signal;
     lock(true);
-    setNotes({});
+    const report = () => lab && !signal.aborted;
     let mid = false;
     function end(message: string) {
       controller.abort();
@@ -97,10 +85,9 @@ export function Rolls() {
     }
     const run = async (placement: Placement) => {
       film.pause();
-      status("Decyzja · " + placement);
+      status(lab ? `Decyzja · ${placement}` : "Ładowanie…");
       function note(value: string) {
-        if (!signal.aborted)
-          setNotes((old) => ({ ...old, [placement]: value }));
+        if (report()) emit(placement, value);
       }
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
       let reservation: Signed | undefined;
@@ -116,26 +103,27 @@ export function Rolls() {
             timeout,
           )
         ).json();
-        const decision: unknown = await (
-          await post("decisions", signed, timeout)
-        ).json();
+        const response = await post("decisions", signed, timeout);
+        const decision: unknown = await response.json();
         if (isFill(decision)) {
           reservation = signed;
+          if (report()) emit(placement, "Rezerwacja", response);
           const blob = await (
             await post("decisions/media", signed, timeout)
           ).blob();
           if (signal.aborted) return;
-          status("Reklama · " + placement);
+          status(lab ? `Reklama · ${placement}` : "Reklama");
           await playSpot(spot, blob, signal, () => {
             reservation = undefined;
             note("Pierwsza klatka");
-            void settle(signed, true, loss).then(note);
+            void settle(signed, true, loss, placement, report);
           });
         } else note("Brak reklamy");
       } catch {
         note("Reklama niedostępna");
       } finally {
-        if (reservation) void settle(reservation, false, false).then(note);
+        if (reservation)
+          void settle(reservation, false, false, placement, report);
       }
       if (signal.aborted) return;
       if (placement === "post-roll") {
@@ -173,6 +161,22 @@ export function Rolls() {
     void run("pre-roll");
   }
   const showing = state.startsWith("Reklama");
+  const ready = !busy;
+  useEffect(() => {
+    if (state === "Gotowy") return;
+    const target = showing ? ad.current : movie.current;
+    if (
+      document.activeElement === document.body ||
+      document.activeElement === ad.current ||
+      document.activeElement === movie.current
+    ) {
+      if (ready)
+        movie.current?.parentElement
+          ?.querySelector("button")
+          ?.focus({ preventScroll: true });
+      else target?.focus({ preventScroll: true });
+    }
+  }, [state, showing, ready]);
   return (
     <section className="player">
       <h2>
@@ -181,6 +185,7 @@ export function Rolls() {
       <div className="screen">
         <video
           ref={movie}
+          tabIndex={busy ? 0 : -1}
           aria-label="Orbita"
           playsInline
           muted
@@ -190,44 +195,28 @@ export function Rolls() {
         />
         <video
           ref={ad}
+          controls={showing}
+          tabIndex={showing ? 0 : -1}
           aria-label="Reklama"
           playsInline
           muted
           style={{ display: showing ? "block" : "none" }}
         />
+        {ready && (
+          <PosterStart
+            start={() => {
+              session.current?.abort();
+              start();
+            }}
+          />
+        )}
       </div>
-      <div className="bar">
-        <button
-          className="primary"
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            session.current?.abort();
-            start();
-          }}
-        >
-          Rozpocznij seans
-        </button>
-        <span aria-live="polite">{state}</span>
-      </div>
-      <div className="bar">
-        <label>
-          <input
-            disabled={busy}
-            type="checkbox"
-            checked={loss}
-            onChange={(e) => simulate(e.target.checked)}
-          />{" "}
-          Symuluj utratę odpowiedzi
-        </label>
-      </div>
-      <ul aria-live="polite">
-        {Object.entries(notes).map(([key, value]) => (
-          <li key={key}>
-            {key} · {value}
-          </li>
-        ))}
-      </ul>
+      <PlaybackBar
+        state={state}
+        busy={busy}
+        loss={loss}
+        simulate={lab ? simulate : undefined}
+      />
     </section>
   );
 }

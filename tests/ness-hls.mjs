@@ -13,7 +13,7 @@ try {
     if (url.pathname.startsWith("/hls/")) segments.push(response.status());
     if (url.pathname.endsWith("/confirm")) receipts.push(response);
   });
-  await page.goto("http://127.0.0.1:4322/#hls");
+  await page.goto("http://127.0.0.1:4322/#lab-hls");
   // Sample presented frames independently of the player's billing callbacks.
   const rendered = await page.locator("video").evaluateHandle((video) => {
     const intervals = new Set();

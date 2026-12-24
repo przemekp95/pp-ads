@@ -10,7 +10,7 @@ try {
       reports.push({ signed: response.request().postDataJSON(), response });
     }
   });
-  await page.goto("http://127.0.0.1:4322/#rolls");
+  await page.goto("http://127.0.0.1:4322/#lab");
   await page.evaluate(() =>
     document.addEventListener(
       "playing",

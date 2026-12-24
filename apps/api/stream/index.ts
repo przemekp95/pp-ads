@@ -58,3 +58,4 @@ class Catalog {
 @Module({ controllers: [Catalog, BreakIssuer] })
 export class StreamModule {}
 export { SessionController } from "./session.js";
+export { inspectLab } from "./lab.js";

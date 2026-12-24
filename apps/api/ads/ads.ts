@@ -92,3 +92,11 @@ export class Ads {
     });
   }
 }
+
+export function vastSummary() {
+  const xml = vast("");
+  return {
+    duration: /<Duration>([0-9:]+)<\/Duration>/.exec(xml)?.[1],
+    creatives: xml.match(/<Creative>/g)?.length,
+  };
+}

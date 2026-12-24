@@ -159,3 +159,33 @@ test("Stream signs three positions and forwards ledger requests only to Ads", as
   assert.equal((await post("stream/hls", { custom: "forbidden" })).status, 400);
   assert.equal((await post("media/preview", {})).status, 401);
 });
+
+test("lab diagnostics are local proof only and expose a token-free VAST summary", async (t) => {
+  for (const proof of ["0", "1"]) {
+    const app = await createHttp("ads", {
+      PP_PROFILE: "local",
+      PP_PROOF: proof,
+    });
+    t.after(() => app.close());
+    await app.listen(0, "127.0.0.1");
+    const r = await fetch((await app.getUrl()) + "/api/lab/vast");
+    assert.equal(r.status, proof === "1" ? 200 : 404);
+    if (r.ok)
+      assert.deepEqual(await r.json(), { duration: "00:00:10", creatives: 1 });
+  }
+});
+test("local lab recognizes only Hub metrics and never reflects the response", async (t) => {
+  const { inspectLab } = await import("../apps/api/stream/lab.js");
+  let hub = "private";
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (address: string) =>
+      new Response(address.endsWith("/metrics") ? hub : "{}"),
+  );
+  assert.equal((await inspectLab()).hub, false);
+  hub = 'pp_http_requests_total{service="hub",status="2xx"} 4\nprivate';
+  const snapshot = await inspectLab();
+  assert.equal(snapshot.hub, true);
+  assert.ok(!JSON.stringify(snapshot).includes("private"));
+});

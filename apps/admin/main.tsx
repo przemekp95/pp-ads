@@ -1,3 +1,5 @@
+import { Lab } from "./Lab.js";
+import { destination } from "./routes.js";
 import { finish } from "./sso.js";
 import { MediaPanel } from "./MediaPanel.js";
 import { HousePanel } from "./HousePanel.js";
@@ -40,32 +42,58 @@ export async function api(path: string, data?: unknown) {
     );
   return r.json();
 }
+const service = document.querySelector<HTMLMetaElement>(
+  'meta[name="pp-service"]',
+)?.content;
+const profile = service === "ads" || service === "stream" ? service : "demo";
+const enableLab =
+  document.querySelector<HTMLMetaElement>('meta[name="pp-lab"]')?.content ===
+  "true";
+const operatorAvailable = profile !== "stream" || enableLab;
+function current() {
+  const next = destination(profile, location.hash);
+  if (next.startsWith("#")) return next;
+  if (!operatorAvailable) return "#unavailable";
+  location.replace(next);
+  return "";
+}
+function navigate(hash: string) {
+  location.assign(destination(profile, hash));
+}
 function App() {
-  const [hash, view] = useState(location.hash);
+  const [hash, view] = useState(current);
+  const lab = hash === "#lab" || hash === "#lab-hls";
   const avod = hash === "#avod";
-  const multi = hash === "#rolls" || hash === "#hls";
+  const multi =
+    hash === "#rolls" ||
+    hash === "#hls" ||
+    (profile === "stream" && hash === "#stream");
   const stream = hash === "#stream" || avod || multi;
+  const studio = hash === "#ads";
   const media = hash === "#media";
   const campaigns = hash === "#campaigns";
   useEffect(() => {
-    document.title = media
-      ? "Media · PP Stream"
-      : campaigns
-        ? "Kampanie · PP Ads"
-        : stream
-          ? "Orbita · PP Stream"
-          : "Studio kampanii · PP Ads";
-  }, [stream, campaigns, media]);
+    document.title = lab
+      ? "PP Ads Lab"
+      : media
+        ? "Media · PP Stream"
+        : campaigns
+          ? "Kampanie · PP Ads"
+          : stream
+            ? "Orbita · PP Stream"
+            : "Studio kampanii · PP Ads";
+  }, [stream, campaigns, media, lab]);
   const [title, setTitle] = useState("Orbita");
   useEffect(() => {
+    if (!stream) return;
     void api("stream/film")
       .then(film)
       .then((item) => setTitle(item.title))
       .catch(() => setTitle("Orbita"));
-  }, []);
+  }, [stream]);
   const [saving, save] = useState(false);
   useEffect(() => {
-    const change = () => view(location.hash);
+    const change = () => view(current());
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);
@@ -88,59 +116,87 @@ function App() {
     }
   }, []);
   useEffect(() => {
-    if (!stream) void load("campaign");
-  }, [load, stream]);
+    if (studio) void load("campaign");
+  }, [load, studio]);
+  if (!hash) return null;
   return (
-    <div className={stream ? "app cinema" : "app"}>
+    <div
+      className={lab ? "app cinema laboratory" : stream ? "app cinema" : "app"}
+    >
       <header>
         <nav aria-label="Widok">
           <div className="brand">
             <Orbit size={30} />
             PP Solutions
           </div>
-          <button
-            type="button"
-            aria-pressed={!stream && !campaigns && !media}
-            onClick={() => {
-              location.hash = "ads";
-            }}
-          >
-            <Radio />
-            <span>PP Ads</span>
-          </button>
+          {operatorAvailable && (
+            <button
+              type="button"
+              aria-pressed={studio}
+              onClick={() => {
+                navigate("#ads");
+              }}
+            >
+              <Radio />
+              <span>PP Ads</span>
+            </button>
+          )}
           <button
             type="button"
             aria-pressed={stream}
             onClick={() => {
-              location.hash = "stream";
+              navigate("#stream");
             }}
           >
             <Clapperboard />
             <span>PP Stream</span>
           </button>
-          <button
-            type="button"
-            aria-pressed={campaigns}
-            onClick={() => {
-              location.hash = "campaigns";
-            }}
-          >
-            Kampanie
-          </button>
-          <button
-            type="button"
-            aria-pressed={media}
-            onClick={() => {
-              location.hash = "media";
-            }}
-          >
-            Media
-          </button>
+          {!stream && (
+            <>
+              {operatorAvailable && (
+                <button
+                  type="button"
+                  aria-pressed={campaigns}
+                  onClick={() => {
+                    navigate("#campaigns");
+                  }}
+                >
+                  Kampanie
+                </button>
+              )}
+              <button
+                type="button"
+                aria-pressed={media}
+                onClick={() => {
+                  navigate("#media");
+                }}
+              >
+                Media
+              </button>
+            </>
+          )}
+          {enableLab && (
+            <button
+              type="button"
+              aria-pressed={lab}
+              onClick={() => navigate("#lab")}
+            >
+              PP Ads Lab
+            </button>
+          )}
           <span className="local">Demo lokalne</span>
         </nav>
       </header>
       <main>
-        {media ? (
+        {hash === "#unavailable" ? (
+          <p role="status">Ten profil nie udostępnia panelu PP Ads.</p>
+        ) : lab ? (
+          enableLab ? (
+            <Lab key={hash} hls={hash === "#lab-hls"} />
+          ) : (
+            <p role="status">Lab jest niedostępny w tym profilu.</p>
+          )
+        ) : media ? (
           <MediaPanel />
         ) : campaigns ? (
           <HousePanel />
@@ -153,29 +209,23 @@ function App() {
                   {stream ? (
                     <>
                       {hash === "#hls"
-                        ? "SSAI · 12 s filmu i przerwy reklamowe"
-                        : avod
-                          ? "Podgląd kampanii własnych · Bez naliczeń"
-                          : "Animacja · 1 min 30 s · Bez dźwięku"}{" "}
-                      ·{" "}
-                      <a
-                        style={{ color: "inherit" }}
-                        href={avod ? "#stream" : "#avod"}
-                      >
-                        {avod ? "Wróć do demo" : "Oglądaj z kampaniami"}
-                      </a>
-                      {location.port === "4322" && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          <a style={{ color: "inherit" }} href="#rolls">
-                            CSAI
-                          </a>{" "}
-                          ·{" "}
-                          <a style={{ color: "inherit" }} href="#hls">
-                            SSAI HLS
-                          </a>
-                        </>
+                        ? "Fragment filmu · 12 s"
+                        : "Animacja · 1 min 30 s"}{" "}
+                      · Bez dźwięku{" "}
+                      {profile === "stream" ? (
+                        <a
+                          style={{ color: "inherit" }}
+                          href={hash === "#hls" ? "#rolls" : "#hls"}
+                        >
+                          {hash === "#hls" ? "Cały film" : "Obejrzyj fragment"}
+                        </a>
+                      ) : (
+                        <a
+                          style={{ color: "inherit" }}
+                          href={avod ? "#stream" : "#avod"}
+                        >
+                          {avod ? "Wróć do demo" : "Oglądaj z kampaniami"}
+                        </a>
                       )}
                     </>
                   ) : (
@@ -183,112 +233,123 @@ function App() {
                   )}
                 </p>
               </div>
-              <div className="reset">
-                {confirm ? (
-                  <div>
-                    <button type="button" onClick={() => ask(false)}>
-                      Anuluj
-                    </button>{" "}
+              {studio && (
+                <div className="reset">
+                  {confirm ? (
+                    <div>
+                      <button type="button" onClick={() => ask(false)}>
+                        Anuluj
+                      </button>{" "}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          load("reset", {}, "Przywrócono ustawienia")
+                        }
+                      >
+                        Wyczyść dane
+                      </button>
+                    </div>
+                  ) : (
                     <button
                       type="button"
-                      onClick={() =>
-                        load("reset", {}, "Przywrócono ustawienia")
-                      }
+                      disabled={saving}
+                      onClick={() => ask(true)}
                     >
-                      Wyczyść dane
+                      <RotateCcw />
+                      Reset demo
                     </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => ask(true)}
-                  >
-                    <RotateCcw />
-                    Reset demo
-                  </button>
-                )}
-              </div>
-            </div>
-            <div role="status">{message}</div>
-            <div data-ready={settings ? true : undefined} className="layout">
-              {settings && (
-                <>
-                  <Report key={`report-${revision}`} budget={settings.budget} />
-                  <section className="editor">
-                    <h2>
-                      <SlidersHorizontal />
-                      Warunki emisji
-                    </h2>
-                    <form
-                      key={revision}
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const f = new FormData(e.currentTarget);
-                        void load(
-                          "campaign",
-                          {
-                            budget:
-                              Math.round(Number(f.get("budget")) * 100) * 10000,
-                            cpm: Math.round(Number(f.get("cpm")) * 100),
-                            cap: Number(f.get("cap")),
-                          },
-                          "Zapisano w Oracle",
-                        );
-                      }}
-                    >
-                      <label>
-                        Budżet (zł)
-                        <input
-                          required
-                          type="number"
-                          step=".01"
-                          min=".01"
-                          name="budget"
-                          defaultValue={settings.budget / 1e6}
-                        />
-                      </label>
-                      <label>
-                        CPM (zł)
-                        <input
-                          required
-                          type="number"
-                          step=".01"
-                          min=".01"
-                          name="cpm"
-                          defaultValue={settings.cpm / 100}
-                        />
-                      </label>
-                      <label className="capField">
-                        Limit na sesję
-                        <input
-                          required
-                          type="number"
-                          min="1"
-                          max="100"
-                          name="cap"
-                          defaultValue={settings.cap}
-                        />
-                      </label>
-                      <button
-                        className="primary"
-                        type="submit"
-                        disabled={saving}
-                      >
-                        <Save />
-                        Zapisz kampanię
-                      </button>
-                    </form>
-                  </section>
-                </>
+                  )}
+                </div>
               )}
-              {hash === "#rolls" ? (
+            </div>
+            {studio && <div role="status">{message}</div>}
+            <div data-ready={settings ? true : undefined} className="layout">
+              {settings &&
+                (studio ||
+                  (profile === "demo" && stream && !avod && !multi)) && (
+                  <>
+                    {studio && (
+                      <Report
+                        key={`report-${revision}`}
+                        budget={settings.budget}
+                      />
+                    )}
+                    <section className="editor">
+                      <h2>
+                        <SlidersHorizontal />
+                        Warunki emisji
+                      </h2>
+                      <form
+                        key={revision}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const f = new FormData(e.currentTarget);
+                          void load(
+                            "campaign",
+                            {
+                              budget:
+                                Math.round(Number(f.get("budget")) * 100) *
+                                10000,
+                              cpm: Math.round(Number(f.get("cpm")) * 100),
+                              cap: Number(f.get("cap")),
+                            },
+                            "Zapisano w Oracle",
+                          );
+                        }}
+                      >
+                        <label>
+                          Budżet (zł)
+                          <input
+                            required
+                            type="number"
+                            step=".01"
+                            min=".01"
+                            name="budget"
+                            defaultValue={settings.budget / 1e6}
+                          />
+                        </label>
+                        <label>
+                          CPM (zł)
+                          <input
+                            required
+                            type="number"
+                            step=".01"
+                            min=".01"
+                            name="cpm"
+                            defaultValue={settings.cpm / 100}
+                          />
+                        </label>
+                        <label className="capField">
+                          Limit na sesję
+                          <input
+                            required
+                            type="number"
+                            min="1"
+                            max="100"
+                            name="cap"
+                            defaultValue={settings.cap}
+                          />
+                        </label>
+                        <button
+                          className="primary"
+                          type="submit"
+                          disabled={saving}
+                        >
+                          <Save />
+                          Zapisz kampanię
+                        </button>
+                      </form>
+                    </section>
+                  </>
+                )}
+              {multi && hash !== "#hls" ? (
                 <Rolls />
               ) : hash === "#hls" ? (
                 <HlsPlayer />
               ) : (
                 <Player
                   key={avod ? "avod" : revision}
+                  spotOnly={profile === "ads"}
                   stream={stream}
                   avod={avod}
                 />

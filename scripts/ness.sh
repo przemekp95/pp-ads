@@ -75,6 +75,7 @@ if [[ ${PP_MEASURE:-0} == 1 ]]; then
 fi
 node --import tsx --test tests/hls.mjs
 clean_node --env-file="$dir/stream.env" tests/ness-seed.mjs
+node tests/ness-navigation.mjs
 node tests/rolls.mjs
 node tests/ness-hls.mjs
 clean_node tests/ness-report.mjs 6
@@ -94,6 +95,6 @@ if [[ ${PP_MEASURE:-0} == 1 ]]; then
   grep -E '^(READY|DOWN|RECOVERED|Grafana)' "$dir/monitor.log"
 fi
 if [[ ${1:-} == --show ]]; then
-  echo 'Open http://127.0.0.1:4322/#rolls or http://127.0.0.1:4322/#hls; Ctrl+C to stop.'
+  echo 'Open http://127.0.0.1:4322/#lab or http://127.0.0.1:4322/#lab-hls; Ctrl+C to stop.'
   wait "$stream"
 fi

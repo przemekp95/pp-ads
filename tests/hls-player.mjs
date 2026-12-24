@@ -22,7 +22,7 @@ const bundle = await build({
       },
       load(id) {
         if (id === "fixture")
-          return 'import {createElement} from "react";import {createRoot} from "react-dom/client";import {HlsPlayer} from "./apps/admin/stream/HlsPlayer.tsx";createRoot(document.body).render(createElement(HlsPlayer));';
+          return 'import {createElement} from "react";import {createRoot} from "react-dom/client";import {HlsPlayer} from "./apps/admin/stream/HlsPlayer.tsx";createRoot(document.body).render(createElement(HlsPlayer,{lab:true}));';
       },
     },
   ],
@@ -31,6 +31,7 @@ const b = await chromium.launch();
 try {
   const p = await b.newPage();
   p.on("pageerror", (error) => console.error(error.message));
+  let simulation = false;
   const events = [];
   await p.route("**/*", async (route) => {
     const req = route.request();
@@ -70,7 +71,7 @@ try {
       });
     if (path.startsWith("/api/v1/decisions/")) {
       events.push([path.split("/").pop(), req.postDataJSON().position]);
-      if (events.length === 1) return route.abort();
+      if (events.length === 1 && !simulation) return route.abort();
       return route.fulfill({
         json: { state: "spent", duplicate: events.length === 2 },
       });
@@ -88,9 +89,22 @@ try {
     ["pre", "pre", "mid", "post"].map((pos) => ["confirm", pos]),
   );
   console.log("SSAI fixture playback completed, 3 positions + 1 retry");
+  simulation = true;
   events.length = 0;
+  await p.evaluate(() => {
+    window.receipts = [];
+    window.addEventListener("pp:player", (e) => window.receipts.push(e.detail));
+  });
+  await p.getByLabel("Symuluj utratę odpowiedzi").check();
   await p.getByText("Odtwórz").click();
-  await p.getByText("pre · Duplikat · bez dopłaty").waitFor({ timeout: 5000 });
+  await p.waitForFunction(
+    () =>
+      window.receipts.some(
+        (e) => e.kind === "pre-roll" && e.message === "Duplikat · bez dopłaty",
+      ),
+    null,
+    { timeout: 5000 },
+  );
   await p.locator("video").evaluate((v) => {
     v.pause();
     v.currentTime = 13;

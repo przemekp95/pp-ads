@@ -1,0 +1,118 @@
+.lab {
+  padding: 16px 0;
+}
+.lab-top,
+.lab-top [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lab-top {
+  margin-bottom: 16px;
+}
+.lab-top h1 {
+  font-size: 24px;
+  margin-right: 8px;
+}
+.lab-top a {
+  color: inherit;
+  text-decoration: none;
+  padding: 10px;
+  border-bottom: 3px solid transparent;
+  font-weight: 600;
+}
+.lab-top [aria-current] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.lab-top [role="status"] {
+  margin-left: auto;
+}
+.lab-top span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: #ff8078;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.lab-top [data-up="true"]::before {
+  background: #45cdab;
+}
+.lab-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(340px, 1fr);
+  grid-template-areas: "player diagnostics";
+  gap: 24px;
+}
+.lab aside {
+  grid-area: diagnostics;
+  min-width: 0;
+}
+.lab aside h2 {
+  display: block;
+  font-size: 18px;
+  margin: 18px 0 8px;
+  padding: 0;
+}
+.lab dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 0;
+  border-block: 1px solid var(--line);
+}
+.lab dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.lab code {
+  font-size: 13px;
+}
+.lab dt,
+.lab time,
+.lab p {
+  color: var(--soft);
+}
+.lab ol {
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  max-height: 36vh;
+}
+.lab li {
+  display: flex;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.lab time {
+  font-variant-numeric: tabular-nums;
+}
+.lab-vast {
+  margin-top: 12px;
+}
+@media (max-width: 850px) {
+  .lab-body {
+    display: block;
+  }
+  .lab-top [role="status"] {
+    width: 100%;
+  }
+  .lab-top {
+    gap: 6px;
+  }
+  .lab-top h1 {
+    font-size: 21px;
+  }
+  .lab aside {
+    margin-top: 16px;
+  }
+}
+.lab .lab-top [role="status"] {
+  padding: 0;
+  color: inherit;
+}
