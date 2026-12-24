@@ -81,6 +81,7 @@ jobs:
           node tests/campaign-scale.mjs
           node --env-file=.local/stream.env tests/stream-normalization.mjs
           npm run house:store
+          node tests/event-pages.mjs
           if ! command -v ffprobe || ! command -v ffmpeg; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg

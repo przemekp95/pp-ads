@@ -1,3 +1,4 @@
+import { pageWindow, sequenceCursor } from "./page-window.js";
 import { revisionDDL, upgradeHouse } from "./house-schema.js";
 import { housePayload, revisionInsert, revisionBinds } from "./house-row.js";
 import { oracleMillis } from "./clock.js";
@@ -5,7 +6,11 @@ import { missingObjects } from "./bootstrap.js";
 import { migrateFederation } from "./federation.js";
 import { checkLimits, beginCurve } from "./reservations.js";
 import { randomUUID } from "node:crypto";
-import { ConflictException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from "@nestjs/common";
 import db from "oracledb";
 import type { Fields, House } from "../../../packages/contracts/house.js";
 import { transaction } from "./db.js";
@@ -117,16 +122,29 @@ export async function listHouse(
   limit: number,
   historyId?: string,
   tenant = "pp-solutions",
+  after?: string,
 ): Promise<House[]> {
+  const window = pageWindow(offset, after);
+  if (after) {
+    if (historyId === undefined) {
+      if (!/^[a-zA-Z0-9_-]{1,36}$/.test(after)) throw new BadRequestException();
+    } else sequenceCursor(after);
+  }
   return transaction(async (c) => {
-    const page = { tenant, skipRows: offset, takeRows: Math.min(limit, 50) };
-    const pagination = " offset :skipRows rows fetch next :takeRows rows only";
+    const page = {
+      tenant,
+      ...window.binds,
+      ...(after ? { anchor: after } : {}),
+      takeRows: Math.min(limit, 50),
+    };
+    const pagination = `${window.sql} fetch next :takeRows rows only`;
     const query =
       historyId === undefined
-        ? `select ${housePayload} as payload from ${current} where h.tenant_id=:tenant order by h.created_seq desc` +
-          pagination
+        ? `select ${housePayload} as payload from ${current} where h.tenant_id=:tenant
+ ${after ? "and h.created_seq<(select created_seq from house_campaign where id=:anchor and tenant_id=:tenant)" : ""}
+ order by h.created_seq desc${pagination}`
         : `select case when r.version is not null then ${housePayload} end as payload from house_campaign h outer apply (
-select * from house_revision where campaign_id=h.id order by version desc ${pagination}
+select * from house_revision where campaign_id=h.id ${after ? "and version<to_number(:anchor)" : ""} order by version desc ${pagination}
 ) r where h.id=:id and h.tenant_id=:tenant order by r.version desc`;
     const result = await c.execute<[string]>(
       query,

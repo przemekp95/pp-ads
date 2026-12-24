@@ -117,8 +117,9 @@ export class HouseApi {
     @Req() req: Session,
     @Query("offset") offset?: string,
     @Query("limit") limit?: string,
+    @Query("after") after?: string,
   ) {
-    return listHouse(...page(offset, limit), undefined, req.tenant);
+    return listHouse(...page(offset, limit), undefined, req.tenant, after);
   }
   @Get(":id") get(@Req() req: Session, @Param("id", ParseUUIDPipe) id: string) {
     return getHouse(id, req.tenant);
@@ -140,8 +141,9 @@ export class HouseApi {
     @Param("id", ParseUUIDPipe) id: string,
     @Query("offset") offset?: string,
     @Query("limit") limit?: string,
+    @Query("after") after?: string,
   ) {
-    return listHouse(...page(offset, limit), id, req.tenant);
+    return listHouse(...page(offset, limit), id, req.tenant, after);
   }
   @Get(":id/spot") async spot(
     @Req() req: Session,
