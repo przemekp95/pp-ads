@@ -127,7 +127,11 @@ try {
       });
     }
     assert.equal(statements, 12);
-    assert.equal(fetches, 6 * (Math.floor(n / 256) + 1));
+    assert.equal(
+      fetches,
+      6,
+      "a unique top priority must fit in one fetch per scan",
+    );
     console.log(
       JSON.stringify({
         running: n,
@@ -140,13 +144,13 @@ try {
       await transaction(async (c) => {
         await c.execute("explain plan for " + query, binds);
         const plan = await c.execute(
-          "select distinct operation,options,object_name from plan_table where object_name like 'AD_HOLD%' or object_name like 'HOUSE_HEAD%'",
+          "select distinct operation,options,object_name from plan_table where object_name like 'AD_HOLD%' or object_name like 'HOUSE_HEAD%' or object_name like 'HOUSE_TARGET%'",
         );
         console.log("Estimated plan", plan.rows);
       });
   }
-  assert.match(scanMetrics(), /pp_campaign_scans_over_500_total 24\n/);
-  assert.match(scanMetrics(), /pp_campaign_scan_max_rows 10000\n/);
+  assert.match(scanMetrics(), /pp_campaign_scans_over_500_total 0\n/);
+  assert.match(scanMetrics(), /pp_campaign_scan_max_rows 1\n/);
   const last = sizes.at(-1);
   async function replace(n, overrides) {
     await transaction((c) =>
@@ -156,6 +160,19 @@ try {
       ),
     );
   }
+  // An ineligible top tier cannot hide a valid lower tier.
+  await replace(last, {
+    priority: 14,
+    start: "2090-01-01T00:00:00.000Z",
+    end: "2091-01-01T00:00:00.000Z",
+  });
+  const future = performance.now();
+  assert.equal(
+    (await transaction((c) => choose(c, context()))).result.campaign,
+    id(1000),
+  );
+  console.log("10k future ms", (performance.now() - future).toFixed(2));
+  await replace(last, { priority: 14 });
   await replace(1, { priority: 14 });
   const request = context();
   const tie = (n) =>
@@ -166,6 +183,40 @@ try {
     id(expected),
   );
 
+  // All 10k equal. The expected winner is independent of cursor order.
+  for (const n of [1, ...sizes]) await replace(n, { priority: 9 });
+  let allWinner = 1;
+  for (let n = 2; n <= last; n++) if (tie(n) < tie(allWinner)) allWinner = n;
+  const startTie = performance.now();
+  const tied = await transaction((c) => choose(c, request));
+  const tieTime = performance.now() - startTie;
+  assert.equal(tied.result.campaign, id(allWinner));
+  console.log("10k tie ms", tieTime.toFixed(2));
+  assert.match(scanMetrics(), /pp_campaign_top_tier_max_rows 10000\n/);
+  await transaction(async (c) => {
+    await c.execute("savepoint tie_hold");
+    try {
+      const other = { ...request, occurrence: randomUUID() };
+      await reserve(
+        c,
+        other,
+        tied,
+        createHash("sha256").update(other.occurrence).digest("hex"),
+      );
+      const retryStart = performance.now();
+      const second = await choose(c, request);
+      console.log(
+        "10k held leader choose ms",
+        (performance.now() - retryStart).toFixed(2),
+      );
+      let runnerUp = allWinner === 1 ? 2 : 1;
+      for (let n = 1; n <= last; n++)
+        if (n !== allWinner && tie(n) < tie(runnerUp)) runnerUp = n;
+      assert.equal(second.result.campaign, id(runnerUp));
+    } finally {
+      await c.execute("rollback to tie_hold");
+    }
+  });
   // Only the last campaign matches this category. Its budget covers one hold.
   await replace(last, { category: "rare" });
   const before = scanMetrics().match(

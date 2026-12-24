@@ -213,3 +213,55 @@ R remains open. This test excludes CDN/origin cache comparisons, player SLOs,
 regional recovery, 500 decisions and 1,000 events per second at target,
 the 72-hour soak and larger audience profiles. Keep #61, #37, #46 and #86
 as dependencies. A short Oracle exercise cannot certify production.
+
+## Short 320 cycles/s comparison after #107 (issue #62)
+
+Base 9871a13 plus the indexed selection and transaction changes. Synthetic
+three-campaign profile, one per placement, active workers. Separate from
+the isolated 10,000-campaign ranking benchmark in decisions.md. Run each
+step for 10 s with 64 preallocated VUs and the original abort thresholds.
+Start both deployments at two ready pods. Warm at 96 then 240 cycles/s
+with HPA absent. For HPA trials apply the 1–2 replica overlay immediately
+after warm-up and check both deployments and pools before and after 320.
+Both modes stayed at two Ads and two Stream pods. Ads had 2 × 6 Oracle
+connections, Stream had the same separate configuration in both modes.
+This compares warm capacity with the controller on and off, not scale-out.
+
+Use only the disposable pp-hpa fixture. Use three 256 MiB redo groups
+without the two original 10 MiB groups in the final scratch database.
+Keep the Oracle quota at two CPUs. Use kube-oracle-cpu.sh for guest CPUs
+6–7 and run PP_DISPOSABLE=pp-hpa bash kube-app-cpu.sh apply inside the
+guest after rollout for application CPUs 0–5. Use check for verification
+and revert before scaling down. A pod replacement resets the mask.
+Launch this test VM on eight distinct physical cores sharing L3, using
+taskset on the QEMU process only. The measured host used CPUs 8–15.
+Verify topology locally before reuse. Dispose of the VM after the run.
+
+| Order | Controller | Cycles | Decision p95 ms | p99 ms | max ms | Missed | HTTP errors |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | Fixed | 3201 | 12.91 | 21.56 | 42.20 | 0 | 0 |
+| 2 | HPA | 3200 | 16.60 | 24.65 | 39.63 | 0 | 0 |
+| 3 | HPA | 3200 | 14.25 | 23.69 | 43.52 | 0 | 0 |
+| 4 | Fixed | 3201 | 15.99 | 162.49 | 237.30 | 0 | 0 |
+
+51,208 requests, 12,802 confirmed charges, 12,802 duplicate confirmations,
+256,040,000 micro-PLN in synthetic debits. A tail spike remained in run 4.
+Earlier attempts with unrestricted VM placement failed with 108 missed
+starts at 320 and 41 during warm-up at 240. After redo changes alone
+two starts were still missed at 320. In that run the maximum cycle was
+246 ms, above the 200 ms mean time budget with all 64 VUs busy.
+Cumulative TX waits increased by 7.174 s and log file sync by 5.132 s.
+These are aggregate waits across sessions. Host placement correlated with
+better results. This does not isolate a single cause or guarantee zero drops.
+
+The post-run 100-request probe used one pod per service. Decisions used
+5 SQL calls and 121 bytes, confirmation 3 and 160, duplicate 2 and 159.
+Requested gzip and identity both returned 159 bytes, with median replay
+2.02 and 2.11 ms respectively. All responses were no-store.
+The actual cursor used HOUSE_TARGET_RANK descending, two head index
+operations, zero head table reads, one balance range and no full hold scan.
+The marker for totals was at character 1288, so the diagnostic now checks
+SQL_FULLTEXT. The final cumulative audit including warm-ups, aborted
+runs and probes found 80,292 spent, 69 expired, 241,083 events and zero
+invalid events or inconsistent holds. All four ledger totals agreed at
+1,605,840,000 micro-PLN. Production acceptance remains open.

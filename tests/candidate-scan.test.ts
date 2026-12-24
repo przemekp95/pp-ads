@@ -35,7 +35,12 @@ const payload = JSON.stringify({
   cap: 2,
 });
 const row = [payload, 9000, 9000, 1, null, null];
-async function run(next: unknown[], stamp = 1501, first = row) {
+async function run(
+  next: unknown[],
+  stamp = 1501,
+  first = row,
+  expectedScans = 2,
+) {
   let reads = 0,
     closes = 0;
   const c = {
@@ -58,7 +63,7 @@ async function run(next: unknown[], stamp = 1501, first = row) {
     return await choose(c as unknown as db.Connection, request);
   } finally {
     assert.equal(closes, reads);
-    assert.equal(reads, 2);
+    assert.equal(reads, expectedScans);
   }
 }
 test("fast recheck retains a bounded snapshot only while balances, contacts, payload and time match", async (t) => {
@@ -68,20 +73,26 @@ test("fast recheck retains a bounded snapshot only while balances, contacts, pay
     parse.mock.calls.filter((x) => x.arguments[0] === payload).length,
     1,
   );
-  assert.equal((await run([payload, 9001, ...row.slice(2)])).reason, "budget");
   assert.equal(
-    (await run([payload, 9000, 9001, ...row.slice(3)])).reason,
+    (await run([payload, 9001, ...row.slice(2)], 1501, row, 3)).reason,
+    "budget",
+  );
+  assert.equal(
+    (await run([payload, 9000, 9001, ...row.slice(3)], 1501, row, 3)).reason,
     "daily",
   );
-  assert.equal((await run([payload, 9000, 9000, 2, null, null])).reason, "cap");
-  assert.equal((await run(row, 2000)).reason, "window");
+  assert.equal(
+    (await run([payload, 9000, 9000, 2, null, null], 1501, row, 3)).reason,
+    "cap",
+  );
+  assert.equal((await run(row, 2000, row, 3)).reason, "window");
   assert.equal((await run(row, 2500)).reason, "invalid_context");
   await assert.rejects(run(["{", ...row.slice(1)]), SyntaxError);
   assert.match(scanMetrics(), /pp_campaign_scans_total [1-9]/);
 });
 test("even pacing must be recomputed at locked time", async () => {
   const even = [payload.replace('"fast"', '"even"'), 4000, 4000, 0, null, null];
-  assert.equal((await run(even, 1000, even)).reason, "pacing");
+  assert.equal((await run(even, 1000, even, 3)).reason, "pacing");
 });
 test("locked scan can change the winner after row 500 and releases the previous head", async () => {
   const locked: string[] = [];
@@ -127,4 +138,8 @@ test("locked scan can change the winner after row 500 and releases the previous 
   assert.deepEqual(locked, ["500", "501"]);
   assert.equal(scans, 3);
   assert.deepEqual(result.hold, { micros: 900, stamp: 1502 });
+});
+test("a spent optimistic leader with peers requires full ranking on both reads", async () => {
+  const leader = [...row, 2];
+  assert.equal((await run(leader, 1501, leader, 4)).result.fill, true);
 });
