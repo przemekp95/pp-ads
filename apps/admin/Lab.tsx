@@ -7,7 +7,7 @@ import {
   previewXml,
 } from "./labLocale.js";
 import { useEffect, useState } from "react";
-import { Rolls, HlsPlayer } from "./stream/index.js";
+import { Ima, Rolls, HlsPlayer } from "./stream/index.js";
 import "./lab.css";
 
 type Status = {
@@ -36,7 +36,17 @@ type Entry = {
   trace?: string;
   oracle?: Total;
 };
-function Session({ hls, lang }: { hls: boolean; lang: Language }) {
+function Session({
+  hls,
+  lang,
+  ima,
+  xml,
+}: {
+  ima: boolean;
+  xml?: string;
+  hls: boolean;
+  lang: Language;
+}) {
   const en = lang === "en";
   const [events, setEvents] = useState<Entry[]>([]);
   const [playlist, setPlaylist] = useState("");
@@ -87,7 +97,13 @@ function Session({ hls, lang }: { hls: boolean; lang: Language }) {
   }, [hls]);
   return (
     <div className="lab-body">
-      {hls ? <HlsPlayer lab lang={lang} /> : <Rolls lab lang={lang} />}
+      {ima ? (
+        <Ima en={en} xml={xml} />
+      ) : hls ? (
+        <HlsPlayer lab lang={lang} />
+      ) : (
+        <Rolls lab lang={lang} />
+      )}
       <aside aria-label={en ? "Playback diagnostics" : "Diagnostyka seansu"}>
         <dl>
           <dt>Oracle</dt>
@@ -126,8 +142,12 @@ function Session({ hls, lang }: { hls: boolean; lang: Language }) {
         {!events.length && (
           <p>
             {en
-              ? "Pre-roll, mid-roll and post-roll events will appear here."
-              : "Tu zobaczysz zdarzenia pre-roll, mid-roll i post-roll."}
+              ? ima
+                ? "Start an online pre-roll test."
+                : "Pre-roll, mid-roll and post-roll events will appear here."
+              : ima
+                ? "Uruchom test pre-roll online."
+                : "Tu zobaczysz zdarzenia pre-roll, mid-roll i post-roll."}
           </p>
         )}
         <ol aria-live="polite">
@@ -146,12 +166,14 @@ function Session({ hls, lang }: { hls: boolean; lang: Language }) {
 }
 
 export function Lab({
+  ima,
   hls,
   lang,
   change,
 }: {
   hls: boolean;
   lang: Language;
+  ima: boolean;
   change: (lang: Language) => void;
 }) {
   const en = lang === "en";
@@ -210,11 +232,14 @@ export function Lab({
     <div className="lab">
       <div className="lab-top">
         <h1>PP Ads Lab</h1>
-        <a href="#lab" aria-current={!hls ? "page" : undefined}>
+        <a href="#lab" aria-current={!ima && !hls ? "page" : undefined}>
           CSAI
         </a>
-        <a href="#lab-hls" aria-current={hls ? "page" : undefined}>
+        <a href="#lab-hls" aria-current={!ima && hls ? "page" : undefined}>
           SSAI
+        </a>
+        <a href="#lab-ima" aria-current={ima ? "page" : undefined}>
+          Google IMA
         </a>
         <button
           type="button"
@@ -268,7 +293,13 @@ export function Lab({
         <p>{en ? "Checking access…" : "Sprawdzam dostęp…"}</p>
       ) : state === "error" ? null : (
         <>
-          <Session lang={lang} hls={hls} key={String(hls)} />
+          <Session
+            lang={lang}
+            hls={hls && !ima}
+            ima={ima}
+            xml={xml}
+            key={String(hls) + ima}
+          />
           <details className="lab-vast">
             <summary>
               VAST XML ·{" "}
