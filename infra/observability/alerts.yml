@@ -32,3 +32,44 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: 'PPCampaignScanSlow • docs/decisions.md'
+      - alert: PPAdsCheckoutSlow
+        expr: increase(pp_ads_checkout_seconds_count{job="pp-local"}[1m]) - ignoring(le) increase(pp_ads_checkout_seconds_bucket{job="pp-local",le="0.15"}[1m]) > 0
+        for: 30s
+        labels: {severity: ticket}
+        annotations:
+          summary: 'PPAdsCheckoutSlow • infra/observability/outbox.md'
+      - alert: PPAdsCampaignLockSlow
+        expr: increase(pp_ads_campaign_lock_seconds_count{job="pp-local"}[1m]) - ignoring(le) increase(pp_ads_campaign_lock_seconds_bucket{job="pp-local",le="0.15"}[1m]) > 0
+        for: 30s
+        labels: {severity: ticket}
+        annotations:
+          summary: 'PPAdsCampaignLockSlow • infra/observability/outbox.md'
+      - alert: PPStreamFilmSlow
+        expr: increase(pp_stream_film_seconds_count{job="pp-local"}[1m]) - ignoring(le) increase(pp_stream_film_seconds_bucket{job="pp-local",le="0.15"}[1m]) > 0
+        for: 30s
+        labels: {severity: ticket}
+        annotations:
+          summary: 'PPStreamFilmSlow • infra/observability/outbox.md'
+      - alert: PPStreamCacheChurn
+        expr: increase(pp_stream_cache_misses_total{job="pp-local"}[1m]) > 24
+        for: 30s
+        labels: {severity: ticket}
+        annotations:
+          summary: 'PPStreamCacheChurn • infra/observability/outbox.md'
+      - alert: PPOutboxAging
+        expr: pp_outbox_oldest_seconds{job="pp-local"} > 120
+        for: 30s
+        labels: {severity: ticket}
+        annotations:
+          summary: 'PPOutboxAging • infra/observability/outbox.md'
+      - alert: PPAdsReportFailed
+        expr: increase(pp_ads_report_refresh_errors_total{job="pp-local"}[1m]) > 0
+        labels: {severity: ticket}
+        annotations:
+          summary: 'PPAdsReportFailed • docs/async-report.md'
+      - alert: PPAdsCommitSlow
+        expr: increase(pp_ads_commit_seconds_count{job="pp-local"}[1m]) - ignoring(le) increase(pp_ads_commit_seconds_bucket{job="pp-local",le="0.15"}[1m]) > 0
+        for: 30s
+        labels: {severity: ticket}
+        annotations:
+          summary: 'PPAdsCommitSlow • infra/observability/outbox.md'
