@@ -1,3 +1,4 @@
+import { claimSql } from "./event-order.js";
 import { randomUUID } from "node:crypto";
 import type db from "oracledb";
 import { oracleMillis } from "./clock.js";
@@ -57,15 +58,12 @@ async function take(
   return transaction(async (c) => {
     // SKIP LOCKED acquires row locks on fetch. Avoid prefetching work for other workers.
     const { resultSet } = await c.execute<
-      [string, string, string, string, number, string]
-    >(
-      `select event_id,tenant_id,campaign_id,event_type,attempts,status
- from ad_outbox where (status in ('pending','retry') and next_ms<=${oracleMillis})
- or (status='processing' and lease_ms<=${oracleMillis})
- order by case when status='processing' then lease_ms when next_ms=0 then created_ms else next_ms end,created_ms,event_id for update skip locked`,
-      [],
-      { resultSet: true, prefetchRows: 0, fetchArraySize: batchSize },
-    );
+      [string, string, string, string, number, string, number]
+    >(claimSql, [], {
+      resultSet: true,
+      prefetchRows: 0,
+      fetchArraySize: batchSize,
+    });
     if (!resultSet) throw Error("Missing outbox cursor");
     const rows = await resultSet
       .getRows(batchSize)

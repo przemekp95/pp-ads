@@ -1,3 +1,4 @@
+import { readyIndex } from "./event-order.js";
 import { protectEvents } from "./event-integrity.js";
 import type db from "oracledb";
 import { missingObjects } from "./bootstrap.js";
@@ -28,6 +29,7 @@ export async function migrateEvents(c: db.Connection) {
   await create(
     "create index if not exists ad_event_due on ad_outbox(status,next_ms,lease_ms)",
   );
+  await create(readyIndex);
   await create(
     "create index if not exists ad_event_page on ad_outbox(tenant_id,created_ms,event_id)",
   );
@@ -74,7 +76,7 @@ export function startEvents() {
   let timer: NodeJS.Timeout;
   let pending: Promise<void>;
   const tick = () => {
-    pending = observeEventBatch(() => runEventBatch())
+    pending = observeEventBatch(() => runEventBatch({ batchSize: 96 }))
       .then((result) => (result.claimed || result.dead ? 10 : 500))
       .catch(() => {
         console.error("Outbox batch failed");
