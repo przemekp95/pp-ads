@@ -35,7 +35,7 @@ function post(port, path, body) {
         (offset +
           (port === 4321 && exec.scenario.iterationInTest % 2 ? 14321 : port))
       : origin;
-  return http.post(dial + "/api/v1/" + path, body, {
+  const response = http.post(dial + "/api/v1/" + path, body, {
     headers: {
       Host: origin.slice(7),
       Origin: origin,
@@ -44,6 +44,26 @@ function post(port, path, body) {
     timeout: "2s",
     redirects: 0,
   });
+  if (
+    response.status !== 201 ||
+    (path === "decisions" && response.timings.duration > 400)
+  )
+    diagnose(path, response, response.status !== 201 ? "http" : "slow");
+  return response;
+}
+// Never log signed tickets, headers or response bodies.
+function diagnose(path, response, reason) {
+  console.warn(
+    JSON.stringify({
+      reason,
+      path,
+      iteration: exec.scenario.iterationInTest,
+      at: Date.now(),
+      status: response.status,
+      errorCode: response.error_code,
+      durationMs: response.timings.duration,
+    }),
+  );
 }
 // Fail a check instead of losing the iteration to a JSON parsing exception.
 function body(response) {
@@ -71,8 +91,15 @@ export function reserve(placement) {
         typeof ad.campaign === "string" &&
         ad.campaign.length > 0,
     })
-  )
+  ) {
+    if (choice.status === 201)
+      diagnose(
+        "decisions",
+        choice,
+        ad?.fill === false ? "no_fill" : "invalid_response",
+      );
     return;
+  }
   return { ticket, ad };
 }
 export default function () {
