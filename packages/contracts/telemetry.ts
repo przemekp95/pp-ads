@@ -73,7 +73,7 @@ export function telemetry(
           `pp_http_requests_total{service="${service}",status="${i + 1}xx"} ${value}\n`,
         );
       });
-      if (service === "ads" && localMetrics)
+      if (service !== "demo" && localMetrics)
         void localMetrics().then(
           (body) => res.end(body),
           () => res.end(),

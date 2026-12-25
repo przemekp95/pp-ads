@@ -1,3 +1,4 @@
+import { hintMetrics } from "./candidate-hints.js";
 import type db from "oracledb";
 import { rank, type Candidate } from "./rank.js";
 import type {
@@ -43,6 +44,7 @@ export function scanMetrics() {
       `pp_campaign_choices_over_150ms_total ${slow}`,
       `pp_campaign_top_tier_max_rows ${peers}`,
       `pp_campaign_scan_max_rows ${peak}`,
+      hintMetrics(),
     ].join("\n") + "\n"
   );
 }

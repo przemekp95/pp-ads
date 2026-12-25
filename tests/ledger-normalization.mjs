@@ -6,7 +6,7 @@ import { migrateDecisions } from "../apps/api/ads/decisions.ts";
 import { migrateHolds } from "../apps/api/ads/reservations.ts";
 import { migrateLedger } from "../apps/api/ads/ledger.ts";
 
-test("ledger upgrades reject inconsistent history and guard future writes", async () => {
+test("ledger upgrades reject inconsistent history and guard future writes", async (t) => {
   const close = await isolatedOracle();
   try {
     const exec = (sql) => transaction((c) => c.execute(sql));
@@ -36,6 +36,22 @@ test("ledger upgrades reject inconsistent history and guard future writes", asyn
       "update ad_choice set created_at=timestamp '2026-01-01 00:00:00 UTC' where occurrence='archive'",
     );
     await assert.rejects(migrateDecisions(), /Inconsistent ledger/);
+    await t.test(
+      "reject invalid and future cutoffs before marking historical choices",
+      async () => {
+        for (const date of [new Date(NaN), new Date(Date.now() + 86400000)]) {
+          await assert.rejects(migrateDecisions(date), /Invalid ledger start/);
+        }
+        assert.deepEqual(
+          (
+            await exec(
+              "select pre_ledger from ad_choice where occurrence='archive'",
+            )
+          ).rows,
+          [[0]],
+        );
+      },
+    );
     await migrateDecisions(new Date("2026-01-02T00:00:00Z"));
     await assert.rejects(exec(hold.replace("'o'", "'archive'")), /ORA-20061/);
     await assert.rejects(
@@ -46,6 +62,40 @@ test("ledger upgrades reject inconsistent history and guard future writes", asyn
           .replace("'selected')", "'selected',1)"),
       ),
       /ORA-20063/,
+    );
+    await t.test(
+      "resume missing foreign key without reclassifying history",
+      async () => {
+        await exec("alter table ad_hold drop constraint ad_final_ref");
+        await migrateDecisions();
+        assert.deepEqual(
+          (
+            await exec(
+              "select status,validated from user_constraints where constraint_name='AD_FINAL_REF'",
+            )
+          ).rows,
+          [["ENABLED", "VALIDATED"]],
+        );
+        assert.deepEqual(
+          (
+            await exec(
+              "select pre_ledger from ad_choice where occurrence='archive'",
+            )
+          ).rows,
+          [[1]],
+        );
+      },
+    );
+    await t.test(
+      "reject a disabled guard even with all constraints present",
+      async () => {
+        await exec("alter trigger ad_choice_guard disable");
+        try {
+          await assert.rejects(migrateDecisions(), /Ledger guards unavailable/);
+        } finally {
+          await exec("alter trigger ad_choice_guard enable");
+        }
+      },
     );
     await migrateDecisions();
     const empty = choice

@@ -1,3 +1,4 @@
+import { groupConfirm } from "./settlement-group.js";
 import { enforceLedger } from "./ledger-integrity.js";
 import { oracleMillis } from "./clock.js";
 import { migrateBalances } from "./balances.js";
@@ -16,7 +17,7 @@ import {
 import db from "oracledb";
 import type { Result, Signed } from "../../../packages/contracts/break.js";
 import { verify } from "../../../packages/contracts/sign.js";
-import { transaction, withConnection } from "./db.js";
+import { commit, transaction, withConnection } from "./db.js";
 import { choose, reserve, migrateHolds } from "./reservations.js";
 
 export function migrateDecisions(ledgerStart?: Date) {
@@ -70,6 +71,27 @@ async function replay(
 export class Decisions {
   private settle(signed: Signed, target?: FinalState) {
     const { occurrence } = authenticate(signed);
+    if (target === "spent" && process.env.PP_GROUP_CONFIRM === "1") {
+      return withConnection(async (c) => {
+        const prior = await replay(c, signed, target);
+        if (!prior?.result.fill) throw new NotFoundException();
+        const campaign = prior.result.campaign;
+        if (prior.duplicate)
+          return { result: await receipt(c, campaign, occurrence, true) };
+        return { campaign };
+      }).then(async (data) => {
+        if (data.result) return data.result;
+        const campaign = data.campaign;
+        const duplicate = await groupConfirm(
+          withConnection,
+          campaign,
+          occurrence,
+        );
+        return withConnection((c) =>
+          receipt(c, campaign, occurrence, duplicate),
+        );
+      });
+    }
     return withConnection(async (c) => {
       const prior = await replay(c, signed, target);
       if (!prior?.result.fill) throw new NotFoundException();
@@ -84,7 +106,7 @@ export class Decisions {
       );
       // Release the campaign before reading history. If the read fails, the
       // same occurrence replays the committed result without charging again.
-      await c.commit();
+      await commit(c);
       return receipt(c, saved.campaign, occurrence, duplicate);
     });
   }

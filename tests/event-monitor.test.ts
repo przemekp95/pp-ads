@@ -30,10 +30,11 @@ test("worker metrics separate live depth, attempts and failures without leaking 
     }),
     error,
   );
-  const samples = await eventMetrics(async () => [7, 2, 3, 4, 91]);
+  const samples = await eventMetrics(async () => [7, 2, 3, 4, 91, 135]);
   assert.match(samples, /pp_outbox_pending 7\n/);
   assert.match(samples, /pp_outbox_dead 4\n/);
   assert.match(samples, /pp_outbox_due_seconds 91\n/);
+  assert.match(samples, /pp_outbox_oldest_seconds 135\n/);
   for (const key of [
     "acked",
     "retried",
