@@ -174,3 +174,5 @@ export function startReporting(
     await pending;
   };
 }
+
+export { migrateRollups, refreshRollups, rollupWindow } from "./rollups.js";
