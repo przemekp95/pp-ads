@@ -93,7 +93,7 @@ select t.label,nvl(e.total_waits,0),nvl(e.time_waited_micro,0),
     return total, done, counters, int(commits)
 
 
-def main():
+def parse_run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("rate", choices=[500, 550, 600], type=int)
@@ -104,48 +104,95 @@ def main():
     args = parser.parse_args()
     if os.getenv("PP_STEADY") != "dual-local" or (not args.seconds and args.rate != 500):
         parser.error("requires PP_STEADY=dual-local, burst uses 500")
-    profile = [args.rate, args.seconds]
-    reference = None
-    io = os.getenv("PP_NESS_IO") or "default"
     storage = "tmpfs" if RAM else "external"
     vus = (320 if RAM else 96) if args.seconds else 500
-    build = os.getenv("PP_STEADY_BUILD") or "local"
+    config = dict(profile=[args.rate, args.seconds], storage=storage, vus=vus,
+                  io=os.getenv("PP_NESS_IO") or "default",
+                  build=os.getenv("PP_STEADY_BUILD") or "local")
     source = args.baseline or args.previous
-    if source:
-        old = json.loads(source.read_text())
-        if (old.get("storage") != storage or old.get("vus") != vus or
-                old.get("build") != build or old["profile"] != profile or old.get("io") != io):
-            parser.error("use the same workload, storage and Oracle IO mode")
-        if args.baseline:
-            if old["errors"] or not (source.parent / "passed").is_file():
-                parser.error("baseline must pass load, plans and audit")
-            reference = old["decision_ms"]["p(95)"]
-    summary = args.output / "k6.json"
-    total, before, initial, commits_before = snapshot()
-    if total != before:
+    if not source:
+        return args, config, None, None
+    old = json.loads(source.read_text())
+    if any(old.get(key) != value for key, value in config.items()):
+        parser.error("use the same workload, storage and Oracle IO mode")
+    if args.previous:
+        return args, config, old, None
+    if old["errors"] or not (source.parent / "passed").is_file():
+        parser.error("baseline must pass load, plans and audit")
+    return args, config, old, old["decision_ms"]["p(95)"]
+
+
+def run_k6(args, vus):
+    command = ["k6", "run", "--no-usage-report", "-q", "--summary-export",
+               str(args.output / "k6.json"), str(HERE / "steady.js")]
+    env = dict(os.environ, PP_STEADY_VUS=str(vus), RATE=str(args.rate),
+               SECONDS_TEST=str(args.seconds), PP_WINDOW="10s")
+    with (args.output / "run.log").open("w") as log:
+        try:
+            proc = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT,
+                                  env=env, timeout=args.seconds + 90)
+        except subprocess.TimeoutExpired:
+            return ["k6 timeout"]
+        except OSError as exc:
+            print(exc, file=log)
+            return ["k6 launch failed"]
+    return [f"k6 exit {proc.returncode}"] if proc.returncode else []
+
+
+def read_metrics(path, errors):
+    try:
+        metrics = json.loads(path.read_text())["metrics"]
+        if not isinstance(metrics, dict):
+            raise ValueError
+        return metrics
+    except FileNotFoundError:
+        errors.append("k6 summary missing")
+    except OSError:
+        errors.append("k6 summary unreadable")
+    except (ValueError, KeyError, TypeError):
+        errors.append("k6 summary invalid")
+    return {}
+
+
+def make_report(config, initial, final, start, elapsed, errors, reference, old, metrics):
+    _, before, first_waits, first_commits = initial
+    total, done, last_waits, last_commits = final
+    rate, seconds = config["profile"]
+    if metrics:
+        try:
+            errors.extend(assess(metrics, rate * (seconds or 1), done - before, reference, not seconds))
+        except (TypeError, AttributeError):
+            errors.append("k6 summary invalid")
+    elif not errors:
+        errors.append("k6 summary invalid")
+    if total != done:
+        errors.append("backlog")
+    keys = ("decision_ms", "confirmed", "deduped", "dropped_iterations", "http_req_failed")
+    report = dict(config, start=start, elapsed=elapsed, events=done-before,
+                  user_commits=commit_delta(first_commits, last_commits),
+                  oracle_waits=wait_delta(first_waits, last_waits), pending=total-done,
+                  errors=errors, baseline_p95=reference, **{k: metrics.get(k) for k in keys})
+    if old is not None:
+        try:
+            report["delta"] = comparison(old, report)
+        except (KeyError, TypeError):
+            errors.append("comparison unavailable")
+    return report
+
+
+def main():
+    args, config, old, reference = parse_run()
+    initial = snapshot()
+    if initial[0] != initial[1]:
         raise SystemExit("fixture backlog")
     args.output.mkdir(mode=0o700)
     start = time.time()
     begin = time.monotonic()
-    with (args.output / "run.log").open("w") as log:
-        proc = subprocess.run(["k6", "run", "--no-usage-report", "-q", "--summary-export",
-            str(summary), str(HERE / "steady.js")], stdout=log, stderr=subprocess.STDOUT,
-            env=dict(os.environ, PP_STEADY_VUS=str(vus), RATE=str(args.rate), SECONDS_TEST=str(args.seconds), PP_WINDOW="10s"),
-            timeout=args.seconds + 90)
+    errors = run_k6(args, config["vus"])
     elapsed = time.monotonic() - begin
-    total, done, final, commits_after = snapshot()
-    m = json.loads(summary.read_text())["metrics"]
-    errors = assess(m, args.rate * (args.seconds or 1), done - before, reference, not args.seconds)
-    if total != done:
-        errors.append("backlog")
-    if proc.returncode:
-        errors.append("k6 exit " + str(proc.returncode))
-    report = dict(profile=profile, storage=storage, vus=vus, build=build, io=io, start=start, elapsed=elapsed, events=done-before,
-                  user_commits=commit_delta(commits_before, commits_after),
-                  oracle_waits=wait_delta(initial, final), pending=total-done, errors=errors, baseline_p95=reference,
-                  **{k:m.get(k) for k in ("decision_ms", "confirmed", "deduped", "dropped_iterations", "http_req_failed")})
-    if source:
-        report["delta"] = comparison(old, report)
+    final = snapshot()
+    metrics = read_metrics(args.output / "k6.json", errors)
+    report = make_report(config, initial, final, start, elapsed, errors, reference, old, metrics)
     data = json.dumps(report, indent=2)
     (args.output / "report.json").write_text(data + "\n")
     print(data)
