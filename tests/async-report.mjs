@@ -189,6 +189,33 @@ try {
   const cleared = await transaction((c) => readReport(c, "empty"));
   assert.equal(cleared.freshness, "fresh");
   assert.equal(cleared.holds, 0);
+  await transaction(async (c) => {
+    await c.execute("create table publish_attempts(n number)");
+    await c.execute(
+      "create trigger count_publish before update on ad_report begin insert into publish_attempts values (1); end;",
+    );
+    for (let i = 0; i < 17; i++) {
+      const id = "batch" + i;
+      await c.execute("insert into house_campaign(id) values (:id)", { id });
+      await c.execute("insert into ad_balance(campaign_id) values (:id)", {
+        id,
+      });
+      await markReportDirty(c, id);
+    }
+  });
+  const published = () =>
+    transaction(
+      async (c) =>
+        (
+          await c.execute(
+            "select count(*),sum(holds), max((select count(*) from publish_attempts)) from ad_report where campaign_id like 'batch%' and revision>0",
+          )
+        ).rows[0],
+    );
+  await refreshReports();
+  assert.deepEqual(await published(), [16, 0, 1]);
+  await refreshReports();
+  assert.deepEqual(await published(), [17, 0, 2]);
   console.log("Oracle async report OK");
 } finally {
   await close();

@@ -54,26 +54,26 @@ export async function refreshReports() {
     // Publish the transactional projection at the same SCN as the revision.
     // Missing balance rows must remain pending/stale until startup rebuilds them.
     await c.execute(`declare
-   processed pls_integer:=0;
- begin
-   for job in (
+   cursor jobs is
      select r.campaign_id from ad_report r join ad_report_signal q on q.campaign_id=r.campaign_id
      where q.revision>r.revision and exists (select 1 from ad_balance b where b.campaign_id=r.campaign_id)
      order by r.generated_at nulls first,r.campaign_id
-     for update of r.revision skip locked
-   ) loop
-     update ad_report r set
-       (revision,generated_at,holds,finalized,settlements,matched,spent_count,debit,expected,mismatches)=(
-       select q.revision,sys_extract_utc(systimestamp),
-         b.hold_count,b.final_count,b.settlement_count,b.matched_count,
-         b.spent_count,b.debit_micros,b.spent_micros,b.mismatches
-       from ad_report_signal q join ad_balance b on b.campaign_id=q.campaign_id
-       where q.campaign_id=job.campaign_id
-     ) where r.campaign_id=job.campaign_id
-       and exists (select 1 from ad_balance b where b.campaign_id=r.campaign_id);
-     processed:=processed+1;
-     exit when processed=16;
-   end loop;
+     for update of r.revision skip locked;
+   ids sys.odcivarchar2list;
+ begin
+   open jobs;
+   fetch jobs bulk collect into ids limit 16;
+   close jobs;
+   if ids.count=0 then return; end if;
+   merge into ad_report r using (
+     select q.campaign_id,q.revision,b.hold_count,b.final_count,b.settlement_count,b.matched_count,
+       b.spent_count,b.debit_micros,b.spent_micros,b.mismatches
+     from table(ids) j join ad_report_signal q on q.campaign_id=j.column_value
+     join ad_balance b on b.campaign_id=q.campaign_id
+   ) t on (r.campaign_id=t.campaign_id)
+   when matched then update set r.revision=t.revision,r.generated_at=sys_extract_utc(systimestamp),
+     r.holds=t.hold_count,r.finalized=t.final_count,r.settlements=t.settlement_count,r.matched=t.matched_count,
+     r.spent_count=t.spent_count,r.debit=t.debit_micros,r.expected=t.spent_micros,r.mismatches=t.mismatches;
  end;`);
   });
 }
