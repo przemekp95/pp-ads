@@ -4,10 +4,25 @@ import { BreakIssuer } from "./break.js";
 import { Controller, Get, Module, NotFoundException } from "@nestjs/common";
 import db from "oracledb";
 import { film } from "../../../packages/contracts/index.js";
+import { duration } from "../../../packages/contracts/duration.js";
+const filmDuration = duration("pp_stream_film");
+let hits = 0,
+  misses = 0;
+export async function streamMetrics() {
+  return (
+    `pp_stream_cache_hits_total ${hits}\npp_stream_cache_misses_total ${misses}\n` +
+    filmDuration.text()
+  );
+}
 let streamPool: Promise<db.Pool> | undefined;
+// Single public demo film, independent of viewer and session. Count the
+// five seconds from checkout start so slow reads cannot extend freshness.
+let cachedFilm:
+  { expires: number; read: Promise<ReturnType<typeof film>> } | undefined;
 export async function closeStreamPool() {
   await (await streamPool)?.close(5);
   streamPool = undefined;
+  cachedFilm = undefined;
 }
 async function connection() {
   streamPool ??= db
@@ -39,7 +54,25 @@ export async function streamHealth() {
 }
 @Controller("api/stream")
 class Catalog {
-  @Get("film") async current() {
+  @Get("film") current() {
+    return filmDuration.measure(() => this.lookup());
+  }
+  private lookup() {
+    const now = performance.now();
+    if (cachedFilm && now < cachedFilm.expires) {
+      hits++;
+      return cachedFilm.read;
+    }
+    misses++;
+    const read = this.load().catch((error) => {
+      if (cachedFilm?.read === read) cachedFilm = undefined;
+      throw error;
+    });
+    cachedFilm = { expires: now + 5000, read };
+    return read;
+  }
+
+  private async load() {
     const c = await connection();
     try {
       const row = (

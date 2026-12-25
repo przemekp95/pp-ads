@@ -1,3 +1,9 @@
+import {
+  checkout,
+  campaignLock,
+  reportDuration,
+  commitTime,
+} from "./metrics.js";
 import { randomBytes } from "node:crypto";
 import { oracleMillis } from "./clock.js";
 import { withConnection } from "./db.js";
@@ -49,7 +55,7 @@ export async function observeEventBatch<T extends Batch>(
   }
 }
 
-type Snapshot = [number, number, number, number, number];
+type Snapshot = [number, number, number, number, number, number];
 async function snapshot() {
   return withConnection(async (c) => {
     const result = await c.execute<Snapshot>(`select
@@ -59,7 +65,8 @@ async function snapshot() {
   count(case when status='dead' then 1 end),
   greatest(0,nvl(floor((${oracleMillis}-min(case
     when status='processing' then lease_ms
-    when status in ('pending','retry') then greatest(created_ms,next_ms) end))/1000),0))
+    when status in ('pending','retry') then greatest(created_ms,next_ms) end))/1000),0)),
+  greatest(0,nvl(floor((${oracleMillis}-min(case when status!='dead' then created_ms end))/1000),0))
  from ad_outbox where status in ('pending','retry','processing','dead')`);
     if (!result.rows?.length) throw Error("No outbox snapshot");
     return result.rows[0];
@@ -79,10 +86,18 @@ export async function eventMetrics(read: () => Promise<Snapshot> = snapshot) {
       "processing",
       "dead",
       "due_seconds",
+      "oldest_seconds",
     ].entries())
       lines.push(`pp_outbox_${key} ${values[i]}`);
   } catch {
     lines.push("pp_outbox_snapshot_ok 0");
   }
-  return lines.join("\n") + "\n";
+  return (
+    lines.join("\n") +
+    "\n" +
+    checkout.text() +
+    commitTime.text() +
+    campaignLock.text() +
+    reportDuration.text()
+  );
 }

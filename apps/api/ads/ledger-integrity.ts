@@ -33,9 +33,9 @@ before insert or update on ad_settlement for each row
 declare ok number;
 begin
  if updating then raise_application_error(-20062,'Immutable settlement'); end if;
- select count(*) into ok from ad_hold where occurrence=:new.occurrence
+ select /*+ index(h ad_hold_verify) */ 1 into ok from ad_hold h where h.occurrence=:new.occurrence
  and state=:new.result_state and :new.debit_micros=case state when 'spent' then micros else 0 end;
- if ok<>1 then raise_application_error(-20062,'Invalid settlement'); end if;
+exception when no_data_found then raise_application_error(-20062,'Invalid settlement');
 end;`;
 
 // Reverse FKs close both gaps at commit while allowing choice → hold and
@@ -64,17 +64,29 @@ export async function enforceLedger(c: db.Connection, ledgerStart?: Date) {
  ('AD_FILL_REF','AD_FINAL_REF','AD_CHOICE_SHAPE') and status='ENABLED' and validated='VALIDATED'`);
   const keys = new Set(metadata.rows?.map(([key]) => key.toLowerCase()));
   if (keys.size !== 6) {
-    if (!keys.has("pre_ledger"))
-      await c.execute(
-        "alter table ad_choice add (pre_ledger number(1) invisible default 0 not null check(pre_ledger in (0,1)))",
-      );
-    // Only an offline upgrade may pass the independently verified start of
-    // accounting. Never infer it from the first remaining hold or import time.
-    if (ledgerStart && !keys.has("fill_ref")) {
-      if (!(ledgerStart.getTime() < Date.now()))
-        throw Error("Invalid ledger start");
-      await c.execute(
-        `update ad_choice a set pre_ledger=1
+    await prepareLegacyChoices(c, keys, ledgerStart);
+    await validateLedgerHistory(c);
+    await addLedgerConstraints(c, keys);
+  }
+  await ensureLedgerGuards(c);
+}
+
+async function prepareLegacyChoices(
+  c: db.Connection,
+  keys: ReadonlySet<string>,
+  ledgerStart?: Date,
+) {
+  if (!keys.has("pre_ledger"))
+    await c.execute(
+      "alter table ad_choice add (pre_ledger number(1) invisible default 0 not null check(pre_ledger in (0,1)))",
+    );
+  // Only an offline upgrade may pass the independently verified start of
+  // accounting. Never infer it from the first remaining hold or import time.
+  if (ledgerStart && !keys.has("fill_ref")) {
+    if (!(ledgerStart.getTime() < Date.now()))
+      throw Error("Invalid ledger start");
+    await c.execute(
+      `update ad_choice a set pre_ledger=1
  where created_at < to_timestamp_tz(:startUtc,'YYYY-MM-DD"T"HH24:MI:SS.FF3TZH:TZM')
  and reason='selected' and pre_ledger=0
  and not exists(select 1 from ad_hold h where h.occurrence=a.occurrence)
@@ -83,11 +95,14 @@ export async function enforceLedger(c: db.Connection, ledgerStart?: Date) {
  and r.version=json_value(a.outcome,'$.version' returning number)
  and r.spot_id is not null and json_equal(a.outcome,json_object('fill' value 'true' format json,
  'campaign' value r.campaign_id,'version' value r.version,'spot' value r.spot_id)))`,
-        { startUtc: ledgerStart.toISOString().replace("Z", "+00:00") },
-      );
-    }
-    const invalid =
-      await c.execute(`select 1 from ad_choice a left join ad_hold h on a.occurrence=h.occurrence
+      { startUtc: ledgerStart.toISOString().replace("Z", "+00:00") },
+    );
+  }
+}
+
+async function validateLedgerHistory(c: db.Connection) {
+  const invalid =
+    await c.execute(`select 1 from ad_choice a left join ad_hold h on a.occurrence=h.occurrence
  left join house_revision r on r.campaign_id=h.campaign_id and r.version=h.version
  left join ad_settlement s on s.occurrence=h.occurrence
  where case when a.outcome is json strict with unique keys and
@@ -95,23 +110,34 @@ export async function enforceLedger(c: db.Connection, ledgerStart?: Date) {
  (${matches("h")} and ((h.state='held' and s.occurrence is null) or
  (s.result_state=h.state and s.debit_micros=case h.state when 'spent' then h.micros else 0 end)))) then 1 else 0 end=0
  fetch first 1 row only`);
-    if (invalid.rows?.length) throw Error("Inconsistent ledger history");
-    if (!keys.has("ad_choice_shape"))
-      await c.execute(`alter table ad_choice add constraint ad_choice_shape check
+  if (invalid.rows?.length) throw Error("Inconsistent ledger history");
+}
+
+async function addLedgerConstraints(
+  c: db.Connection,
+  keys: ReadonlySet<string>,
+) {
+  if (!keys.has("ad_choice_shape"))
+    await c.execute(`alter table ad_choice add constraint ad_choice_shape check
  (outcome is json strict with unique keys and (json_equal(outcome,'{"fill":false}') or nvl(json_value(outcome,'$.fill'),'missing')='true'))`);
-    for (const [table, column, expression, parent] of guards) {
-      if (!keys.has(column))
-        await c.execute(
-          `alter table ${table} add (${column} invisible generated always as (${expression}) virtual)`,
-        );
-      if (!keys.has(`ad_${column}`))
-        await c.execute(
-          `alter table ${table} add constraint ad_${column} foreign key (${column}) references ${parent}(occurrence) deferrable initially deferred`,
-        );
-    }
+  for (const [table, column, expression, parent] of guards) {
+    if (!keys.has(column))
+      await c.execute(
+        `alter table ${table} add (${column} invisible generated always as (${expression}) virtual)`,
+      );
+    if (!keys.has(`ad_${column}`))
+      await c.execute(
+        `alter table ${table} add constraint ad_${column} foreign key (${column}) references ${parent}(occurrence) deferrable initially deferred`,
+      );
   }
+}
+
+async function ensureLedgerGuards(c: db.Connection) {
   const create = await missingObjects(c);
   await create(holdGuard);
+  await create(
+    "create index if not exists ad_hold_verify on ad_hold(occurrence,state,micros) initrans 16 pctfree 20",
+  );
   await create(settlementGuard);
   await create(`create trigger if not exists ad_choice_guard before insert or update on ad_choice for each row
 begin if updating or :new.pre_ledger<>0 then raise_application_error(-20063,'Immutable choice'); end if; end;`);

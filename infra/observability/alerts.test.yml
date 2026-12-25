@@ -91,3 +91,127 @@ tests:
       - eval_time: 105s
         alertname: PPCampaignScanSlow
         exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'pp_ads_checkout_seconds_count{job="pp-local"}'
+        values: '0+15x4 60x7'
+      - series: 'pp_ads_checkout_seconds_bucket{job="pp-local",le="0.15"}'
+        values: '0+10x4 40x7'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PPAdsCheckoutSlow
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: PPAdsCheckoutSlow
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: ticket}
+            exp_annotations:
+              summary: 'PPAdsCheckoutSlow • infra/observability/outbox.md'
+      - eval_time: 150s
+        alertname: PPAdsCheckoutSlow
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'pp_ads_campaign_lock_seconds_count{job="pp-local"}'
+        values: '0+15x4 60x7'
+      - series: 'pp_ads_campaign_lock_seconds_bucket{job="pp-local",le="0.15"}'
+        values: '0+10x4 40x7'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PPAdsCampaignLockSlow
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: PPAdsCampaignLockSlow
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: ticket}
+            exp_annotations:
+              summary: 'PPAdsCampaignLockSlow • infra/observability/outbox.md'
+      - eval_time: 150s
+        alertname: PPAdsCampaignLockSlow
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'pp_stream_film_seconds_count{job="pp-local"}'
+        values: '0+15x4 60x7'
+      - series: 'pp_stream_film_seconds_bucket{job="pp-local",le="0.15"}'
+        values: '0+10x4 40x7'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PPStreamFilmSlow
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: PPStreamFilmSlow
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: ticket}
+            exp_annotations:
+              summary: 'PPStreamFilmSlow • infra/observability/outbox.md'
+      - eval_time: 150s
+        alertname: PPStreamFilmSlow
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'pp_stream_cache_misses_total{job="pp-local"}'
+        values: '0+15x4 60x7'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PPStreamCacheChurn
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: PPStreamCacheChurn
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: ticket}
+            exp_annotations:
+              summary: 'PPStreamCacheChurn • infra/observability/outbox.md'
+      - eval_time: 150s
+        alertname: PPStreamCacheChurn
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'pp_outbox_oldest_seconds{job="pp-local"}'
+        values: '120 121x4 0x6'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PPOutboxAging
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: PPOutboxAging
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: ticket}
+            exp_annotations:
+              summary: 'PPOutboxAging • infra/observability/outbox.md'
+      - eval_time: 150s
+        alertname: PPOutboxAging
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'pp_ads_report_refresh_errors_total{job="pp-local"}'
+        values: '0 1x10'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PPAdsReportFailed
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: ticket}
+            exp_annotations:
+              summary: 'PPAdsReportFailed • docs/async-report.md'
+      - eval_time: 120s
+        alertname: PPAdsReportFailed
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'pp_ads_commit_seconds_count{job="pp-local"}'
+        values: '0+15x4 60x7'
+      - series: 'pp_ads_commit_seconds_bucket{job="pp-local",le="0.15"}'
+        values: '0+10x4 40x7'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PPAdsCommitSlow
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: PPAdsCommitSlow
+        exp_alerts:
+          - exp_labels: {job: pp-local, severity: ticket}
+            exp_annotations:
+              summary: 'PPAdsCommitSlow • infra/observability/outbox.md'
+      - eval_time: 150s
+        alertname: PPAdsCommitSlow
+        exp_alerts: []

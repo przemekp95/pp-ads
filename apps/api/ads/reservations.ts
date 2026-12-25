@@ -1,3 +1,10 @@
+import { localPool } from "./pools.js";
+import {
+  hintKey,
+  lookupHint,
+  discardHint,
+  rememberHint,
+} from "./candidate-hints.js";
 import { housePayload } from "./house-row.js";
 import { migrateEvents } from "./events.js";
 import { missingObjects } from "./bootstrap.js";
@@ -92,9 +99,10 @@ async function candidates(
   cache: Recheck,
   topOnly = true,
 ): ReturnType<typeof scanCandidates> {
+  const pool = localPool(context.session);
   const match = `from house_campaign h join house_revision r on r.campaign_id=h.id and r.version=h.version
  where r.status='running' and r.publisher=:publisher and r.content=:content
- and r.category=:category and r.placement=:placement`;
+ and r.category=:category and r.placement=:placement ${pool === undefined ? "" : "and substr(h.id,-2)=:pool"}`;
   const eligible = topOnly
     ? `select pick.id,pick.version,rev.spot_id,rev.start_ms,rev.end_ms,rev.pace,rev.priority,rev.budget,rev.daily,rev.cpm,rev.cap,pick.peers,
  (select /*+ leading(r h) index_desc(r house_target_rank) use_nl(h) index(h house_head_version) */ r.budget
@@ -117,7 +125,7 @@ async function candidates(
   const { resultSet } = await c.execute<Row>(
     `with eligible as (${eligible}
  ), totals as (
- select /*+ leading(e a) use_nl(a) index(a ad_hold_balance) */ a.campaign_id,sum(a.micros) used_total,
+ select /*+ leading(e a) use_nl(a) index(a ad_hold_balance) no_merge(e) */ a.campaign_id,sum(a.micros) used_total,
  sum(case when a.day_key=:today then a.micros else 0 end) used_day
  from ad_hold a join eligible e on e.id=a.campaign_id where ${held} group by a.campaign_id)
  select nvl(t.used_total,0)+nvl(l.spent_micros,0),nvl(t.used_day,0)+nvl(d.spent_micros,0),
@@ -132,6 +140,7 @@ async function candidates(
       today: businessDay(now),
       ...(topOnly ? { instant: now, occ: context.occurrence } : {}),
       sid: context.session,
+      ...(pool === undefined ? {} : { pool: String(pool).padStart(2, "0") }),
       cutoff: now - 86400000,
       stamp: now,
       publisher: context.publisher,
@@ -183,16 +192,43 @@ async function chooseLocked(
   if (!initial.outBinds) throw Error("Missing database clock");
   let stamp = initial.outBinds.stamp;
   const cache: Recheck = {};
-  let selected = await candidates(c, context, stamp, cache);
-  // The same head serializes budget and contact changes. Never hold two heads.
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const key = context.expires > stamp ? hintKey(context) : undefined;
+  let predicted = key && lookupHint(key, stamp);
+  let id = predicted;
+  // A stale prediction must not consume any of the normal three attempts.
+  for (let attempts = 0; attempts < 3;) {
+    if (!id) {
+      const initialChoice = await candidates(c, context, stamp, cache);
+      if (!initialChoice.result.fill) return initialChoice;
+      id = initialChoice.result.campaign;
+    }
+    try {
+      stamp = await lockedTime(c, id, 1);
+    } catch (error) {
+      // A predicted row can disappear or be busy even when the real winner isn't.
+      if (
+        !predicted ||
+        !key ||
+        ![1403, 30006, 54].includes((error as db.DBError).errorNum ?? 0)
+      )
+        throw error;
+      discardHint(key, id);
+      await c.execute("rollback to before_head");
+      stamp = await databaseTime(c);
+      id = predicted = undefined;
+      continue;
+    }
+    const selected = await candidates(c, context, stamp, cache);
+    if (selected.result.fill && selected.result.campaign === id) {
+      if (key) rememberHint(key, id, stamp);
+      return selected;
+    }
+    if (predicted && key) discardHint(key, id);
+    else attempts++;
     if (!selected.result.fill) return selected;
-    const id = selected.result.campaign;
-    stamp = await lockedTime(c, id, 1);
-    selected = await candidates(c, context, stamp, cache);
-    if (!selected.result.fill) return selected;
-    if (selected.result.campaign === id) return selected;
     await c.execute("rollback to before_head");
+    predicted = undefined;
+    id = selected.result.campaign;
   }
   return { result: { fill: false }, reason: "contention" };
 }

@@ -88,6 +88,14 @@ end;`;
 
 export async function migrateBalances(c: db.Connection) {
   const create = await missingObjects(c);
+  await ensureBalanceTables(c, create);
+  await ensureBalanceTriggers(c, create);
+  await reconcileBalances(c);
+}
+
+type Create = Awaited<ReturnType<typeof missingObjects>>;
+
+async function ensureBalanceTables(c: db.Connection, create: Create) {
   const counters = `hold_count number default 0 not null,final_count number default 0 not null,
  settlement_count number default 0 not null,matched_count number default 0 not null`;
   await create(`create table if not exists ad_balance(
@@ -110,6 +118,9 @@ export async function migrateBalances(c: db.Connection) {
       if ((error as { errorNum?: number }).errorNum !== 1430) throw error;
     }
   }
+}
+
+async function ensureBalanceTriggers(c: db.Connection, create: Create) {
   const legacy = await c.execute<
     [string]
   >(`select trigger_name from user_triggers t
@@ -139,6 +150,9 @@ export async function migrateBalances(c: db.Connection) {
     );
     throw Error("Balance triggers unavailable " + JSON.stringify(errors.rows));
   }
+}
+
+async function reconcileBalances(c: db.Connection) {
   // Detect incomplete restores in a single consistent snapshot. Normal pod
   // restarts never take the rebuild lock when the projections match.
   const totals = `select h.campaign_id,count(case when h.state='spent' then 1 end) spent_count,
