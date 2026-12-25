@@ -12,6 +12,7 @@ import {
   AdClient,
   StreamModule,
   streamHealth,
+  streamMetrics,
   prepareStream,
 } from "./stream/index.js";
 import {
@@ -136,7 +137,9 @@ export async function createHttp(
       next();
     },
   );
-  app.use(telemetry(mode, pod, eventMetrics));
+  app.use(
+    telemetry(mode, pod, mode === "stream" ? streamMetrics : eventMetrics),
+  );
   app.use(
     "/api/v1",
     (
