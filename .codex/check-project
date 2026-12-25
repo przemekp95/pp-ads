@@ -11,10 +11,11 @@ bash -n tests/load/d15/kube-settle.sh
 bash -n tests/load/d15/test-capacity.sh
 bash -n tests/load/d15/prepare-settlement.sh
 bash -n tests/load/d15/endurance.sh
+bash -n tests/load/d15/steady.sh
 gitleaks git --redact --no-banner --log-opts="HEAD" .
 gitleaks git --redact --no-banner --staged .
 python3 -B ./.codex/check-adrs.py
-(cd tests/load/d15 && python3 -B -m unittest test_endurance test_kube_steps test_high_steps test_soak_capture test_settle_jmx)
+(cd tests/load/d15 && python3 -B -m unittest test_endurance test_kube_steps test_high_steps test_soak_capture test_settle_jmx test_steady)
 node --test tests/hls-receipts.test.mjs infra/tempo/*.test.mjs
 node --test tests/load/d15/confirm.test.mjs tests/load/d15/oracle-probe.test.mjs
 ./.codex/audit-dependencies
