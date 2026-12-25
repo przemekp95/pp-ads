@@ -12,7 +12,7 @@ bash tests/load/d15/steady.sh .local/first 500 60
 bash tests/load/d15/steady.sh .local/next 500 60 --baseline .local/first/report.json
 ```
 
-Każde uruchomienie tworzy nową bazę, dwie repliki Ads, jedną Stream i trzy kampanie syntetyczne. Skrypt montuje bieżący katalog dist tylko do odczytu. Nie kompiluj w trakcie testu. Używa oddzielnych haseł, portów dostępnych na loopback i tmpfs do 24 GiB. Baza i jej pliki mają łącznie limit 29 GiB bez swapu. Przy braku pamięci skrypt przerywa start. Po zatrzymaniu kontenera dane znikają. Wyniki tmpfs nie mierzą trwałości NVMe. Generator rezerwuje 320 użytkowników dla stałego tempa. Profil jednoczesny zachowuje 500. Po zakończeniu zatrzymuje utworzone kontenery i usuwa sieć. Nie wykonuj skryptów steady-space.sql ani steady-seed.sql na innych bazach. PP_NESS_IO=direct włącza SETALL w tej instancji. Bez zmiennej obowiązuje konfiguracja obrazu. Nie porównuj różnych trybów, zasobów ani wersji środowiska jako jednego eksperymentu.
+Każde uruchomienie tworzy nową bazę, dwie repliki Ads, jedną Stream i trzy kampanie syntetyczne. Skrypt używa oddzielnych haseł, portów dostępnych na loopback i tmpfs do 24 GiB. Baza i jej pliki mają łącznie limit 29 GiB bez swapu. Przy braku pamięci skrypt przerywa start. Po zatrzymaniu kontenera dane znikają. Wyniki tmpfs nie mierzą trwałości NVMe. Po zakończeniu skrypt zatrzymuje utworzone kontenery i usuwa sieć. Nie wykonuj skryptów steady-space.sql ani steady-seed.sql na innych bazach. PP_NESS_IO=direct włącza SETALL w tej instancji. Bez zmiennej obowiązuje konfiguracja obrazu. Nie porównuj różnych trybów, zasobów ani wersji środowiska jako jednego eksperymentu.
 
 | Argumenty końcowe | Próba |
 | --- | --- |
@@ -21,6 +21,16 @@ Każde uruchomienie tworzy nową bazę, dwie repliki Ads, jedną Stream i trzy k
 | 600 60 | 600 cykli/s i 1800 zdarzeń/s |
 | 500 0 | 500 klientów jednocześnie, jedna kampania |
 | 500 3600 | godzina |
+
+## Wersja aplikacji i generator
+
+Domyślnie `steady.sh` montuje katalog `dist` tylko do odczytu. Aby przetestować inną wersję, skopiuj jej gotowy katalog `dist` do `.local/steady-dist` i ustaw `PP_STEADY_BUILD=steady`. Sprawdź, czy istnieje plik `.local/steady-dist/apps/api/main.js`. Nie kompiluj aplikacji w trakcie próby.
+
+W próbie czasowej pierwszy argument po ścieżce wyników określa liczbę cykli na sekundę. Skrypt `steady.sh` ustawia `PP_STEADY_TMPFS=1`, więc k6 rezerwuje 320 wirtualnych użytkowników (VU). W wariancie `external` bez tej flagi `steady.py` rezerwuje 96 VU. W próbie jednoczesnej (`500 0`) każdy z 500 VU wykonuje jedną iterację.
+
+Przed porównaniem wyników sprawdź rewizję aplikacji i obciążenie hosta. Raport zapisuje profil, tryb I/O, rodzaj pamięci, liczbę VU i wariant kompilacji. Zarówno `--baseline`, jak i `--previous` wymagają zgodności tych ustawień. Po próbie `receipt-plan.sql` sprawdza użycie indeksów `AD_HOLD_BALANCE` i `AD_HOLD_EVENT_KEY`.
+
+## Przebieg i wyniki
 
 Każdy cykl obejmuje wydanie biletu, decyzję, potwierdzenie i powtórzenie potwierdzenia. Rezerwacja, potwierdzenie i wpis rozliczeniowy tworzą trzy zdarzenia. W próbie ciągłej każda z trzech pozycji ma osobną kampanię. Pełny przebieg obejmuje zimny start. Wynik nie opisuje skali wielotysięcznego katalogu kampanii ani odtwarzania wideo. Cache filmu nie obsługuje wystawiania biletów.
 
