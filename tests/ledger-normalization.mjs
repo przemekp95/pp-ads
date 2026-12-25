@@ -153,6 +153,45 @@ test("ledger upgrades reject inconsistent history and guard future writes", asyn
       /ORA-20061/,
     );
     await t.test(
+      "upgrade only the shipped hold guard without rewriting choices",
+      async () => {
+        const source = async () =>
+          (
+            await exec(
+              "select text from user_source where name='AD_HOLD_GUARD' and type='TRIGGER' order by line",
+            )
+          ).rows
+            .flat()
+            .join("")
+            .trim();
+        const choices = async () =>
+          (
+            await exec(
+              "select occurrence,fingerprint,outcome,reason,pre_ledger from ad_choice order by occurrence",
+            )
+          ).rows;
+        const before = await choices();
+        const old = (await source())
+          .replace(/^trigger (if not exists )?/i, "create or replace trigger ")
+          .replace("/*+ index(a ad_choice_verify) */ ", "");
+        await exec(old);
+        await exec("drop index ad_choice_verify");
+        assert.doesNotMatch(await source(), /ad_choice_verify/i);
+        await migrateDecisions();
+        assert.match(await source(), /index\(a ad_choice_verify\)/i);
+        assert.deepEqual(await choices(), before);
+        await assert.rejects(
+          transaction(async (c) => {
+            await c.execute(
+              choice.replace("'o'", "'bad'").replace('"s"', '"wrong"'),
+            );
+            await c.execute(hold.replace("'o'", "'bad'"));
+          }),
+          /ORA-20061/,
+        );
+      },
+    );
+    await t.test(
       "upgrade the pre-113 settlement guard once and preserve existing holds",
       async () => {
         const source = async () =>
