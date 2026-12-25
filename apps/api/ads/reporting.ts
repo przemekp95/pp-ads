@@ -1,3 +1,4 @@
+import { reportDuration } from "./metrics.js";
 import type db from "oracledb";
 import { transaction } from "./db.js";
 
@@ -135,20 +136,41 @@ export async function readReport(c: db.Connection, campaign: string) {
   };
 }
 
-export function startReporting() {
-  let pending: Promise<void> | undefined;
+// Keep the normal two-second cadence for fast batches. In local load tests
+// target a 10% duty cycle per replica, with a bounded delay before retrying.
+export function reportPause(elapsed: number, adaptive: boolean) {
+  return Math.max(
+    0,
+    2000 - elapsed,
+    adaptive ? Math.min(30000, elapsed * 9) : 0,
+  );
+}
+
+export function startReporting(
+  run = refreshReports,
+  adaptive = process.env.PP_PROFILE === "local" &&
+    process.env.PP_REPORT_BACKOFF === "1",
+) {
+  let stopped = false;
+  let timer: NodeJS.Timeout | undefined;
+  let pending: Promise<void>;
   const tick = () => {
-    pending ??= refreshReports()
+    const start = performance.now();
+    pending = reportDuration
+      .measure(run)
       .catch(() => console.error("Report refresh failed; retrying next batch"))
       .finally(() => {
-        pending = undefined;
+        if (!stopped)
+          timer = setTimeout(
+            tick,
+            reportPause(performance.now() - start, adaptive),
+          ).unref();
       });
   };
-  const timer = setInterval(tick, 2000);
-  timer.unref();
   tick();
   return async () => {
-    clearInterval(timer);
+    stopped = true;
+    clearTimeout(timer);
     await pending;
   };
 }

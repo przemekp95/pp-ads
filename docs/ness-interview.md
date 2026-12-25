@@ -72,7 +72,7 @@ The occurrence identifies the operation. [Settlement](../apps/api/ads/ledger.ts)
 Two decisions can otherwise consume the same remaining budget. The [database clock](../apps/api/ads/clock.ts) is read after lock acquisition so a wait cannot extend a hold. A popular campaign can serialize writers. More application replicas cannot remove that contention. Compare lock waits with redo write and commit waits before changing the design.
 
 **Why can the report lag?**
-The write transaction updates a campaign revision. A [background worker](../apps/api/ads/reporting.ts) attempts a refresh every two seconds. An older revision is stale. Before the first hold, an existing campaign with no signal or holds returns a verified zero. A missing projection with activity is pending. Only a fresh projection with zero discrepancies qualifies as reconciled. The worker interval is no upper bound on reporting latency.
+The write transaction updates a campaign revision. A [background worker](../apps/api/ads/reporting.ts) normally checks every two seconds. Local adaptive mode waits up to 30 seconds after a costly refresh. An older revision is stale. Before the first hold, an existing campaign with no signal or holds returns a verified zero. A missing projection with activity is pending. Only a fresh projection with zero discrepancies qualifies as reconciled. The worker interval is no upper bound on reporting latency.
 
 **Does a downloaded segment count as an impression?**
 No. The browser reports a rendered frame inside the break. This distinguishes buffering from playback. A signed break authenticates the context, but a modified client can still lie about viewing. The demo has no independent fraud measurement.
