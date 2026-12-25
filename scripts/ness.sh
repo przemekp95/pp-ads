@@ -72,7 +72,7 @@ done
 clean_node(){ env -i PATH="$PATH" HOME="$HOME" node --env-file="$dir/ads.env" "$@"; }
 clean_node tests/ledger.mjs
 start_ads(){
- env -i PATH="$PATH" HOME="$HOME" PP_SERVICE=ads node "${node_flags[@]}" --env-file="$dir/ads.env" dist/apps/api/main.js >>"$dir/ads.log" 2>&1 & ads=$!
+ env -i PATH="$PATH" HOME="$HOME" PP_SERVICE=ads PP_REPORT_BACKOFF="${PP_REPORT_BACKOFF:-1}" PP_ADS_HINT_CACHE="${PP_ADS_HINT_CACHE:-1}" node "${node_flags[@]}" --env-file="$dir/ads.env" dist/apps/api/main.js >>"$dir/ads.log" 2>&1 & ads=$!
  curl -fs --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:4321/api/health >/dev/null
 }
 start_ads
