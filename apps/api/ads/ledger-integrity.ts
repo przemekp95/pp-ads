@@ -21,7 +21,7 @@ begin
    or updating('CREATED_MS') or updating('EXPIRES_MS') or updating('DAY_KEY') or updating('MICROS') or updating('SESSION_ID')
    then raise_application_error(-20061,'Immutable reservation'); end if;
  else
-   select count(*) into ok from ad_choice a join house_revision r
+   select /*+ index(a ad_choice_verify) */ count(*) into ok from ad_choice a join house_revision r
    on r.campaign_id=:new.campaign_id and r.version=:new.version
    where a.occurrence=:new.occurrence and a.pre_ledger=0 and ${matches(":new")};
    if ok<>1 then raise_application_error(-20061,'Invalid reservation'); end if;
@@ -144,21 +144,33 @@ begin
  if ok<>1 then raise_application_error(-20062,'Invalid settlement'); end if;
 end;`;
 
-async function upgradeSettlementGuard(c: db.Connection) {
-  const { rows } = await c.execute<[string]>(`select s.text from user_source s
+const legacyHoldGuard = holdGuard
+  .replace("create trigger if not exists", "trigger")
+  .replace("/*+ index(a ad_choice_verify) */ ", "");
+
+async function upgradeGuard(
+  c: db.Connection,
+  table: "AD_HOLD" | "AD_SETTLEMENT",
+  previous: string,
+  replacement: string,
+) {
+  const { rows } = await c.execute<[string]>(
+    `select s.text from user_source s
  join user_triggers t on t.trigger_name=s.name
- where s.name='AD_SETTLEMENT_GUARD' and s.type='TRIGGER'
- and t.table_name='AD_SETTLEMENT' and t.status='ENABLED'
- order by s.line`);
+ where s.name=:guard and s.type='TRIGGER'
+ and t.table_name=:targetTable and t.status='ENABLED'
+ order by s.line`,
+    { guard: table + "_GUARD", targetTable: table },
+  );
   const source = rows
     ?.map(([line]) => line)
     .join("")
     .replaceAll("\r\n", "\n")
     .trim()
     .replace(/^trigger if not exists /i, "trigger ");
-  if (source === legacySettlementGuard)
+  if (source === previous)
     await c.execute(
-      settlementGuard.replace(
+      replacement.replace(
         "create trigger if not exists",
         "create or replace trigger",
       ),
@@ -167,12 +179,21 @@ async function upgradeSettlementGuard(c: db.Connection) {
 
 async function ensureLedgerGuards(c: db.Connection) {
   const create = await missingObjects(c);
+  await create(
+    "create index if not exists ad_choice_verify on ad_choice(occurrence,pre_ledger,outcome) initrans 16 pctfree 20",
+  );
   await create(holdGuard);
+  await upgradeGuard(c, "AD_HOLD", legacyHoldGuard, holdGuard);
   await create(
     "create index if not exists ad_hold_verify on ad_hold(occurrence,state,micros) initrans 16 pctfree 20",
   );
   await create(settlementGuard);
-  await upgradeSettlementGuard(c);
+  await upgradeGuard(
+    c,
+    "AD_SETTLEMENT",
+    legacySettlementGuard,
+    settlementGuard,
+  );
   await create(`create trigger if not exists ad_choice_guard before insert or update on ad_choice for each row
 begin if updating or :new.pre_ledger<>0 then raise_application_error(-20063,'Immutable choice'); end if; end;`);
   const check =
