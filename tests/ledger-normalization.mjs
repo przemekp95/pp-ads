@@ -152,6 +152,67 @@ test("ledger upgrades reject inconsistent history and guard future writes", asyn
       }),
       /ORA-20061/,
     );
+    await t.test(
+      "upgrade the pre-113 settlement guard once and preserve existing holds",
+      async () => {
+        const source = async () =>
+          (
+            await exec(
+              "select text from user_source where name='AD_SETTLEMENT_GUARD' and type='TRIGGER' order by line",
+            )
+          ).rows
+            .flat()
+            .join("");
+        const ledger = async () =>
+          (
+            await exec(
+              "select h.occurrence,h.state,h.micros,s.result_state,s.debit_micros from ad_hold h left join ad_settlement s on s.occurrence=h.occurrence order by h.occurrence",
+            )
+          ).rows;
+        const before = await ledger();
+        assert.ok(before.length);
+        // Recreate the objects as installed before the covering index existed.
+        await exec("drop trigger ad_settlement_guard");
+        await exec("drop index ad_hold_verify");
+        await exec(`create trigger if not exists ad_settlement_guard
+before insert or update on ad_settlement for each row
+declare ok number;
+begin
+ if updating then raise_application_error(-20062,'Immutable settlement'); end if;
+ select count(*) into ok from ad_hold where occurrence=:new.occurrence
+ and state=:new.result_state and :new.debit_micros=case state when 'spent' then micros else 0 end;
+ if ok<>1 then raise_application_error(-20062,'Invalid settlement'); end if;
+end;`);
+        assert.match(await source(), /select count\(\*\) into ok/i);
+        await exec("alter trigger ad_settlement_guard disable");
+        try {
+          await assert.rejects(migrateDecisions(), /Ledger guards unavailable/);
+        } finally {
+          await exec("alter trigger ad_settlement_guard enable");
+        }
+        await migrateDecisions();
+        const upgraded = await source();
+        assert.match(upgraded, /index\(h ad_hold_verify\)/i);
+        assert.match(upgraded, /when no_data_found/i);
+        assert.doesNotMatch(upgraded, /select count\(\*\) into ok/i);
+        const ddlTime = async () =>
+          (
+            await exec(
+              "select last_ddl_time from user_objects where object_name='AD_SETTLEMENT_GUARD' and object_type='TRIGGER' and status='VALID'",
+            )
+          ).rows[0][0];
+        const installed = await ddlTime();
+        // LAST_DDL_TIME has one-second resolution.
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        await migrateDecisions();
+        assert.deepEqual(await ddlTime(), installed);
+        assert.deepEqual(await ledger(), before);
+        await assert.rejects(
+          exec("update ad_settlement set debit_micros=1"),
+          /ORA-20062/,
+        );
+      },
+    );
     for (const values of ["'released',0", "'spent',19"]) {
       await assert.rejects(
         transaction(async (c) => {
