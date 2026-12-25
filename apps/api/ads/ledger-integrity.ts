@@ -132,6 +132,39 @@ async function addLedgerConstraints(
   }
 }
 
+// Match only the shipped pre-index definition. USER_SOURCE retains
+// IF NOT EXISTS on fresh installs but omits it after CREATE OR REPLACE.
+const legacySettlementGuard = `trigger ad_settlement_guard
+before insert or update on ad_settlement for each row
+declare ok number;
+begin
+ if updating then raise_application_error(-20062,'Immutable settlement'); end if;
+ select count(*) into ok from ad_hold where occurrence=:new.occurrence
+ and state=:new.result_state and :new.debit_micros=case state when 'spent' then micros else 0 end;
+ if ok<>1 then raise_application_error(-20062,'Invalid settlement'); end if;
+end;`;
+
+async function upgradeSettlementGuard(c: db.Connection) {
+  const { rows } = await c.execute<[string]>(`select s.text from user_source s
+ join user_triggers t on t.trigger_name=s.name
+ where s.name='AD_SETTLEMENT_GUARD' and s.type='TRIGGER'
+ and t.table_name='AD_SETTLEMENT' and t.status='ENABLED'
+ order by s.line`);
+  const source = rows
+    ?.map(([line]) => line)
+    .join("")
+    .replaceAll("\r\n", "\n")
+    .trim()
+    .replace(/^trigger if not exists /i, "trigger ");
+  if (source === legacySettlementGuard)
+    await c.execute(
+      settlementGuard.replace(
+        "create trigger if not exists",
+        "create or replace trigger",
+      ),
+    );
+}
+
 async function ensureLedgerGuards(c: db.Connection) {
   const create = await missingObjects(c);
   await create(holdGuard);
@@ -139,6 +172,7 @@ async function ensureLedgerGuards(c: db.Connection) {
     "create index if not exists ad_hold_verify on ad_hold(occurrence,state,micros) initrans 16 pctfree 20",
   );
   await create(settlementGuard);
+  await upgradeSettlementGuard(c);
   await create(`create trigger if not exists ad_choice_guard before insert or update on ad_choice for each row
 begin if updating or :new.pre_ledger<>0 then raise_application_error(-20063,'Immutable choice'); end if; end;`);
   const check =
