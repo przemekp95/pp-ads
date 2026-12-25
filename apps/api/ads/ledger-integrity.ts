@@ -33,9 +33,9 @@ before insert or update on ad_settlement for each row
 declare ok number;
 begin
  if updating then raise_application_error(-20062,'Immutable settlement'); end if;
- select count(*) into ok from ad_hold where occurrence=:new.occurrence
+ select /*+ index(h ad_hold_verify) */ 1 into ok from ad_hold h where h.occurrence=:new.occurrence
  and state=:new.result_state and :new.debit_micros=case state when 'spent' then micros else 0 end;
- if ok<>1 then raise_application_error(-20062,'Invalid settlement'); end if;
+exception when no_data_found then raise_application_error(-20062,'Invalid settlement');
 end;`;
 
 // Reverse FKs close both gaps at commit while allowing choice → hold and
@@ -112,6 +112,9 @@ export async function enforceLedger(c: db.Connection, ledgerStart?: Date) {
   }
   const create = await missingObjects(c);
   await create(holdGuard);
+  await create(
+    "create index if not exists ad_hold_verify on ad_hold(occurrence,state,micros) initrans 16 pctfree 20",
+  );
   await create(settlementGuard);
   await create(`create trigger if not exists ad_choice_guard before insert or update on ad_choice for each row
 begin if updating or :new.pre_ledger<>0 then raise_application_error(-20063,'Immutable choice'); end if; end;`);
