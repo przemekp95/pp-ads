@@ -41,7 +41,7 @@ export async function recordSettlement(
       begin
         select version,tenant_id into head_version,head_tenant from house_campaign where id=:campaign for update wait 2;
         select ${oracleMillis} into now_ms from dual;
-        select state,expires_ms,micros into previous_state,deadline,amount from ad_hold
+        select /*+ index(ad_hold ad_hold_event_key) */ state,expires_ms,micros into previous_state,deadline,amount from ad_hold
           where occurrence=:occ and campaign_id=:campaign;
       exception when no_data_found then
         :state:=null;
@@ -96,8 +96,8 @@ export async function receipt(
   // Oracle statement consistency keeps the occurrence and totals at one SCN.
   const summary = (
     await c.execute<[number, number, number, number, string]>(
-      `select b.spent_count,b.debit_micros,
- (select nvl(sum(a.micros),0) from ad_hold a where a.campaign_id=:campaign
+      `select /*+ index(h ad_hold_event_key) */ b.spent_count,b.debit_micros,
+ (select /*+ index(a ad_hold_balance) */ nvl(sum(a.micros),0) from ad_hold a where a.campaign_id=:campaign
   and a.state='held' and a.expires_ms>(select ${oracleMillis} from dual)),
  b.mismatches,
  case when h.state='held' and h.expires_ms<=(select ${oracleMillis} from dual)
