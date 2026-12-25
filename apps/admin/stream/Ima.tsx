@@ -2,14 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { type Signed, isFill } from "../../../packages/contracts/break.js";
 import { emit, post, settle, confirmSpot } from "./Playback.js";
 
-const messages = {
-  STARTED: "IMA start",
-  IMPRESSION: "IMA emisja",
-  FIRST_QUARTILE: "IMA 25%",
-  MIDPOINT: "IMA 50%",
-  THIRD_QUARTILE: "IMA 75%",
-  COMPLETE: "IMA koniec",
-};
+import { imaListener } from "./ima-events.js";
+
 export function Ima({ en, xml }: { en: boolean; xml?: string }) {
   const host = useRef<HTMLDivElement>(null),
     movie = useRef<HTMLVideoElement>(null);
@@ -33,12 +27,8 @@ export function Ima({ en, xml }: { en: boolean; xml?: string }) {
     frame.src = "/ima.html";
     const controller = new AbortController();
     const signal = controller.signal;
-    let complete: (() => Promise<void>) | undefined;
-    let reserved: Signed | undefined,
-      done = false,
-      ready = false,
-      started = false,
-      impression = false;
+    let reserved: Signed | undefined;
+    let done = false;
     const report = () => !signal.aborted;
     let timer = window.setTimeout(() => finish(true), 10000);
     function close() {
@@ -100,40 +90,23 @@ export function Ima({ en, xml }: { en: boolean; xml?: string }) {
           "*",
         );
     }
-    function listen(e: MessageEvent) {
-      if (
-        done ||
-        e.source !== frame.contentWindow ||
-        e.origin !== "null" ||
-        typeof e.data !== "string"
-      )
-        return;
-      if (e.data === "ready" && !ready) {
-        ready = true;
+    const listen = imaListener(frame, gam, {
+      request: () => {
         void request().catch(() => finish(true));
-      } else if (e.data === "error") finish(true);
-      else if (e.data === "error303") {
-        emit("pre-roll", "IMA błąd 303");
-        finish();
-      } else if (e.data === "CONTENT_RESUME_REQUESTED") finish();
-      else if (gam === "linear" && e.data === "linear")
-        emit("pre-roll", "GAM Single Inline Linear");
-      else if (gam !== "error" && Object.hasOwn(messages, e.data)) {
-        emit("pre-roll", messages[e.data as keyof typeof messages]);
-        if (e.data === "STARTED" && !started) {
-          started = true;
-          clearTimeout(timer);
-          timer = window.setTimeout(() => finish(true), 16000);
-        }
-        if (e.data === "IMPRESSION") impression = true;
-        if (started && impression && reserved) {
-          const signed = reserved;
-          reserved = undefined;
-          complete = confirmSpot(signed, false, "pre-roll", report);
-        }
-        if (e.data === "COMPLETE") void complete?.();
-      }
-    }
+      },
+      finish,
+      emit: (label) => emit("pre-roll", label),
+      started() {
+        clearTimeout(timer);
+        timer = window.setTimeout(() => finish(true), 16000);
+      },
+      confirm() {
+        if (!reserved) return;
+        const signed = reserved;
+        reserved = undefined;
+        return confirmSpot(signed, false, "pre-roll", report);
+      },
+    });
     window.addEventListener("message", listen);
     slot.append(frame);
   }
