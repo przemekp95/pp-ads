@@ -14,6 +14,7 @@ spec:
   automountServiceAccountToken: false
   enableServiceLinks: false
   securityContext:
+    fsGroup: 54321
     seccompProfile:
       type: RuntimeDefault
   volumes:
@@ -24,6 +25,37 @@ spec:
     - name: scratch
       emptyDir:
         sizeLimit: 64Mi
+    - name: oradata
+      emptyDir:
+        medium: Memory
+        sizeLimit: 6Gi
+  initContainers:
+    - name: seed-oracle
+      image: gvenzl/oracle-free:23-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268
+      imagePullPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 54321
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests: {cpu: "1", memory: 9Gi}
+        limits: {cpu: "2", memory: 9Gi}
+      volumeMounts:
+        - name: oradata
+          mountPath: /seed
+      command:
+        - /bin/sh
+        - -ec
+        - |
+          grep -q " /seed tmpfs " /proc/mounts
+          test "$(wc -l < /proc/swaps)" -eq 1 || test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
+          # Never replace an initialized database if Kubernetes retries the init container.
+          if test ! -d /seed/FREE; then
+            cp -a --no-preserve=ownership /opt/oracle/oradata/FREE/. /seed/.incoming
+            mv /seed/.incoming /seed/FREE
+          fi
   containers:
     - name: oracle
       image: gvenzl/oracle-free:23-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268
@@ -31,9 +63,19 @@ spec:
       securityContext:
         allowPrivilegeEscalation: false
       resources:
-        requests: {cpu: "1", memory: 2Gi}
-        limits: {cpu: "2", memory: 4Gi}
+        requests: {cpu: "1", memory: 9Gi}
+        limits: {cpu: "2", memory: 9Gi}
+      command:
+        - /bin/sh
+        - -ec
+        - |
+          grep -q " /opt/oracle/oradata tmpfs " /proc/mounts
+          test "$(wc -l < /proc/swaps)" -eq 1 || test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
+          test -w /opt/oracle/oradata/FREE
+          exec container-entrypoint.sh
       volumeMounts:
+        - name: oradata
+          mountPath: /opt/oracle/oradata
         - name: bootstrap
           mountPath: /container-entrypoint-initdb.d
           readOnly: true

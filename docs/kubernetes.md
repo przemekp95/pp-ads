@@ -1,6 +1,6 @@
 # Kubernetes lokalnie • D0 Development
 
-Opcjonalny profil jednorazowy. NestJS, statyczny panel, syntetyczny film i spot oraz Oracle Free współdzielą sieć jednego poda. API nasłuchuje na 127.0.0.1. Brak Service, Ingress, AWS, wolumenów trwałych i płatności. Restart kontenera Oracle może usunąć dane. Do prób odtworzenia użyj oddzielnego środowiska. Profil wymaga lokalnych tokenów demo, bez SSO.
+Opcjonalny profil jednorazowy. NestJS, statyczny panel, syntetyczny film i spot oraz Oracle Free współdzielą sieć jednego poda. API nasłuchuje na 127.0.0.1. Brak Service, Ingress, AWS, wolumenów trwałych i płatności. Oracle przechowuje dane w RAM w wolumenie emptyDir o pojemności 6 GiB. Dane przetrwają restart kontenera, ale usunięcie poda je kasuje. Do prób odtworzenia użyj oddzielnego środowiska. Profil wymaga lokalnych tokenów demo, bez SSO.
 
 ## Weryfikacja bez klastra
 
@@ -8,7 +8,7 @@ Z katalogu repozytorium wykonaj `bash scripts/kube-check.sh` (kubectl z Kustomiz
 
 ## Próba na istniejącym klastrze deweloperskim
 
-Tylko prywatny, jednowęzłowy klaster lokalny z działającą obsługą NetworkPolicy i wolnym portem 4317 na komputerze. Zalecane co najmniej 6 GiB wolnej pamięci i 3 CPU. Użyj wyłącznie dedykowanego kubeconfig z kontekstem pp-local prowadzącym bezpośrednio na loopback. Zweryfikuj tożsamość maszyny, uprawnienia i brak tuneli do innych środowisk. Przy braku tych warunków zakończ na kontroli offline.
+Tylko prywatny, jednowęzłowy klaster lokalny z działającą obsługą NetworkPolicy i wolnym portem 4317 na komputerze. Zaplanuj co najmniej 12 GiB dostępnej pamięci i 3 CPU. Pod rezerwuje 9 GiB na Oracle wraz z danymi. Wymagany jest wyłączony swap na węźle lub limit memory.swap.max równy 0 dla obu kontenerów Oracle. Te same wymagania dotyczą profilu D15. Użyj wyłącznie dedykowanego kubeconfig z kontekstem pp-local prowadzącym bezpośrednio na loopback. Zweryfikuj tożsamość maszyny, uprawnienia i brak tuneli do innych środowisk. Przy braku tych warunków zakończ na kontroli offline.
 
 Buduj z zatwierdzonej rewizji zawierającej profil i obsługę PP_DB_CONNECT. Użyj lokalnego silnika Docker. Przygotowanie obrazu wymaga bezpłatnych źródeł pakietów lub własnego cache. Zapisz SHA rewizji, ID obrazu i wersję klastra. Pakiety systemowe mogą zmienić się między budowami. Nie publikuj obrazu.
 

@@ -6,6 +6,10 @@ umask 077
 for port in 1521 4321 4322 18093; do
   if [[ -n $(ss -lntH sport = ":$port") ]]; then echo "Busy port $port" >&2; exit 1; fi
 done
+source scripts/oracle-ram.sh
+mode=oracle
+if [[ ${PP_MEASURE:-0} == 1 ]]; then mode=benchmark; fi
+oracle_admit "$mode" scripts/ness.sh "$@"
 mkdir -p .local
 dir=$(mktemp -d .local/ness.XXXXXX)
 echo "Evidence $dir"
@@ -49,7 +53,8 @@ printf 'STREAM_PASS=S%s\n' "$(openssl rand -hex 14)" >>"$dir/stream.env"
 for key in AUTHOR_TOKEN REVIEWER_TOKEN;do echo "$key=$(openssl rand -hex 32)" >>"$dir/ads.env"; done
 echo "MEDIA_ADMIN_TOKEN=$(openssl rand -hex 32)" >>"$dir/stream.env"
 sed -n 's/^DB_PASS=/APP_USER_PASSWORD=/p' "$dir/ads.env" >"$dir/docker.env"
-oracle=$(docker run -d --pull never --env-file "$dir/docker.env" -e APP_USER=PP_DEMO -e ORACLE_RANDOM_PASSWORD=yes -p 127.0.0.1:1521:1521 "$(awk '/image:/{print $2}' compose.yaml)")
+start_ram_oracle oracle "$(awk '/image:/{print $2}' compose.yaml)" "$ORACLE_RAM_GIB" \
+  --env-file "$dir/docker.env" -e APP_USER=PP_DEMO -e ORACLE_RANDOM_PASSWORD=yes -p 127.0.0.1:1521:1521
 for _ in {1..120}; do docker exec "$oracle" healthcheck.sh >/dev/null 2>&1 && break; sleep 1; done
 docker exec "$oracle" healthcheck.sh
 if [[ ${PP_NESS_IO:-} == direct ]]; then
