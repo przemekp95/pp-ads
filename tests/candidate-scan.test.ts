@@ -1,8 +1,14 @@
+import {
+  hintKey,
+  lookupHint,
+  rememberHint,
+} from "../apps/api/ads/candidate-hints.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import type db from "oracledb";
 import { choose } from "../apps/api/ads/reservations.js";
 import { scanMetrics } from "../apps/api/ads/candidate-scan.js";
+process.env.PP_ADS_HINT_CACHE = "0";
 const target = {
   publisher: "PP Stream",
   content: "film",
@@ -236,4 +242,89 @@ test("the omitted budget bound must be strictly below the winning gap even after
     true,
   );
   assert.equal(reads, 3);
+});
+test("hints skip only preliminary scans, revalidate and recover stale heads", async (t) => {
+  const previous = process.env.PP_ADS_HINT_CACHE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PP_ADS_HINT_CACHE;
+    else process.env.PP_ADS_HINT_CACHE = previous;
+  });
+  process.env.PP_ADS_HINT_CACHE = "1";
+  let rows = [row],
+    now = 1500,
+    missing = false;
+  const calls: string[] = [];
+  const c = {
+    async execute(sql: string, binds: { id: string }) {
+      if (sql.includes("with eligible")) {
+        calls.push("scan");
+        return {
+          resultSet: { getRows: async () => rows, close: async () => {} },
+        };
+      }
+      if (sql.includes("for update")) {
+        calls.push(binds.id);
+
+        if (missing) {
+          missing = false;
+          throw Object.assign(Error(), { errorNum: 1403 });
+        }
+      }
+      if (sql.includes("rollback")) calls.push("release");
+      if (sql.startsWith("select ")) return { rows: [[now]] };
+      return { outBinds: { stamp: now } };
+    },
+  } as unknown as db.Connection;
+  async function check(expected: string[], ctx = request) {
+    calls.length = 0;
+    const choice = await choose(c, ctx);
+    assert.deepEqual(calls, expected);
+    return choice;
+  }
+  const cold = ["scan", "late", "scan"];
+  await check(cold);
+  await check(["late", "scan"], {
+    ...request,
+    session: "other",
+    occurrence: "next",
+  });
+  rows = [];
+  assert.equal(
+    (await check(["scan", "scan"], { ...request, category: "other" })).result
+      .fill,
+    false,
+  );
+  rows = [[...row.slice(0, 5), "new", ...fields.slice(1)]];
+  await check(["late", "scan", "release", "new", "scan"]);
+  missing = true;
+  await check(["new", "release", "scan", "new", "scan"]);
+  rows = [[9000, 9000, 2, null, null, ...rows[0].slice(5)]];
+  assert.equal((await check(["new", "scan", "scan"])).reason, "cap");
+  rows = [row];
+  await check(cold);
+  now += 5000;
+  await check(["scan"]);
+  assert.match(scanMetrics(), /pp_campaign_hint_hits_total [1-9]/);
+});
+
+test("prediction keys isolate targeting, bound memory and expire on Oracle time", (t) => {
+  assert.equal(hintKey(request), undefined);
+  process.env.PP_ADS_HINT_CACHE = "1";
+  t.after(() => {
+    process.env.PP_ADS_HINT_CACHE = "0";
+  });
+  const key = hintKey(request);
+  assert.ok(key);
+  for (const field of Object.keys(target)) {
+    assert.notEqual(hintKey({ ...request, [field]: "different" }), key);
+  }
+  assert.equal(hintKey({ ...request, rights: false }), undefined);
+  assert.equal(hintKey({ ...request, content: "x".repeat(1025) }), undefined);
+  rememberHint(key, "a", 100);
+  assert.equal(lookupHint(key, 1099), "a");
+  assert.equal(lookupHint(key, 1100), undefined);
+  for (let i = 0; i < 257; i++) rememberHint(String(i), "a", 100);
+  assert.equal(lookupHint("0", 101), undefined);
+  assert.equal(lookupHint("1", 101), "a");
+  assert.match(scanMetrics(), /pp_campaign_hint_entries 256\n/);
 });
