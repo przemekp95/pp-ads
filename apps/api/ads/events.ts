@@ -73,11 +73,21 @@ export async function migrateEvents(c: db.Connection) {
 
 export function startEvents() {
   let stopping = false;
+  let idleDelay = 10;
   let timer: NodeJS.Timeout;
   let pending: Promise<void>;
   const tick = () => {
     pending = observeEventBatch(() => runEventBatch({ batchSize: 96 }))
-      .then((result) => (result.claimed || result.dead ? 10 : 500))
+      .then((result) => {
+        // A peer may hold the ready rows. Back off only across consecutive empty polls.
+        if (result.claimed || result.dead) {
+          idleDelay = 10;
+          return 10;
+        }
+        const delay = idleDelay;
+        idleDelay = Math.min(500, delay * 2);
+        return delay;
+      })
       .catch(() => {
         console.error("Outbox batch failed");
         return 1000;

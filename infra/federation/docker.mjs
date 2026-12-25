@@ -21,6 +21,25 @@ export function localDocker(environment = process.env, exec = execFileSync) {
     ).trim();
   if (!/^unix:\/\/\/[^\s]+$/.test(endpoint))
     throw Error("local Docker required");
-  return (args, input) =>
+  const run = (args, input) =>
     exec("docker", ["--host", endpoint, ...args], { ...options, input }).trim();
+  run.seedOracle = (image, id) =>
+    exec(
+      "bash",
+      [
+        "-o",
+        "pipefail",
+        "-c",
+        `
+      docker --host "$1" run --rm --pull=never --network none --log-driver none --read-only --entrypoint tar "$2" -C /opt/oracle/oradata -cf - FREE |
+      docker --host "$1" exec -i "$3" tar -C /opt/oracle/oradata -xf -
+    `,
+        "seed-oracle",
+        endpoint,
+        image,
+        id,
+      ],
+      { ...options, timeout: 120000 },
+    );
+  return run;
 }
