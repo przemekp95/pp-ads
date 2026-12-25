@@ -60,6 +60,8 @@ spec:
               httpHeaders: [{name: Host, value: "127.0.0.1:4321"}]
           env:
             - {name: PP_PROFILE, value: local}
+            - {name: PP_ADS_HINT_CACHE, value: "1"}
+            - {name: PP_REPORT_BACKOFF, value: "1"}
             - {name: PP_SERVICE, value: ads}
             - {name: PP_BIND_POD, value: "1"}
             - {name: PP_DB_CONNECT, value: "pp-oracle:1521/FREEPDB1"}
