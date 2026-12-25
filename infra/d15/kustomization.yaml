@@ -32,4 +32,4 @@ patches:
           - {key: ingest.txt, path: ingest.txt}
       - op: replace
         path: /spec/containers/0/readinessProbe/exec/command
-        value: ["/bin/sh", "-ec", "test -f /tmp/d15-schema-ready && exec healthcheck.sh"]
+        value: ["/bin/sh", "-ec", "test -f /opt/oracle/oradata/.d15-schema-ready && exec healthcheck.sh"]

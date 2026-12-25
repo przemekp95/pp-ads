@@ -28,6 +28,15 @@ assert services.keys() == {*ports, "pp-oracle"}
 assert specs("NetworkPolicy")["deny-all"] == dict(podSelector={}, policyTypes=["Ingress", "Egress"])
 oracle_pod = specs("Pod")["pp-demo"]
 oracle, = oracle_pod["containers"]
+data, = [v for v in oracle_pod["volumes"] if v["name"] == "oradata"]
+assert data["emptyDir"] == dict(medium="Memory", sizeLimit="6Gi")
+assert dict(name="oradata", mountPath="/opt/oracle/oradata") in oracle["volumeMounts"]
+seed, = oracle_pod["initContainers"]
+assert seed["image"] == oracle["image"]
+assert seed["volumeMounts"] == [dict(name="oradata", mountPath="/seed")]
+marker = "/opt/oracle/oradata/.d15-schema-ready"
+assert marker in oracle["readinessProbe"]["exec"]["command"][-1]
+assert f"touch {marker}" in (root / "infra/d15/init.sh").read_text()
 bootstrap, = [v["configMap"] for v in oracle_pod["volumes"] if v["name"] == "bootstrap"]
 assert {v["key"]: v["path"] for v in bootstrap.get("items", [])} == {
     name: name for name in ("init.sh", "catalog.txt", "bootstrap.txt", "ingest.txt")

@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/oracle-ram.sh
+oracle_admit oracle scripts/oracle-rehearsal.sh "$@"
+[[ $(stat -f -c %T /dev/shm) == tmpfs ]]
+umask 077
 [[ $(docker context inspect --format "{{.Endpoints.docker.Host}}") == unix://* ]] && [[ -z ${DOCKER_HOST:-} || $DOCKER_HOST == unix://* ]] || exit 1
 image=$(DB_PASS=unused docker compose --env-file /dev/null config --images)
 [[ $image == gvenzl/oracle-free:*@sha256:* ]] || exit 1
 source_id=
 target_id=
+dump=$(mktemp /dev/shm/pp-drill.XXXXXXXX)
 cleanup(){
+  unlink "$dump"
   for id in "$source_id" "$target_id"; do
     if [[ -n $id ]]; then docker rm -fv "$id" >/dev/null; fi
   done
@@ -15,7 +21,8 @@ trap cleanup EXIT
 export APP_USER_PASSWORD
 APP_USER_PASSWORD=P$(openssl rand -hex 14)
 start(){
-  docker run --pull=never -d --log-driver none -p 127.0.0.1::1521 -e ORACLE_RANDOM_PASSWORD=yes -e APP_USER=PP_DRILL -e APP_USER_PASSWORD "$image"
+  start_ram_oracle "$1" "$image" "$ORACLE_RAM_GIB" -p 127.0.0.1::1521 \
+    -e ORACLE_RANDOM_PASSWORD=yes -e APP_USER=PP_DRILL -e APP_USER_PASSWORD
 }
 ready(){
   for ((i=0;i<100;i++)); do
@@ -31,12 +38,9 @@ test_db(){
   [[ $addr == 127.0.0.1:* ]]
   node --import tsx tests/oracle-rehearsal.mjs "$2" "${addr##*:}" "${3:-}"
 }
-source_id=$(start)
-target_id=$(start)
+start source_id
 ready "$source_id"
 token=$(test_db "$source_id" seed)
-ready "$target_id"
-test_db "$target_id" empty
 admin(){
   docker exec -i "$1" sqlplus -s -L / as sysdba <<SQL
 whenever sqlerror exit failure
@@ -51,17 +55,25 @@ pump(){
     docker exec -i -e TWO_TASK=localhost:1521/FREEPDB1 "$1" "$2" PP_DRILL directory=DRILL_DIR dumpfile=drill.dmp logfile="$2.log" tables=CAMPAIGN,IMPRESSIONS 2>&1 |
     awk '/ORA-|UDE-|LRM-|successfully completed/ {print}'
 }
-for id in "$source_id" "$target_id"; do
-  docker exec "$id" mkdir -m 700 /tmp/drill
-  admin "$id" "create directory DRILL_DIR as '/tmp/drill';
+prepare_drill(){
+  local id=$1
+  docker exec "$id" mkdir -m 700 /opt/oracle/oradata/drill
+  admin "$id" "create directory DRILL_DIR as '/opt/oracle/oradata/drill';
 grant read, write on directory DRILL_DIR to PP_DRILL;"
-done
+}
+prepare_drill "$source_id"
 admin "$source_id" 'alter table PP_DRILL.impressions add drill_note varchar2(32);'
 pump "$source_id" expdp
-docker exec "$source_id" cat /tmp/drill/drill.dmp |
-  docker exec -i "$target_id" sh -c 'cat > /tmp/drill/drill.dmp'
+# Hold only one Oracle reservation. Keep Data Pump files off the disk layer.
+docker exec "$source_id" cat /opt/oracle/oradata/drill/drill.dmp >"$dump"
+[[ -s $dump ]]
 docker rm -fv "$source_id" >/dev/null
 source_id=
+start target_id
+ready "$target_id"
+test_db "$target_id" empty
+prepare_drill "$target_id"
+docker exec -i "$target_id" sh -c 'cat > /opt/oracle/oradata/drill/drill.dmp' <"$dump"
 SECONDS=0
 pump "$target_id" impdp
 test_db "$target_id" verify "$token"
