@@ -1,3 +1,4 @@
+import exec from "k6/execution";
 import http from "k6/http";
 import { check } from "k6";
 import { Trend } from "k6/metrics";
@@ -27,8 +28,19 @@ export const options = {
 };
 function post(port, path, body) {
   const origin = "http://127.0.0.1:" + port;
-  return http.post(origin + "/api/v1/" + path, body, {
-    headers: { Origin: origin, "Content-Type": "application/json" },
+  const offset = __ENV.PP_STEADY_TMPFS === "1" ? 20000 : 0;
+  const dial =
+    __ENV.PP_STEADY === "dual-local"
+      ? "http://127.0.0.1:" +
+        (offset +
+          (port === 4321 && exec.scenario.iterationInTest % 2 ? 14321 : port))
+      : origin;
+  return http.post(dial + "/api/v1/" + path, body, {
+    headers: {
+      Host: origin.slice(7),
+      Origin: origin,
+      "Content-Type": "application/json",
+    },
     timeout: "2s",
     redirects: 0,
   });
