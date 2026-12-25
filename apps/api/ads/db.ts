@@ -1,4 +1,5 @@
 import { localOracle } from "../../../packages/contracts/local-oracle.js";
+import { checkout, commitTime } from "./metrics.js";
 import db from "oracledb";
 let adsPool: db.Pool | undefined;
 export async function closeAdsPool() {
@@ -41,15 +42,18 @@ export async function connect(prepare = false) {
     );
   });
 }
+export function commit(c: db.Connection) {
+  return commitTime.measure(() => c.commit());
+}
 export async function transaction<T>(fn: (c: db.Connection) => Promise<T>) {
   return withConnection(async (c) => {
     const value = await fn(c);
-    await c.commit();
+    await commit(c);
     return value;
   });
 }
 export async function withConnection<T>(fn: (c: db.Connection) => Promise<T>) {
-  const c = await db.getConnection();
+  const c = await checkout.measure(() => db.getConnection());
   try {
     return await fn(c);
   } finally {
