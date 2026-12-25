@@ -3,13 +3,99 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import db from "oracledb";
 
+import { once } from "node:events";
+import {
+  existsSync,
+  closeSync,
+  openSync,
+  readFileSync,
+  mkdirSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { execFileSync, spawn } from "node:child_process";
+
+const image =
+  "gvenzl/oracle-free:23-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268";
+
+// MemAvailable is in KiB. The Faststart seed occupies about 3 GiB.
+// Keep the 12 GiB runner on tmpfs too, with less headroom for growth.
+export function oracleMemory(available) {
+  if (available >= 37 * 1024 ** 2) return { data: 24, memory: 29 };
+  if (available >= 7 * 1024 ** 2) return { data: 6, memory: 9 };
+  throw Error("Oracle RAM requires at least 7 GiB available");
+}
+
+async function reserveOracle(cache, descriptors) {
+  function lockFile(name) {
+    const fd = openSync(cache + "/pp-oracle-" + name + ".lock", "a+", 0o600);
+    descriptors.push(fd);
+    return fd;
+  }
+  const fd = lockFile("benchmark");
+  const gate = homedir() + "/.local/bin/pp-oracle-gate";
+  if (existsSync(gate)) {
+    // The coordinator locks our descriptors, retained until Oracle cleanup.
+    const slots = [lockFile("ram-0"), lockFile("ram-1")];
+    const child = spawn(gate, ["oracle-fd"], {
+      stdio: ["ignore", "pipe", "inherit", fd, ...slots],
+    });
+    let size = "";
+    child.stdout.on("data", (chunk) => {
+      size += chunk;
+    });
+    const [code] = await once(child, "close");
+    if (code !== 0 || !["29", "9"].includes(size.trim()))
+      throw Error("No Oracle RAM reservation");
+    return { data: Number(size) === 29 ? 24 : 6, memory: Number(size) };
+  }
+  // Standalone environments (including the isolated CI guest) have no host coordinator.
+  execFileSync("flock", ["-n", "3"], {
+    stdio: ["ignore", "ignore", "inherit", fd],
+  });
+  const available = readFileSync("/proc/meminfo", "utf8").match(
+    /^MemAvailable:\s+(\d+)/m,
+  );
+  return oracleMemory(Number(available?.[1]));
+}
+
 export async function isolatedOracle(onReady) {
+  const cache = homedir() + "/.cache";
+  mkdirSync(cache, { recursive: true });
+  const descriptors = [];
+  try {
+    const limits = await reserveOracle(cache, descriptors);
+    const close = await startOracle(onReady, limits);
+    let closed = false;
+    return async () => {
+      if (closed) return;
+      closed = true;
+      try {
+        await close();
+      } finally {
+        for (const fd of descriptors) closeSync(fd);
+      }
+    };
+  } catch (error) {
+    for (const fd of descriptors) closeSync(fd);
+    throw error;
+  }
+}
+
+async function startOracle(onReady, { data, memory }) {
   const password = "P" + randomBytes(14).toString("hex");
   const invoke = localDocker({ ...process.env, APP_USER_PASSWORD: password });
   const run = (...args) => invoke(args);
   const id = run(
     "create",
     "--pull=never",
+    "--name",
+    "pp-isolated-ram-" + randomBytes(6).toString("hex"),
+    "--tmpfs",
+    `/opt/oracle/oradata:rw,size=${data}g,uid=54321,gid=54321,mode=0770`,
+    `--memory=${memory}g`,
+    `--memory-swap=${memory}g`,
+    "--entrypoint",
+    "sh",
     "-p",
     "127.0.0.1::1521",
     "-e",
@@ -18,7 +104,9 @@ export async function isolatedOracle(onReady) {
     "APP_USER=PP_DEMO",
     "-e",
     "APP_USER_PASSWORD",
-    "gvenzl/oracle-free:23-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268",
+    image,
+    "-ec",
+    "for i in $(seq 1 150); do if test -f /opt/oracle/oradata/.seeded; then exec container-entrypoint.sh; fi; sleep 1; done; exit 1",
   );
   if (!/^[a-f0-9]{64}$/.test(id)) throw Error("unexpected container ID");
   let pool;
@@ -31,6 +119,15 @@ export async function isolatedOracle(onReady) {
   }
   try {
     run("start", id);
+    run(
+      "exec",
+      id,
+      "sh",
+      "-ec",
+      'grep -q " /opt/oracle/oradata tmpfs " /proc/mounts && test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0',
+    );
+    invoke.seedOracle(image, id);
+    run("exec", id, "touch", "/opt/oracle/oradata/.seeded");
     const addr = run("port", id, "1521/tcp");
     if (!/^127\.0\.0\.1:\d+$/.test(addr)) throw Error("loopback only");
     for (let n = 0; n < 100; n++) {
