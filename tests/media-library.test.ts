@@ -35,3 +35,27 @@ test("unrecognised links cannot bypass ownership checks", () => {
   Object.assign(input.tracks[0], { titleId: "other/title" });
   assert.throws(() => snapshot("pp", "film", 0, "anna", input));
 });
+
+test("foreign assets cannot be imported even when every link in the bundle agrees", () => {
+  for (const field of ["source", "artwork", "tracks", "rights"] as const) {
+    const data = draft();
+    const asset = field === "tracks" ? data.tracks[0] : data[field];
+    const foreign = JSON.parse(
+      JSON.stringify(data).replaceAll(asset.id, asset.id.replace("pp/", "qq/")),
+    );
+    assert.throws(
+      () => snapshot("pp", "film", 0, "anna", foreign),
+      /Invalid media revision/,
+    );
+  }
+});
+
+test("a standalone film can become an episode without rewriting its prior release", () => {
+  const { episode, ...film } = draft();
+  const first = snapshot("pp", "film", 0, "anna", film);
+  const next = snapshot("pp", "film", 1, "jan", { ...film, episode });
+  assert.deepEqual(compare(first, next), ["episode"]);
+  assert.deepEqual(compare(next, first), ["episode"]);
+  assert.equal(first.data.episode, undefined);
+  assert.throws(() => compare(first, { ...next, title: "other" }));
+});
