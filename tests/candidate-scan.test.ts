@@ -332,7 +332,7 @@ test("prediction keys isolate targeting, bound memory and expire on Oracle time"
 test("cold selection retries only busy head locks and rechecks under the new lock", async () => {
   const calls: string[] = [];
   const c = {
-    async execute(sql: string) {
+    async execute(sql: string, binds: { fp?: string }) {
       if (sql.includes("with eligible")) {
         calls.push("scan");
         return {
@@ -340,6 +340,8 @@ test("cold selection retries only busy head locks and rechecks under the new loc
         };
       }
       if (sql.includes("for update")) {
+        assert.match(sql, /insert into ad_choice[\s\S]*for update/i);
+        assert.equal(binds.fp, "retry-signature");
         calls.push(sql.includes("nowait") ? "nowait" : "wait");
         if (calls.length === 2)
           throw Object.assign(Error("busy"), { errorNum: 54 });
@@ -348,7 +350,12 @@ test("cold selection retries only busy head locks and rechecks under the new loc
       throw Error("unexpected SQL");
     },
   };
-  const picked = await choose(c as unknown as db.Connection, request, 1500);
+  const picked = await choose(
+    c as unknown as db.Connection,
+    request,
+    1500,
+    "retry-signature",
+  );
   assert.equal(picked.hold?.stamp, 1503);
   assert.deepEqual(calls, ["scan", "wait", "nowait", "scan"]);
 });
@@ -398,7 +405,11 @@ test("stage once before the lock, discard a stale version and reprice", async (t
           resultSet: { getRows: async () => [current], close: async () => {} },
         };
       }
-      if (sql.includes("insert into ad_choice")) calls.push("insert");
+      if (sql.includes("insert into ad_choice")) {
+        assert.match(sql, /insert into ad_choice[\s\S]*for update/i);
+        assert.doesNotMatch(sql, /\bcommit\b/i);
+        calls.push("insert");
+      }
       if (sql.includes("for update")) calls.push("lock");
       if (sql.includes("rollback")) calls.push("rollback");
       if (sql.includes("insert into ad_hold")) calls.push("hold");

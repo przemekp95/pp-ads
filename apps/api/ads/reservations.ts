@@ -9,7 +9,7 @@ import {
 import { housePayload } from "./house-row.js";
 import { migrateEvents } from "./events.js";
 import { missingObjects } from "./bootstrap.js";
-import { lockedTime, oracleMillis } from "./clock.js";
+import { type ChoiceDraft, lockedTime, oracleMillis } from "./clock.js";
 import { pacing } from "./pacing.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConflictException, ServiceUnavailableException } from "@nestjs/common";
@@ -178,13 +178,18 @@ export function choose(
 ) {
   return observeChoice(() => chooseLocked(c, context, savedStamp, fingerprint));
 }
-// Retry only a failed SELECT FOR UPDATE, before any reservation or commit.
+// An unhandled lock error rolls back the entire PL/SQL statement, including
+// the draft. Retry only lock contention, never a hold, outbox write or commit.
 // A successful lock always returns the current database time for revalidation.
-async function lockCandidate(c: db.Connection, id: string) {
+async function lockCandidate(
+  c: db.Connection,
+  id: string,
+  draft?: ChoiceDraft,
+) {
   for (const delay of [0, 10, 25, 50, 100]) {
     if (delay) await sleep(delay);
     try {
-      return await lockedTime(c, id, delay ? 0 : 1);
+      return await lockedTime(c, id, delay ? 0 : 1, draft);
     } catch (error) {
       if (![54, 30006].includes((error as db.DBError).errorNum ?? 0))
         throw error;
@@ -233,25 +238,23 @@ async function chooseLocked(
     }
     // Serialize by occurrence before the campaign. No commit until the
     // locked recheck, hold and outbox all succeed on this connection.
-    const staged = fingerprint !== undefined;
-    if (staged) {
+    let pending: ChoiceDraft | undefined;
+    if (fingerprint !== undefined) {
       if (!draft?.result.fill || draft.result.campaign !== id)
         throw Error("Missing decision draft");
-      await c.execute(
-        "insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:occ,:fp,:outcome,:reason)",
-        {
-          occ: context.occurrence,
-          fp: fingerprint,
-          outcome: JSON.stringify(draft.result),
-          reason: draft.reason,
-        },
-      );
+      pending = {
+        occ: context.occurrence,
+        fp: fingerprint,
+        outcome: JSON.stringify(draft.result),
+        reason: draft.reason,
+      };
     }
+    const staged = pending !== undefined;
     let ownerId: string;
     try {
       const head = predicted
-        ? await lockedTime(c, id, 1)
-        : await lockCandidate(c, id);
+        ? await lockedTime(c, id, 1, pending)
+        : await lockCandidate(c, id, pending);
       stamp = head.stamp;
       ownerId = head.ownerId;
     } catch (error) {
