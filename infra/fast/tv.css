@@ -35,3 +35,41 @@ output {
 h1 {
   margin: 0.4em 0;
 }
+nav,
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin: 1.3rem 0;
+}
+nav a {
+  color: #75eddf;
+  text-underline-offset: 0.25rem;
+}
+button:disabled {
+  opacity: 0.6;
+}
+select {
+  font: inherit;
+  margin: 0 0 1rem 0.5rem;
+  padding: 0.4rem;
+}
+.tracks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.75rem;
+}
+.tracks article {
+  background: #14223a;
+  border-top: 3px solid #75eddf;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.tracks time {
+  font-size: 0.8rem;
+  color: #c5d1e6;
+}
+#notice {
+  color: #ffc692;
+}
