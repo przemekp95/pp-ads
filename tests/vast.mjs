@@ -39,7 +39,85 @@ try {
       parseVmap(schedule, 90).midSeconds !== 45
     )
       throw Error("roundtrip");
+    const selected = {
+      fill: true,
+      campaign: crypto.randomUUID(),
+      spot: crypto.randomUUID(),
+      version: 4,
+    };
+    const expected = { occurrence: token, selected };
+    const live = vastXml(origin, token, selected);
+    const bound = parseVast(live, origin, expected);
+    if (
+      bound.durationSeconds !== 10 ||
+      bound.media !== origin + "/api/v1/decisions/media" ||
+      bound.impression !== origin + "/api/v1/decisions/confirm" ||
+      bound.clickThrough !== origin + "/#stream" ||
+      bound.error !== origin + "/api/events/" + token + "/error" ||
+      bound.clickTracking !== origin + "/api/events/" + token + "/click" ||
+      bound.tracking.map((t) => t.event).join() !==
+        "start,firstQuartile,midpoint,thirdQuartile,complete" ||
+      bound.tracking.some(
+        (t) => t.url !== origin + "/api/events/" + token + "/" + t.event,
+      )
+    )
+      throw Error("v1 metadata");
     const bad = [
+      () => parseVast(ad, origin, { occurrence: token }),
+      () => parseVast(ad, origin, null),
+      () =>
+        parseVast(live, origin, {
+          ...expected,
+          occurrence: crypto.randomUUID(),
+        }),
+      () =>
+        parseVast(
+          live.replace(selected.campaign, crypto.randomUUID()),
+          origin,
+          expected,
+        ),
+      () =>
+        parseVast(
+          live.replace(selected.spot, crypto.randomUUID()),
+          origin,
+          expected,
+        ),
+      () =>
+        parseVast(
+          live.replace(
+            origin + "/api/v1/decisions/media",
+            "https://outside.invalid/",
+          ),
+          origin,
+          expected,
+        ),
+      () =>
+        parseVast(
+          live.replace(origin + "/#stream", "https://outside.invalid/"),
+          origin,
+          expected,
+        ),
+      () => parseVast(live.replace("00:00:10", "00:00:09"), origin, expected),
+      () => parseVast(live.replaceAll("InLine", "Wrapper"), origin, expected),
+      () =>
+        parseVast(
+          live.replace(
+            "<MediaFiles>",
+            "<MediaFiles><InteractiveCreativeFile/>",
+          ),
+          origin,
+          expected,
+        ),
+      () => parseVmap("<!DOCTYPE VMAP>" + schedule, 90),
+      () =>
+        parseVmap(
+          schedule.replace(
+            "/>",
+            "><vmap:AdSource><vmap:AdTagURI>https://outside.invalid/</vmap:AdTagURI></vmap:AdSource></vmap:AdBreak>",
+          ),
+          90,
+        ),
+
       ...[
         ad.replaceAll("InLine", "Wrapper"),
         ad.replace("<Linear>", "<Linear><InteractiveCreativeFile/>"),
@@ -74,7 +152,7 @@ try {
   assert.deepEqual(requests, []);
   console.log(
     browser.version(),
-    "roundtrips: 2, rejected:",
+    "roundtrips: 3, rejected:",
     result,
     "network: 0",
   );

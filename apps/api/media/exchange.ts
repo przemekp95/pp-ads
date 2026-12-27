@@ -36,6 +36,27 @@ function rename(
   return snapshot(publisher, next, 0, "exchange", copy).data;
 }
 
+// In valid JSON each colon outside a string introduces one object member.
+// JSON.parse collapses repeated keys, including equivalent Unicode escapes.
+function memberCount(json: string) {
+  let count = 0;
+  let quoted = false;
+  let depth = 0;
+  for (let i = 0; i < json.length; i++) {
+    if (quoted && json[i] === "\\") i++;
+    else if (json[i] === '"') quoted = !quoted;
+    else if (!quoted) {
+      // The deepest valid path is envelope → data → tracks → track.
+      if (json[i] === "{" || json[i] === "[") {
+        depth++;
+        requireValid(depth <= 4);
+      } else if (json[i] === "}" || json[i] === "]") depth--;
+      else if (json[i] === ":") count++;
+    }
+  }
+  return count;
+}
+
 export function receive(
   provider: Provider,
   publisher: string,
@@ -47,7 +68,8 @@ export function receive(
   );
   const body = JSON.parse(json);
   requireValid(
-    body.schema === `${provider}/1` &&
+    memberCount(json) === memberCount(JSON.stringify(body)) &&
+      body.schema === `${provider}/1` &&
       body.publisher === publisher &&
       Object.keys(body).length === 4,
   );
