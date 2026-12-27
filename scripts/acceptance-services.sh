@@ -3,6 +3,11 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
+mode=()
+if [[ ${1:-} == --continuity ]]; then
+  mode=(--continuity)
+  shift
+fi
 out=$(realpath "${1:?expected output of service-artifacts.sh}")
 [[ $out == "$PWD"/.local/services.* && ${out##*/} =~ ^services\.[a-zA-Z0-9]{8}$ ]]
 if [[ $# == 1 ]]; then
@@ -27,11 +32,11 @@ if [[ $# == 1 ]]; then
       [[ $? == 1 ]] || exit 1
     fi
   done
-  bash scripts/acceptance-services.sh "$out" "$runtime"
+  bash scripts/acceptance-services.sh "${mode[@]}" "$out" "$runtime"
   exit
 fi
 source scripts/oracle-ram.sh
-oracle_admit oracle scripts/acceptance-services.sh "$@"
+oracle_admit oracle scripts/acceptance-services.sh "${mode[@]}" "$@"
 for port in 1521 4321 4322; do
   listeners=$(ss -lntH sport = ":$port")
   [[ -z $listeners ]] || { echo "Busy port $port" >&2; exit 1; }
@@ -53,4 +58,4 @@ docker exec "$oracle" healthcheck.sh
 printf 'STREAM_PASS=%s\n' "$STREAM_PASS" | bash scripts/stream-bootstrap.sh |
   docker exec -i "$oracle" sqlplus -s -L / as sysdba >/dev/null
 export DB_PASS STREAM_PASS
-node tests/acceptance-services.mjs "$2" | tee "$(mktemp "$out/run.XXXXXXXX")"
+node tests/acceptance-services.mjs "$2" "${mode[@]}" | tee "$(mktemp "$out/run.XXXXXXXX")"
