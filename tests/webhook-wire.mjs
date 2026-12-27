@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-const url = "http://127.0.0.1:4318/api/v1/hooks/A";
+const url = `http://127.0.0.1:${process.env.PP_SERVICE === "stream" ? 4322 : 4318}/api/v1/hooks/A`;
 for (const [headers, body, expected] of [
   [{ "content-type": "text/plain" }, "{}", 415],
   [

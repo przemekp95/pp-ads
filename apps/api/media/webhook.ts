@@ -11,6 +11,7 @@ import type { Request } from "express";
 import { createHash } from "node:crypto";
 
 import { acquireMedia } from "./media-auth.js";
+import { hubEnabled, hubPolicy } from "./hub.js";
 import { authenticate } from "./webhook-auth.js";
 import { applyHook, oracleHook } from "./webhook-store.js";
 
@@ -24,8 +25,11 @@ export class WebhookController {
   ) {
     const key =
       source === "A" ? process.env.HOOK_A_KEY : process.env.HOOK_B_KEY;
-    const event = authenticate(source, req, key, Math.floor(Date.now() / 1000));
+    const local = authenticate(source, req, key, Math.floor(Date.now() / 1000));
     if (!req.rawBody) throw new UnauthorizedException();
+    const event = (await hubEnabled())
+      ? await hubPolicy("notification", source, local, local)
+      : local;
     const digest = createHash("sha256").update(req.rawBody).digest("hex");
     const c = await acquireMedia();
     try {
