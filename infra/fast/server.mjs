@@ -1,3 +1,6 @@
+import { scheduleRoute } from "./schedule.mjs";
+import { controlRoute } from "./control.mjs";
+import { playoutRoute, playoutRunning } from "./playout-route.mjs";
 import { ChannelEngine } from "eyevinn-channel-engine";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -98,6 +101,19 @@ const server = createServer(async (req, res) => {
       (req.method === "POST" && req.headers.origin !== base)
     )
       return res.writeHead(403).end();
+    if (await scheduleRoute(req, res, undefined, playoutRunning)) return;
+    if (await controlRoute(req, res)) return;
+    if (await playoutRoute(req, res)) return;
+    if (req.method === "GET" && path === "/broadcast")
+      return send(
+        "text/html; charset=utf-8",
+        readFileSync("infra/fast/broadcast.html"),
+      );
+    if (
+      req.method === "GET" &&
+      (path === "/broadcast.js" || path === "/broadcast-model.mjs")
+    )
+      return send("text/javascript", readFileSync("infra/fast" + path));
     const v = viewers.get(req.headers["x-pp-viewer"]);
     const cue = Number(path.match(/[?]cue=(\d+)$/)?.[1]);
     const br = v?.breaks.get(cue);
