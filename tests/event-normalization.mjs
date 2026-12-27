@@ -1,3 +1,4 @@
+import { openStatus } from "../apps/api/ads/event-order.ts";
 import assert from "node:assert/strict";
 import { runEventBatch } from "../apps/api/ads/event-worker.ts";
 import test from "node:test";
@@ -22,6 +23,39 @@ test("outbox ownership and receipts stay consistent after an upgrade and retries
       await run("insert into ad_hold values ('h','c')");
       await migrateEvents(c);
       await migrateEvents(c);
+      assert.deepEqual(
+        (
+          await run(
+            "select ini_trans,pct_free from user_tables where table_name='AD_OUTBOX'",
+          )
+        ).rows,
+        [[16, 20]],
+      );
+      assert.deepEqual(
+        (
+          await run(
+            "select index_name,ini_trans from user_indexes where index_name in ('AD_EVENT_READY','AD_EVENT_OPEN','AD_EVENT_STATUS_PAGE') order by index_name",
+          )
+        ).rows,
+        [
+          ["AD_EVENT_OPEN", 16],
+          ["AD_EVENT_READY", 16],
+          ["AD_EVENT_STATUS_PAGE", 16],
+        ],
+      );
+      await run(`insert into ad_outbox(event_id,tenant_id,campaign_id,event_type,created_ms,status,owner_token,lease_ms)
+        select 'check-'||s,'owner','c','AdReserved',0,s,
+        case when s='processing' then 'lease' end,case when s='processing' then 1 end
+        from (select column_value s from table(sys.odcivarchar2list('done','pending','processing','dead','retry')))`);
+      assert.deepEqual(
+        (
+          await run(
+            `select /*+ index(o ad_event_open) */ status from ad_outbox o where ${openStatus} is not null order by status`,
+          )
+        ).rows,
+        [["dead"], ["pending"], ["processing"], ["retry"]],
+      );
+      await c.rollback();
       const insert =
         "insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms) values ('e','owner','c','h','AdReserved',0)";
       await assert.rejects(run(insert.replace("'owner'", "'other'")), {
