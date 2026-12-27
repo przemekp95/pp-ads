@@ -1,3 +1,4 @@
+import { vastXml } from "../../../packages/contracts/vast.js";
 import { groupConfirm } from "./settlement-group.js";
 import { enforceLedger } from "./ledger-integrity.js";
 import { oracleMillis } from "./clock.js";
@@ -7,6 +8,8 @@ import { migrateLedger, receipt, recordSettlement } from "./ledger.js";
 import type { FinalState } from "./reservations.js";
 import {
   Body,
+  Header,
+  Headers,
   ConflictException,
   Controller,
   ForbiddenException,
@@ -193,6 +196,18 @@ export class Decisions {
     });
     authenticate(signed);
     return outcome;
+  }
+  @Post("vast")
+  @Header("Content-Type", "application/xml")
+  vast(@Body() signed: Signed, @Headers("origin") origin: string) {
+    const { occurrence } = authenticate(signed);
+    return withConnection(async (c) => {
+      const saved = (await replay(c, signed))?.result;
+      if (!saved?.fill) throw new NotFoundException();
+      authenticate(signed);
+      // createHttp has matched Origin and Host to the local listener.
+      return vastXml(origin, occurrence, saved);
+    });
   }
   @Post("media") media(@Body() signed: Signed) {
     authenticate(signed);

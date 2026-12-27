@@ -26,6 +26,10 @@ async function post(path, data, expected = 201, v, actor) {
     ? Buffer.from(await response.arrayBuffer())
     : response.json();
 }
+const xml = process.argv.includes("--xml")
+  ? await import("./vast-live.mjs")
+  : undefined;
+const digest = await xml?.approveSpot(video);
 const author = process.env.AUTHOR_TOKEN;
 const campaign = await post(
   "campaigns",
@@ -66,6 +70,7 @@ try {
   await post("decisions", resign({ publisher: "foreign" }), 403);
   await post("decisions", resign({ expires: Date.now() - 1 }), 403);
   await post("decisions/media", signed, 404);
+  if (xml) await post("decisions/vast", signed, 404);
   const results = await Promise.all(
     Array.from({ length: 12 }, () => post("decisions", signed)),
   );
@@ -78,6 +83,7 @@ try {
   for (const result of results) assert.deepEqual(result, selected);
   await post("decisions", resign({ placement: "post-roll" }), 409);
   assert.deepEqual(await post("decisions/media", signed), video);
+  if (xml) await xml.playXml(signed, selected, digest);
   if (process.argv.includes("--browser"))
     await promisify(execFile)(process.execPath, ["tests/avod.mjs"], {
       env: {
@@ -94,6 +100,7 @@ try {
   const empty = await post("stream/break", { vp9: false });
   assert.deepEqual(await post("decisions", empty), { fill: false });
   assert.deepEqual(await post("decisions", empty), { fill: false });
+  if (xml) await post("decisions/vast", empty, 404);
   const c = await db.getConnection({
     user: "PP_DEMO",
     password: process.env.DB_PASS,
