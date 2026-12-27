@@ -214,7 +214,26 @@ async function matrix(ads) {
   );
 }
 
-try {
+async function rehearsal(ads) {
+  if (process.argv[3] === "--continuity") {
+    const { continuity } = await import("./acceptance-continuity.mjs");
+    await start("ads", "current");
+    await start("stream", "current");
+    const pid = running.get("stream").child.pid;
+    return continuity({
+      db: ads,
+      seed,
+      stopAds: () => stop("ads"),
+      startAds: () => start("ads", "current"),
+      checkStream: async () => {
+        await health("stream");
+        assert.equal(running.get("stream").child.pid, pid);
+        console.log("Stream healthy", pid);
+      },
+      confirm: (signed) =>
+        http("stream", "/api/v1/decisions/confirm", 201, signed),
+    });
+  }
   await start("ads", "previous");
   await stop("ads");
   for (const role of ["ads", "stream"]) {
@@ -223,30 +242,34 @@ try {
   }
   await start("stream", "previous");
   await start("ads", "previous");
+  const stream = await db.getConnection({
+    user: "PP_STREAM",
+    password: configs.stream.STREAM_PASS,
+    connectString,
+  });
+  try {
+    const catalog =
+      "select title from PP_STREAM.STREAM_CATALOG where film_id='orbita'";
+    const campaign = "select id from PP_DEMO.CAMPAIGN where id=1";
+    assert.deepEqual((await stream.execute(catalog)).rows, [["Orbita"]]);
+    assert.deepEqual((await ads.execute(campaign)).rows, [[1]]);
+    await assert.rejects(ads.execute(catalog), { errorNum: 942 });
+    await assert.rejects(stream.execute(campaign), { errorNum: 942 });
+    console.log("2 owner reads, 2 cross-schema ORA-00942");
+  } finally {
+    await stream.close();
+  }
+  await matrix(ads);
+}
+
+try {
   const ads = await db.getConnection({
     user: "PP_DEMO",
     password: configs.ads.DB_PASS,
     connectString,
   });
   try {
-    const stream = await db.getConnection({
-      user: "PP_STREAM",
-      password: configs.stream.STREAM_PASS,
-      connectString,
-    });
-    try {
-      const catalog =
-        "select title from PP_STREAM.STREAM_CATALOG where film_id='orbita'";
-      const campaign = "select id from PP_DEMO.CAMPAIGN where id=1";
-      assert.deepEqual((await stream.execute(catalog)).rows, [["Orbita"]]);
-      assert.deepEqual((await ads.execute(campaign)).rows, [[1]]);
-      await assert.rejects(ads.execute(catalog), { errorNum: 942 });
-      await assert.rejects(stream.execute(campaign), { errorNum: 942 });
-      console.log("2 owner reads, 2 cross-schema ORA-00942");
-    } finally {
-      await stream.close();
-    }
-    await matrix(ads);
+    await rehearsal(ads);
   } finally {
     await ads.close();
   }
