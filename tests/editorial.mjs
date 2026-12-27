@@ -45,7 +45,7 @@ try {
   assert.equal(rows.length, 2);
   const [bad] = (
     await c.execute(
-      "select ingest_id from media_ingest where verdict='quarantine' and length(ingest_id)=32 fetch first row only",
+      "select ingest_id,digest from media_ingest where verdict='quarantine' and length(ingest_id)=32 fetch first row only",
     )
   ).rows;
   const data = JSON.parse(
@@ -80,7 +80,17 @@ try {
   }
   const first = { title, base: 0, data, sourceId: rows[0][0], ...scope };
   await call("OPERATOR", "draft", first, 403);
-  await call("EDITOR", "draft", { ...first, sourceId: bad[0] }, 403);
+  // Match the stored digest so only the quarantine verdict disqualifies this source.
+  await call(
+    "EDITOR",
+    "draft",
+    {
+      ...first,
+      sourceId: bad[0],
+      data: { ...data, source: { ...data.source, sha256: bad[1] } },
+    },
+    403,
+  );
   await call(
     "EDITOR",
     "draft",
