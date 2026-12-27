@@ -72,6 +72,7 @@ function App() {
   const multi =
     hash === "#dash" ||
     hash === "#rolls" ||
+    hash === "#csai" ||
     hash === "#hls" ||
     (profile === "stream" && hash === "#stream");
   const stream = hash === "#stream" || avod || multi;
@@ -236,10 +237,17 @@ function App() {
                 <p>
                   {stream ? (
                     <>
-                      {hash === "#hls"
+                      {hash === "#hls" || hash === "#csai"
                         ? "Fragment filmu · 12 s"
                         : "Animacja · 1 min 30 s"}{" "}
-                      · Bez dźwięku{" "}
+                      {profile === "stream" && (
+                        <>
+                          <a href="#csai" style={{ color: "inherit" }}>
+                            CSAI HLS
+                          </a>
+                          {" · "}
+                        </>
+                      )}
                       {hash === "#dash" ? (
                         <a style={{ color: "inherit" }} href="#hls">
                           HLS
@@ -385,7 +393,7 @@ function App() {
               {hash === "#dash" ? (
                 <DashPlayer />
               ) : multi && hash !== "#hls" ? (
-                <Rolls />
+                <Rolls key={hash} hls={hash === "#csai"} />
               ) : hash === "#hls" ? (
                 <HlsPlayer />
               ) : (

@@ -1,9 +1,15 @@
-import { execFile } from "node:child_process";
+import { encodeHls } from "./hls-sandbox.js";
+import { adaptiveSegment } from "./hls-adaptive.js";
+export {
+  createHlsFilm,
+  createHlsSpot,
+  createAdaptiveHls,
+} from "./hls-adaptive.js";
+export { signTimeline, verifyTimeline } from "./hls-timeline.js";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
 type Segment = { duration: number; name: string; data: Buffer };
 type Position = "pre" | "mid" | "post";
@@ -11,7 +17,7 @@ const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 const assets = new Map<string, Promise<Segment[]>>();
 const segments = new Map<string, Buffer>();
 export function getSegment(name: string) {
-  return segments.get(name);
+  return segments.get(name) ?? adaptiveSegment(name);
 }
 
 async function encode(input: Buffer, film: boolean) {
@@ -20,101 +26,40 @@ async function encode(input: Buffer, film: boolean) {
     await writeFile(join(dir, "source"), input);
     const out = join(dir, "out");
     await mkdir(out);
-    await promisify(execFile)(
-      "/usr/bin/bwrap",
-      [
-        "--unshare-all",
-        "--unshare-user",
-        "--disable-userns",
-        "--die-with-parent",
-        "--new-session",
-        "--ro-bind",
-        "/usr/lib",
-        "/usr/lib",
-        "--ro-bind",
-        "/usr/lib64",
-        "/usr/lib64",
-        "--symlink",
-        "usr/lib",
-        "/lib",
-        "--symlink",
-        "usr/lib64",
-        "/lib64",
-        "--ro-bind",
-        "/usr/bin/ffmpeg",
-        "/ffmpeg",
-        "--ro-bind",
-        "/usr/bin/prlimit",
-        "/prlimit",
-        "--ro-bind",
-        join(dir, "source"),
-        "/source",
-        "--bind",
-        out,
-        "/out",
-        "--chdir",
-        "/out",
-        "/prlimit",
-        "--as=1073741824",
-        "--cpu=6",
-        "--nofile=32",
-        "--core=0",
-        "--fsize=2097152",
-        "/ffmpeg",
-        "-nostdin",
-        "-v",
-        "error",
-        "-xerror",
-        "-threads",
-        "1",
-        "-filter_threads",
-        "1",
-        "-protocol_whitelist",
-        "file",
-        "-f",
-        "matroska",
-        "-i",
-        "/source",
-        "-t",
-        film ? "12" : "10",
-        "-map",
-        "0:v:0",
-        "-an",
-        "-vf",
-        "fps=24,scale=960:540,setsar=1",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:v",
-        "libx264",
-        "-threads",
-        "2",
-        "-preset",
-        "veryfast",
-        "-g",
-        "48",
-        "-sc_threshold",
-        "0",
-        "-bf",
-        "0",
-        "-maxrate",
-        "2M",
-        "-bufsize",
-        "2M",
-        "-f",
-        "hls",
-        "-hls_time",
-        "2",
-        "-hls_playlist_type",
-        "vod",
-        "part.m3u8",
-      ],
-      {
-        timeout: 8000,
-        killSignal: "SIGKILL",
-        maxBuffer: 8192,
-        env: { LANG: "C" },
-      },
-    );
+    await encodeHls(dir, out, [
+      "-t",
+      film ? "12" : "10",
+      "-map",
+      "0:v:0",
+      "-an",
+      "-vf",
+      "fps=24,scale=960:540,setsar=1",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:v",
+      "libx264",
+      "-threads",
+      "2",
+      "-preset",
+      "veryfast",
+      "-g",
+      "48",
+      "-sc_threshold",
+      "0",
+      "-bf",
+      "0",
+      "-maxrate",
+      "2M",
+      "-bufsize",
+      "2M",
+      "-f",
+      "hls",
+      "-hls_time",
+      "2",
+      "-hls_playlist_type",
+      "vod",
+      "part.m3u8",
+    ]);
     const playlist = await readFile(join(out, "part.m3u8"), "utf8");
     const parts: Segment[] = [];
     for (const [, seconds, file] of playlist.matchAll(

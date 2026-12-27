@@ -1,3 +1,5 @@
+import { frameEvents } from "./FrameEvents.js";
+import { creative, schedule, attach } from "./Csai.js";
 import { useEffect, useRef, useState } from "react";
 import { type Signed, isFill } from "../../../packages/contracts/break.js";
 
@@ -18,10 +20,15 @@ function playSpot(
   blob: Blob,
   signal: AbortSignal,
   onFrame: () => () => Promise<void>,
+  observer?: ReturnType<typeof frameEvents>,
 ) {
+  if (!video.requestVideoFrameCallback || !video.cancelVideoFrameCallback) {
+    void observer?.error();
+    return Promise.resolve();
+  }
   return new Promise<void>((resolve) => {
     const url = URL.createObjectURL(blob);
-    video.src = url;
+    const source = new AbortController();
     let timer: number;
     let done = false;
     let complete: (() => Promise<void>) | undefined;
@@ -36,27 +43,46 @@ function playSpot(
         video.onplay =
         video.onpause =
           null;
-      video.cancelVideoFrameCallback(frame);
+      if (frame !== undefined) video.cancelVideoFrameCallback(frame);
+      source.abort();
       video.pause();
       video.removeAttribute("src");
       video.load();
       URL.revokeObjectURL(url);
       resolve();
     }
+    function failure() {
+      if (!done) void observer?.error();
+      finish();
+    }
     function arm() {
       clearTimeout(timer);
-      timer = window.setTimeout(finish, 3500);
+      timer = window.setTimeout(failure, 3500);
     }
-    const frame = video.requestVideoFrameCallback(() => {
-      if (!done && !signal.aborted && video.currentSrc === url)
-        complete = onFrame();
-    });
+    let frame: number;
+    function observe(_: number, meta: VideoFrameCallbackMetadata) {
+      if (done || signal.aborted) return;
+      if (
+        !video.paused &&
+        !video.seeking &&
+        (observer || video.currentSrc === url)
+      ) {
+        observer?.frame(meta, video.played);
+        complete ??= onFrame();
+      }
+      if (observer) frame = video.requestVideoFrameCallback(observe);
+    }
+    function play() {
+      if (done) return;
+      frame = video.requestVideoFrameCallback(observe);
+      void video.play().catch(failure);
+    }
     signal.addEventListener("abort", finish, { once: true });
-    video.onerror = finish;
+    video.onerror = failure;
     video.onended = () => {
       if (
         !signal.aborted &&
-        video.currentSrc === url &&
+        (observer || video.currentSrc === url) &&
         playedThrough(video.played, 0, video.duration)
       )
         void complete?.();
@@ -68,11 +94,21 @@ function playSpot(
       if (!video.paused) arm();
     };
     arm();
-    void video.play().catch(finish);
+    if (observer)
+      void attach(video, url, source.signal, failure).then(play, failure);
+    else {
+      video.src = url;
+      play();
+    }
   });
 }
 
-export function Rolls({ lab = false, lang = "pl" }: PlayerProps) {
+export function Rolls({
+  lab = false,
+  lang = "pl",
+  hls = false,
+}: PlayerProps & { hls?: boolean }) {
+  const click = useRef<(() => void) | undefined>(undefined);
   const movie = useRef<HTMLVideoElement>(null),
     ad = useRef<HTMLVideoElement>(null);
   const [busy, lock] = useState(false),
@@ -91,8 +127,11 @@ export function Rolls({ lab = false, lang = "pl" }: PlayerProps) {
     const playback = crypto.randomUUID();
     const signal = controller.signal;
     lock(true);
+    status("Ładowanie…");
     const report = () => lab && !signal.aborted;
-    let mid = false;
+    let mid = false,
+      midSeconds = 45,
+      enabled = true;
     function end(message: PlayerState) {
       controller.abort();
       lock(false);
@@ -107,6 +146,7 @@ export function Rolls({ lab = false, lang = "pl" }: PlayerProps) {
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
       let reservation: Signed | undefined;
       try {
+        if (!enabled) throw Error();
         const signed: Signed = await (
           await post(
             "stream/break",
@@ -114,6 +154,7 @@ export function Rolls({ lab = false, lang = "pl" }: PlayerProps) {
               vp9: Boolean(spot.canPlayType('video/webm; codecs="vp9"')),
               placement,
               session: playback,
+              ...(hls ? { evidence: "csai" } : {}),
             },
             timeout,
           )
@@ -123,16 +164,31 @@ export function Rolls({ lab = false, lang = "pl" }: PlayerProps) {
         if (isFill(decision)) {
           reservation = signed;
           if (report()) emit(placement, "Rezerwacja", response);
-          const blob = await (
-            await post("decisions/media", signed, timeout)
-          ).blob();
+          const observer = hls
+            ? frameEvents(signed, "csai", 0, 10, loss, placement, report)
+            : undefined;
+          const blob = hls
+            ? await creative(signed, decision, timeout)
+            : await (await post("decisions/media", signed, timeout)).blob();
           if (signal.aborted) return;
+          click.current = observer?.click;
           status(lab ? `Reklama · ${placement}` : "Reklama");
-          await playSpot(spot, blob, signal, () => {
-            reservation = undefined;
-            note("Pierwsza klatka");
-            return confirmSpot(signed, loss, placement, report);
-          });
+          await playSpot(
+            spot,
+            blob,
+            signal,
+            () => {
+              reservation = undefined;
+              note("Pierwsza klatka");
+              return observer
+                ? async () => {
+                    await observer.finish();
+                  }
+                : confirmSpot(signed, loss, placement, report);
+            },
+            observer,
+          );
+          click.current = undefined;
         } else note("Brak reklamy");
       } catch {
         note("Reklama niedostępna");
@@ -154,14 +210,14 @@ export function Rolls({ lab = false, lang = "pl" }: PlayerProps) {
       }
     };
     film.onseeking = () => {
-      if (film.currentTime >= film.duration / 2) mid = true;
+      if (film.currentTime >= midSeconds) mid = true;
     };
     film.ontimeupdate = () => {
       if (
         !mid &&
         !film.paused &&
         !film.seeking &&
-        film.currentTime >= film.duration / 2
+        film.currentTime >= midSeconds
       ) {
         mid = true;
         void run("mid-roll");
@@ -172,8 +228,30 @@ export function Rolls({ lab = false, lang = "pl" }: PlayerProps) {
     signal.addEventListener("abort", () => {
       film.ontimeupdate = film.onseeking = film.onended = film.onerror = null;
     });
-    film.src = "/media/film.webm";
-    void run("pre-roll");
+    if (!hls) {
+      film.src = "/media/film.webm";
+      void run("pre-roll");
+      return;
+    }
+    void (async () => {
+      try {
+        midSeconds = await schedule(
+          AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+        );
+      } catch {
+        enabled = false;
+      }
+      if (signal.aborted) return;
+      try {
+        await attach(film, "/api/v1/stream/film.m3u8", signal, () =>
+          end("Błąd filmu"),
+        );
+      } catch {
+        if (!signal.aborted) end("Błąd filmu");
+        return;
+      }
+      if (!signal.aborted) await run("pre-roll");
+    })();
   }
   const showing = state.startsWith("Reklama");
   const ready = !busy;
@@ -228,6 +306,16 @@ export function Rolls({ lab = false, lang = "pl" }: PlayerProps) {
           />
         )}
       </div>
+      {showing && hls && (
+        <a
+          href="/#stream"
+          target="_blank"
+          rel="noreferrer"
+          onClickCapture={() => click.current?.()}
+        >
+          Otwórz reklamę
+        </a>
+      )}
       <PlaybackBar
         lang={lang}
         state={state}

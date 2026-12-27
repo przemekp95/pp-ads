@@ -1,3 +1,5 @@
+import { recordPlayback } from "./playback-store.js";
+import { migratePlayback, unpack } from "./playback-event.js";
 import { vastXml } from "../../../packages/contracts/vast.js";
 import { groupConfirm } from "./settlement-group.js";
 import { enforceLedger } from "./ledger-integrity.js";
@@ -32,6 +34,7 @@ export function migrateDecisions(ledgerStart?: Date) {
  reason varchar2(80) not null,
  created_at timestamp with time zone default systimestamp not null)`);
     await migrateHolds(c);
+    await migratePlayback(c);
     await migrateLedger(c);
     await enforceLedger(c, ledgerStart);
     await migrateReporting(c);
@@ -113,7 +116,28 @@ export class Decisions {
       return receipt(c, saved.campaign, occurrence, duplicate);
     });
   }
+  private playback(input: Signed, expected?: string) {
+    const { ticket, event } = unpack(input, expected);
+    const { occurrence } = ticket.context;
+    return withConnection(async (c) => {
+      const prior = await replay(c, ticket);
+      if (!prior?.result.fill) throw new NotFoundException();
+      const { campaign } = prior.result;
+      const result = await recordPlayback(c, campaign, ticket.context, event);
+      await commit(c);
+      const totals = await receipt(c, campaign, occurrence, result.duplicate);
+      return {
+        ...totals,
+        ...result,
+        completed: event.type === "complete" && result.verdict !== "review",
+      };
+    });
+  }
+  @Post("events") events(@Body() input: Signed) {
+    return this.playback(input);
+  }
   @Post("complete") async complete(@Body() signed: Signed) {
+    if (signed?.context?.evidence) return this.playback(signed, "complete");
     const { occurrence } = authenticate(signed);
     return transaction(async (c) => {
       const prior = await replay(c, signed, "spent");
@@ -130,6 +154,7 @@ export class Decisions {
     });
   }
   @Post("confirm") confirm(@Body() signed: Signed) {
+    if (signed?.context?.evidence) return this.playback(signed, "first-frame");
     return this.settle(signed, "spent");
   }
   @Post("release") release(@Body() signed: Signed) {

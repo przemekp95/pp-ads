@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { BreakContext, Signed } from "./break.js";
 
-const claims: (keyof BreakContext)[] = [
+const legacy: (keyof BreakContext)[] = [
   "publisher",
   "session",
   "occurrence",
@@ -17,6 +17,12 @@ const claims: (keyof BreakContext)[] = [
 function mac(context: BreakContext, key?: string) {
   if (!key || !/^[a-f0-9]{64}$/.test(key))
     throw Error("Missing local issuer key");
+  const claims: (keyof BreakContext)[] =
+    context?.evidence === "ssai"
+      ? [...legacy, "evidence", "ssaiStart", "ssaiOffset"]
+      : context?.evidence === "csai"
+        ? [...legacy, "evidence"]
+        : legacy;
   if (
     !context ||
     Object.keys(context).length !== claims.length ||
@@ -31,6 +37,32 @@ function mac(context: BreakContext, key?: string) {
 export function sign(context: BreakContext, key?: string): Signed {
   return { context, signature: mac(context, key).toString("hex") };
 }
+function validDeadline(c: BreakContext, now: number) {
+  if (c.evidence !== "ssai") return c.expires <= now + 60000;
+  const { ssaiStart: start, ssaiOffset: offset } = c;
+  if (
+    start === undefined ||
+    offset === undefined ||
+    !Number.isSafeInteger(start) ||
+    start > now ||
+    !Number.isSafeInteger(offset)
+  )
+    return false;
+  const allowed =
+    c.placement === "pre-roll"
+      ? [0]
+      : c.placement === "mid-roll"
+        ? [6, 16]
+        : c.placement === "post-roll"
+          ? [12, 22, 32]
+          : [];
+  return (
+    c.content === "orbita" &&
+    c.maxSeconds === 10 &&
+    allowed.includes(offset) &&
+    c.expires === start + 120000 + offset * 1000
+  );
+}
 export function verify(signed: Signed, key: string | undefined, now: number) {
   const { context, signature } = signed;
   const uuid =
@@ -43,7 +75,7 @@ export function verify(signed: Signed, key: string | undefined, now: number) {
     context.publisher !== "PP Stream" ||
     !Number.isSafeInteger(context.expires) ||
     context.expires <= now ||
-    context.expires > now + 60000 ||
+    !validDeadline(context, now) ||
     !uuid.test(context.session) ||
     !uuid.test(context.occurrence) ||
     !Array.isArray(context.codecs) ||

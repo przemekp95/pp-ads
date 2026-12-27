@@ -10,6 +10,9 @@ export type BreakContext = {
   scope: "session" | "none";
   rights: boolean;
   expires: number;
+  evidence?: "csai" | "ssai";
+  ssaiStart?: number;
+  ssaiOffset?: number;
 };
 export type Result =
   | { fill: false }

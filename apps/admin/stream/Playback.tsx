@@ -96,23 +96,32 @@ export function confirmSpot(
   drop: boolean,
   kind: Placement,
   report: () => boolean,
+  completed: () => Signed = () => signed,
+  serialize?: (confirmation: Promise<void>) => () => Promise<void>,
 ) {
   const confirmation = settle(signed, true, drop, kind, report);
+  const barrier = serialize?.(confirmation);
   let sent = false;
   return async () => {
     if (sent) return;
     sent = true;
     // Serialize the two writes even when a short spot ends during an ACK retry.
     // Ads validates the spent state if both confirmation responses were lost.
-    await confirmation;
+    const payload = completed();
+    await (barrier?.() ?? confirmation);
     for (let i = 0; i < 2; i++) {
       try {
         const response = await post(
           "decisions/complete",
-          signed,
+          payload,
           AbortSignal.timeout(2000),
         );
-        if ((await response.json()).completed === true) return;
+        const result = await response.json();
+        if (result.completed === true) return;
+        if (result.verdict === "review") {
+          if (report()) emit(kind, "Zakończenie do weryfikacji");
+          return;
+        }
       } catch {
         // Best effort only. Never delay film playback or repeat billing.
       }

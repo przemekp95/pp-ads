@@ -479,6 +479,11 @@ export function HousePanel() {
                   <>
                     <h3>{item.name}</h3>
                     <CampaignAudit
+                      daily={(day) =>
+                        request(token, `/${item.id}/daily/${day}`, {
+                          signal: AbortSignal.timeout(8000),
+                        })
+                      }
                       key={item.id}
                       id={item.id}
                       budget={item.budget}
