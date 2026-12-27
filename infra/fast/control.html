@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reżyserka · PP TV</title>
+    <link rel="stylesheet" href="/control.css" />
+    <script src="/control.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <nav aria-label="Kanał">
+        <a href="/">PP TV</a><a href="/schedule">Ramówka</a
+        ><a href="/broadcast">Emisja próbna</a>
+      </nav>
+      <header>
+        <h1>Reżyserka</h1>
+        <p id="status" role="status">Łączenie…</p>
+      </header>
+      <p id="alert" role="alert"></p>
+      <div id="inputs"></div>
+      <section class="bar">
+        <div>
+          <h2>Plansza zastępcza</h2>
+          <p>Materiał testowy z dźwiękiem, zapętlony do ręcznego powrotu.</p>
+        </div>
+        <button id="slate" disabled>Włącz planszę</button>
+      </section>
+      <section>
+        <h2>Wiek manifestów</h2>
+        <dl id="tracks"></dl>
+      </section>
+      <section>
+        <h2>Dziennik operatora</h2>
+        <ol id="history"></ol>
+      </section>
+    </main>
+    <template id="monitor">
+      <section>
+        <h2></h2>
+        <video muted playsinline controls></video>
+        <p class="health"></p>
+        <button disabled></button>
+      </section>
+    </template>
+  </body>
+</html>

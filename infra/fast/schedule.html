@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ramówka • PP TV</title>
+    <link rel="stylesheet" href="/tv.css" />
+    <link rel="stylesheet" href="/schedule.css" />
+    <script type="module" src="/schedule.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>PP TV / REALIZATOR</header>
+      <h1>Ramówka</h1>
+      <nav>
+        <a href="/">Kanał</a>
+        <a href="/schedule/plan" download="plan.json">Plan 24 h ↓</a>
+        <a href="/schedule/epg" download="epg.json">EPG 7 dni ↓</a>
+        <a href="/schedule/audit" download="audit.json">Historia ↓</a>
+      </nav>
+      <section>
+        <h2>Cykl programu</h2>
+        <p>
+          Materiały testowe. Podczas emisji zmiany są zablokowane. Nowa
+          publikacja zastąpi cały plan i wyzeruje przedłużenia.
+        </p>
+        <label
+          >Start UTC <input id="start" type="datetime-local" step="1"
+        /></label>
+        <div id="items"></div>
+        <button id="add">Dodaj pozycję</button>
+        <p>
+          <label
+            >Powód publikacji lub przedłużenia
+            <input id="reason" maxlength="160" required
+          /></label>
+        </p>
+        <button id="publish" disabled>Zatwierdź plan</button>
+        <p role="status"></p>
+      </section>
+      <h2>Plan wykonawczy</h2>
+      <button id="prev">Wstecz</button> <button id="next">Dalej</button>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>UTC</th>
+              <th>Warszawa</th>
+              <th>Audycja</th>
+              <th>Czas</th>
+              <th>Zmiana</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </main>
+  </body>
+</html>

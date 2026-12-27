@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Emisja próbna • PP TV</title>
+    <link rel="stylesheet" href="/tv.css" />
+  </head>
+  <body>
+    <main>
+      <header>PP TV &nbsp; / &nbsp; STUDIO LOKALNE</header>
+      <nav>
+        <a href="/">PP TV</a><a href="/schedule">Ramówka</a
+        ><a href="/control">Realizacja</a>
+      </nav>
+      <h1>Emisja próbna</h1>
+      <p>
+        Oba regiony i cztery tory działają na tym samym komputerze. Przed
+        startem zatwierdź ramówkę.
+      </p>
+      <div class="tools">
+        <button id="start" disabled>Rozpocznij próbę</button>
+        <strong id="state" role="status">Sprawdzam dostępność…</strong>
+      </div>
+      <p role="alert" id="notice"></p>
+      <label for="track">Podgląd sygnału</label>
+      <select id="track">
+        <option value="r1a">Region 1 · A</option>
+        <option value="r1b">Region 1 · B</option>
+        <option value="r2a">Region 2 · A</option>
+        <option value="r2b">Region 2 · B</option>
+      </select>
+      <video muted playsinline controls aria-label="Wybrany tor emisji"></video>
+      <p id="hint"></p>
+      <h2>Ostatnie segmenty</h2>
+      <div class="tracks" id="outputs"></div>
+    </main>
+    <script src="/hls.js"></script>
+    <script type="module" src="/broadcast.js"></script>
+  </body>
+</html>
