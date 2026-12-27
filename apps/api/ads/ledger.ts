@@ -55,16 +55,14 @@ export async function recordSettlement(
         insert into ad_settlement(occurrence,result_state,debit_micros,recorded_ms)
           values (:occ,:target,case when :target='spent' then amount else 0 end,now_ms);
         insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
-        values('SettlementRecorded:'||:occ,head_tenant,:campaign,:occ,'SettlementRecorded',now_ms);
-        if :target='spent' then
-          insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
-          values('AdImpressionConfirmed:'||:occ,head_tenant,:campaign,:occ,'AdImpressionConfirmed',now_ms);
-          insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
+          select 'SettlementRecorded:'||:occ,head_tenant,:campaign,:occ,'SettlementRecorded',now_ms from dual
+          union all
+          select 'AdImpressionConfirmed:'||:occ,head_tenant,:campaign,:occ,'AdImpressionConfirmed',now_ms from dual where :target='spent'
+          union all
           select 'CampaignBudgetExhausted:'||:campaign||':'||head_version,head_tenant,:campaign,:occ,'CampaignBudgetExhausted',now_ms
           from house_revision r join ad_balance b on b.campaign_id=r.campaign_id
-          where r.campaign_id=:campaign and r.version=head_version and b.spent_micros+10*r.cpm>r.budget
+          where :target='spent' and r.campaign_id=:campaign and r.version=head_version and b.spent_micros+10*r.cpm>r.budget
           and not exists(select 1 from ad_outbox where event_id='CampaignBudgetExhausted:'||:campaign||':'||head_version);
-        end if;
         :applied:=1;
       end if;
     end;`,

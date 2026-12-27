@@ -1,8 +1,11 @@
 import { localPool } from "./pools.js";
-import type { BreakContext } from "../../../packages/contracts/break.js";
+import type {
+  BreakContext,
+  Outcome,
+} from "../../../packages/contracts/break.js";
 
 // Process-local lock predictions only. Never store session data or eligibility.
-const hints = new Map<string, { id: string; stamp: number }>();
+const hints = new Map<string, { id: string; stamp: number; draft?: Outcome }>();
 let hits = 0,
   misses = 0,
   stale = 0;
@@ -47,11 +50,24 @@ export function discardHint(key: string, id: string) {
   stale++;
   if (hints.get(key)?.id === id) hints.delete(key);
 }
-export function rememberHint(key: string, id: string, stamp: number) {
+export function draftHint(key: string, id: string) {
+  const entry = hints.get(key);
+  return entry?.id === id ? entry.draft : undefined;
+}
+export function rememberHint(
+  key: string,
+  id: string,
+  stamp: number,
+  draft?: Outcome,
+) {
   hints.delete(key);
   if (hints.size >= 256) {
     const oldest = hints.keys().next().value;
     if (oldest !== undefined) hints.delete(oldest);
   }
-  hints.set(key, { id, stamp });
+  hints.set(key, {
+    id,
+    stamp,
+    draft: draft && { result: { ...draft.result }, reason: draft.reason },
+  });
 }

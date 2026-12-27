@@ -161,10 +161,15 @@ export class Decisions {
         if (initial.fp !== signed.signature) throw new ConflictException();
         return JSON.parse(initial.prior) as Result;
       }
-      const choice = await choose(c, context, initial.stamp);
-      const { result, reason } = choice;
-      authenticate(signed);
       try {
+        const choice = await choose(
+          c,
+          context,
+          initial.stamp,
+          signed.signature,
+        );
+        const { result, reason } = choice;
+        authenticate(signed);
         if (result.fill) await reserve(c, context, choice, signed.signature);
         else
           await c.execute(
@@ -176,14 +181,15 @@ export class Decisions {
               reason,
             },
           );
+        authenticate(signed);
+        return result;
       } catch (error) {
         if ((error as db.DBError).errorNum !== 1) throw error;
+        await c.execute("rollback to before_head");
         const winner = await replay(c, signed);
         if (!winner) throw error;
         return winner.result;
       }
-      authenticate(signed);
-      return result;
     });
     authenticate(signed);
     return outcome;

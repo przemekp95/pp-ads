@@ -1,3 +1,4 @@
+import { openStatus } from "./event-order.js";
 import {
   checkout,
   campaignLock,
@@ -67,7 +68,7 @@ async function snapshot() {
     when status='processing' then lease_ms
     when status in ('pending','retry') then greatest(created_ms,next_ms) end))/1000),0)),
   greatest(0,nvl(floor((${oracleMillis}-min(case when status!='dead' then created_ms end))/1000),0))
- from ad_outbox where status in ('pending','retry','processing','dead')`);
+ from ad_outbox where ${openStatus} is not null`);
     if (!result.rows?.length) throw Error("No outbox snapshot");
     return result.rows[0];
   });

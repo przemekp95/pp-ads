@@ -1,4 +1,4 @@
-import { readyIndex } from "./event-order.js";
+import { readyIndex, openIndex } from "./event-order.js";
 import { protectEvents } from "./event-integrity.js";
 import type db from "oracledb";
 import { missingObjects } from "./bootstrap.js";
@@ -25,16 +25,14 @@ export async function migrateEvents(c: db.Connection) {
  attempts number default 0 not null check(attempts>=0),
  next_ms number(16) default 0 not null,owner_token varchar2(36),lease_ms number(16),last_error varchar2(100),
  check((status='processing' and owner_token is not null and lease_ms is not null) or
- (status<>'processing' and owner_token is null and lease_ms is null)))`);
-  await create(
-    "create index if not exists ad_event_due on ad_outbox(status,next_ms,lease_ms)",
-  );
+ (status<>'processing' and owner_token is null and lease_ms is null))) initrans 16 pctfree 20`);
+  await create(openIndex);
   await create(readyIndex);
   await create(
-    "create index if not exists ad_event_page on ad_outbox(tenant_id,created_ms,event_id)",
+    "create index if not exists ad_event_page on ad_outbox(tenant_id,created_ms,event_id) initrans 16",
   );
   await create(
-    "create index if not exists ad_event_status_page on ad_outbox(tenant_id,status,created_ms,event_id)",
+    "create index if not exists ad_event_status_page on ad_outbox(tenant_id,status,created_ms,event_id) initrans 16",
   );
   await create(
     "create index if not exists ad_event_hold on ad_outbox(occurrence)",

@@ -26,7 +26,7 @@ Każde uruchomienie tworzy nową bazę, dwie repliki Ads, jedną Stream i trzy k
 
 Domyślnie `steady.sh` montuje katalog `dist` tylko do odczytu. Aby przetestować inną wersję, skopiuj jej gotowy katalog `dist` do `.local/steady-dist` i ustaw `PP_STEADY_BUILD=steady`. Sprawdź, czy istnieje plik `.local/steady-dist/apps/api/main.js`. Nie kompiluj aplikacji w trakcie próby.
 
-W próbie czasowej pierwszy argument po ścieżce wyników określa liczbę cykli na sekundę. Skrypt `steady.sh` ustawia `PP_STEADY_TMPFS=1`, więc k6 rezerwuje 320 wirtualnych użytkowników (VU). W wariancie `external` bez tej flagi `steady.py` rezerwuje 96 VU. W próbie jednoczesnej (`500 0`) każdy z 500 VU wykonuje jedną iterację.
+W próbie czasowej pierwszy argument po ścieżce wyników określa liczbę cykli na sekundę. Skrypt `steady.sh` ustawia `PP_STEADY_TMPFS=1`, więc k6 rezerwuje 640 wirtualnych użytkowników (VU). Zapas na rozruch nie zmienia tempa ani progu zera pominięć. Porównuj wyłącznie wyniki z taką samą liczbą VU. W wariancie `external` bez tej flagi `steady.py` rezerwuje 96 VU. W próbie jednoczesnej (`500 0`) każdy z 500 VU wykonuje jedną iterację.
 
 Przed porównaniem wyników sprawdź rewizję aplikacji i obciążenie hosta. Raport zapisuje profil, tryb I/O, rodzaj pamięci, liczbę VU i wariant kompilacji. Zarówno `--baseline`, jak i `--previous` wymagają zgodności tych ustawień. Po próbie `receipt-plan.sql` sprawdza użycie indeksów `AD_HOLD_BALANCE` i `AD_HOLD_EVENT_KEY`.
 
