@@ -2,6 +2,8 @@
 set -eu
 
 actionlint
+bash -n scripts/profile-rollback.sh
+node --test tests/load/profile.test.mjs
 bash -n scripts/kube-io.sh
 bash -n scripts/kube-oracle-cpu.sh
 bash -n tests/load/d15/io-check.sh
