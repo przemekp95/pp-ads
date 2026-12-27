@@ -68,3 +68,15 @@ export async function health() {
     ).rows?.[0][0],
   }));
 }
+
+// An empty outbox poll owns no writes. Release its connection without a commit.
+export function eventTransaction<T>(
+  fn: (c: db.Connection) => Promise<T>,
+  changed: (value: T) => boolean = () => true,
+) {
+  return withConnection(async (c) => {
+    const value = await fn(c);
+    if (changed(value)) await commit(c);
+    return value;
+  });
+}
