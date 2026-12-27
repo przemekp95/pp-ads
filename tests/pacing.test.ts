@@ -107,3 +107,18 @@ test("shortage chart, one opportunity per 20ms", () => {
     [10000, 5000, 5000, true],
   ]);
 });
+
+test("expired holds cannot mask underdelivery after resume", () => {
+  const snapshot = {
+    ...base,
+    resumedAtMs: 600,
+    spentAtResumeMicros: 10000,
+  };
+  const expired = pacing(snapshot);
+  assert.equal(expired.forecastMicros, 1000);
+  assert.equal(expired.underdelivery, true);
+  assert.equal(
+    pacing({ ...snapshot, spentMicros: 10000 }).underdelivery,
+    false,
+  );
+});

@@ -364,6 +364,40 @@ try {
   assert.equal((await api.select(issue())).fill, true);
   assert.equal((await api.select(issue())).fill, false);
   await change(resumed, "end");
+
+  const single = await campaign({ pace: "even" });
+  assert.equal((await api.select(issue())).campaign, single.id);
+  const paused = await change(single, "pause");
+  assert.equal((await api.select(issue())).fill, false);
+  const restarted = await change(paused, "start");
+  await transaction(async (c) => {
+    const [[origin, baseline, expiry]] = (
+      await c.execute(
+        `select b.origin_ms,b.baseline,a.expires_ms
+         from ad_curve b join ad_hold a on a.campaign_id=b.campaign_id
+         where b.campaign_id=:id and b.version=:v`,
+        { id: restarted.id, v: restarted.version },
+      )
+    ).rows;
+    assert.equal(baseline, 20010);
+    assert.ok(origin < expiry && expiry < Date.parse(restarted.end));
+    const before = await forecast(c, restarted.id, expiry - 1);
+    assert.deepEqual(before, {
+      targetMicros: 20010,
+      spentMicros: 20010,
+      forecastMicros: 20010,
+      underdelivery: false,
+    });
+    const after = await forecast(c, restarted.id, expiry);
+    assert.deepEqual(after, {
+      targetMicros: 20010,
+      spentMicros: 0,
+      forecastMicros: 0,
+      underdelivery: true,
+    });
+    console.log("Resumed campaign at hold expiry", after);
+  });
+  await change(restarted, "end");
   await campaign(roomy);
   const small = await measure(1);
   for (let i = 0; i < 7; i++) await campaign();
