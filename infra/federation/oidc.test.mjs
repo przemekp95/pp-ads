@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { isolatedOidc } from "./oidc.mjs";
 import { transaction } from "./.compiled/apps/api/ads/db.js";
 
-test("OIDC code + PKCE, role removal, HousePanel permissions, Oracle and logout", async (t) => {
+test("OIDC code + PKCE, role removal, cross-tenant denial, HousePanel permissions, Oracle and logout", async (t) => {
   const run = await isolatedOidc(t);
   await run("sso.mjs");
   await run("sso-panel.mjs");

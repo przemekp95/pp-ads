@@ -1,3 +1,4 @@
+import { loginPanel, logoutPanel } from "./sso-login.mjs";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -52,7 +53,7 @@ try {
   await page.route(`${redirect_uri}?**`, (route) =>
     route.fulfill({ body: "callback", contentType: "text/plain" }),
   );
-  async function authorize(prompt) {
+  async function authorize(prompt, username = "probe") {
     const code_verifier = random(),
       state = random();
     const params = new URLSearchParams({
@@ -72,8 +73,10 @@ try {
     );
     await page.goto(`${oidc}auth?${params}`);
     if (!prompt) {
-      await page.locator("#username").fill("probe");
-      await page.locator("#password").fill(credentials.SSO_PROBE_PASSWORD);
+      await page.locator("#username").fill(username);
+      await page
+        .locator("#password")
+        .fill(credentials[`SSO_${username.toUpperCase()}_PASSWORD`]);
       await page.locator("#kc-login").click();
     }
     const result = new URL((await callback).url()).searchParams;
@@ -91,7 +94,13 @@ try {
     const claims = JSON.parse(
       Buffer.from(tokens.access_token.split(".")[1], "base64url"),
     );
-    assert.equal(claims.tenant_id, "pp-solutions");
+    assert.equal(
+      claims.tenant_id,
+      username === "external" ? "other-company" : "pp-solutions",
+    );
+    assert.equal(claims.azp, client_id);
+    assert.equal(claims.typ, "Bearer");
+    assert.ok(claims.sub);
     assert.ok([claims.aud].flat().includes("pp-ads"));
     return { ...tokens, roles: claims.realm_access?.roles ?? [] };
   }
@@ -103,7 +112,21 @@ try {
     assert.equal(response.status, status);
     await response.body?.cancel();
   }
+  const panel = await browser.newPage();
+  panel.setDefaultTimeout(10000);
+  const origin = new URL(redirect_uri).origin;
+  async function probePanel(expectedStatus) {
+    await loginPanel(
+      panel,
+      origin,
+      "probe",
+      credentials.SSO_PROBE_PASSWORD,
+      expectedStatus,
+    );
+    await logoutPanel(panel, origin);
+  }
   await manage(mapping, "POST", [role]);
+  await probePanel(200);
   const initial = await authorize();
   assert.ok(initial.roles.includes("author"));
   assert.ok(!initial.roles.includes("reviewer"));
@@ -112,11 +135,19 @@ try {
   const revoked = await authorize("none");
   assert.ok(!revoked.roles.includes("author"));
   await checkApi(revoked.access_token, 403);
+  await checkApi(initial.access_token, 200);
+  await probePanel(403);
   await page.goto(
     `${oidc}logout?${new URLSearchParams({ id_token_hint: revoked.id_token })}`,
   );
   assert.equal(await authorize("none"), "login_required");
-  console.log("Keycloak PKCE, SSO, role removal and logout OK");
+  const external = await authorize(undefined, "external");
+  assert.ok(external.roles.includes("author"));
+  assert.ok(!external.roles.includes("reviewer"));
+  await checkApi(external.access_token, 403);
+  console.log(
+    "Keycloak PKCE, SSO, API and panel role removal, logout and external author denial OK",
+  );
 } finally {
   await browser.close();
   await manage(mapping, "POST", [role]);

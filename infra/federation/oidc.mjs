@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { registerHooks } from "node:module";
 import { promisify } from "node:util";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -32,6 +33,10 @@ export async function isolatedOidc(t) {
     rmSync(web, { force: true, recursive: true });
     rmSync(temp, { force: true, recursive: true });
   });
+  copyFileSync(
+    resolve(root, "tests/sso-login.mjs"),
+    resolve(temp, "sso-login.mjs"),
+  );
   process.chdir(web);
   mkdirSync(".local", { mode: 0o700 });
   const reservation = createServer();
@@ -59,7 +64,9 @@ export async function isolatedOidc(t) {
       );
       if (stdout) t.diagnostic(stdout.trim());
     } catch (error) {
-      const location = error.stderr?.match(/run\.mjs:\d+:\d+/)?.[0];
+      const location = error.stderr?.match(
+        /(?:run|sso-login)\.mjs:\d+:\d+/,
+      )?.[0];
       throw Error(path + " failed " + (location ?? ""));
     }
   }

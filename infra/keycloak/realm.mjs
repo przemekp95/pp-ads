@@ -5,7 +5,12 @@ const password = () => randomBytes(32).toString("hex");
 const secret = password();
 const roles = ["author", "reviewer"];
 const credentials = { SSO_PROBE_SECRET: secret };
-const users = [...roles, "probe"].map((username) => {
+const users = [
+  ["author", "author", "pp-solutions"],
+  ["reviewer", "reviewer", "pp-solutions"],
+  ["probe", "author", "pp-solutions"],
+  ["external", "author", "other-company"],
+].map(([username, role, tenant]) => {
   const value = password();
   credentials[`SSO_${username.toUpperCase()}_PASSWORD`] = value;
   return {
@@ -15,8 +20,9 @@ const users = [...roles, "probe"].map((username) => {
     email: `${username}@example.invalid`,
     enabled: true,
     emailVerified: true,
+    attributes: { tenant: [tenant] },
     credentials: [{ type: "password", value, temporary: false }],
-    realmRoles: [username === "probe" ? "author" : username],
+    realmRoles: [role],
   };
 });
 const origin = "http://127.0.0.1:4317";
@@ -60,10 +66,10 @@ const realm = {
         {
           name: "tenant",
           protocol: "openid-connect",
-          protocolMapper: "oidc-hardcoded-claim-mapper",
+          protocolMapper: "oidc-usermodel-attribute-mapper",
           config: {
             "claim.name": "tenant_id",
-            "claim.value": "pp-solutions",
+            "user.attribute": "tenant",
             "jsonType.label": "String",
             "access.token.claim": "true",
           },
