@@ -6,18 +6,26 @@ export const oracleMillis = `(round((cast(sys_extract_utc(systimestamp) as date)
  - date '1970-01-01')*86400)*1000 + to_number(to_char(systimestamp,'FF3')))`;
 
 // Read time after lock acquisition, including any time spent waiting.
-export async function lockedTime(c: db.Connection, id: string, wait: 1 | 2) {
+export async function lockedTime(
+  c: db.Connection,
+  id: string,
+  wait: 0 | 1 | 2,
+) {
   const result = await campaignLock.measure(() =>
-    c.execute<{ stamp: number }>(
+    c.execute<{ stamp: number; ownerId: string }>(
       `declare
   head_version number;
  begin
-  select version into head_version from house_campaign where id=:id for update wait ${wait};
+  select version,tenant_id into head_version,:ownerId from house_campaign where id=:id for update ${wait === 0 ? "nowait" : "wait " + wait};
   select ${oracleMillis} into :stamp from dual;
  end;`,
-      { id, stamp: { dir: db.BIND_OUT, type: db.NUMBER } },
+      {
+        id,
+        ownerId: { dir: db.BIND_OUT, type: db.STRING, maxSize: 256 },
+        stamp: { dir: db.BIND_OUT, type: db.NUMBER },
+      },
     ),
   );
   if (!result.outBinds) throw Error("Missing database clock");
-  return result.outBinds.stamp;
+  return result.outBinds;
 }

@@ -1,5 +1,6 @@
 import { localPool } from "./pools.js";
 import {
+  draftHint,
   hintKey,
   lookupHint,
   discardHint,
@@ -10,7 +11,8 @@ import { migrateEvents } from "./events.js";
 import { missingObjects } from "./bootstrap.js";
 import { lockedTime, oracleMillis } from "./clock.js";
 import { pacing } from "./pacing.js";
-import { ConflictException } from "@nestjs/common";
+import { setTimeout as sleep } from "node:timers/promises";
+import { ConflictException, ServiceUnavailableException } from "@nestjs/common";
 import db from "oracledb";
 import type { House } from "../../../packages/contracts/house.js";
 import type {
@@ -172,14 +174,37 @@ export function choose(
   c: db.Connection,
   context: BreakContext,
   savedStamp?: number,
+  fingerprint?: string,
 ) {
-  return observeChoice(() => chooseLocked(c, context, savedStamp));
+  return observeChoice(() => chooseLocked(c, context, savedStamp, fingerprint));
 }
+// Retry only a failed SELECT FOR UPDATE, before any reservation or commit.
+// A successful lock always returns the current database time for revalidation.
+async function lockCandidate(c: db.Connection, id: string) {
+  for (const delay of [0, 10, 25, 50, 100]) {
+    if (delay) await sleep(delay);
+    try {
+      return await lockedTime(c, id, delay ? 0 : 1);
+    } catch (error) {
+      if (![54, 30006].includes((error as db.DBError).errorNum ?? 0))
+        throw error;
+    }
+  }
+  throw new ServiceUnavailableException("Campaign temporarily busy");
+}
+
 async function chooseLocked(
   c: db.Connection,
   context: BreakContext,
   savedStamp?: number,
-): Promise<Outcome & { hold?: { micros: number; stamp: number } }> {
+  fingerprint?: string,
+): Promise<
+  Outcome & {
+    ownerId?: string;
+    staged?: boolean;
+    hold?: { micros: number; stamp: number };
+  }
+> {
   // Reuse the savepoint round trip so preliminary eligibility also uses
   // Oracle time. A slow replica must not persist a false no-fill.
   const initial =
@@ -194,6 +219,9 @@ async function chooseLocked(
   const cache: Recheck = {};
   const key = context.expires > stamp ? hintKey(context) : undefined;
   let predicted = key && lookupHint(key, stamp);
+  let draft: Outcome | undefined =
+    key && predicted ? draftHint(key, predicted) : undefined;
+  if (fingerprint && !draft) predicted = undefined;
   let id = predicted;
   // A stale prediction must not consume any of the normal three attempts.
   for (let attempts = 0; attempts < 3;) {
@@ -201,9 +229,31 @@ async function chooseLocked(
       const initialChoice = await candidates(c, context, stamp, cache);
       if (!initialChoice.result.fill) return initialChoice;
       id = initialChoice.result.campaign;
+      draft = initialChoice;
     }
+    // Serialize by occurrence before the campaign. No commit until the
+    // locked recheck, hold and outbox all succeed on this connection.
+    const staged = fingerprint !== undefined;
+    if (staged) {
+      if (!draft?.result.fill || draft.result.campaign !== id)
+        throw Error("Missing decision draft");
+      await c.execute(
+        "insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:occ,:fp,:outcome,:reason)",
+        {
+          occ: context.occurrence,
+          fp: fingerprint,
+          outcome: JSON.stringify(draft.result),
+          reason: draft.reason,
+        },
+      );
+    }
+    let ownerId: string;
     try {
-      stamp = await lockedTime(c, id, 1);
+      const head = predicted
+        ? await lockedTime(c, id, 1)
+        : await lockCandidate(c, id);
+      stamp = head.stamp;
+      ownerId = head.ownerId;
     } catch (error) {
       // A predicted row can disappear or be busy even when the real winner isn't.
       if (
@@ -219,14 +269,22 @@ async function chooseLocked(
       continue;
     }
     const selected = await candidates(c, context, stamp, cache);
-    if (selected.result.fill && selected.result.campaign === id) {
-      if (key) rememberHint(key, id, stamp);
-      return selected;
+    if (
+      selected.result.fill &&
+      selected.result.campaign === id &&
+      (!staged ||
+        (draft?.reason === selected.reason &&
+          JSON.stringify(draft.result) === JSON.stringify(selected.result)))
+    ) {
+      if (key) rememberHint(key, id, stamp, selected);
+      return staged ? { ...selected, staged, ownerId } : selected;
     }
     if (predicted && key) discardHint(key, id);
     else attempts++;
-    if (!selected.result.fill) return selected;
+    if (!staged && !selected.result.fill) return selected;
     await c.execute("rollback to before_head");
+    if (!selected.result.fill) return selected;
+    draft = selected;
     predicted = undefined;
     id = selected.result.campaign;
   }
@@ -243,16 +301,21 @@ export async function reserve(
   const { micros, stamp } = hold;
   await c.execute(
     `begin
-    insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:occ,:fp,:outcome,:reason);
+    ${choice.staged ? "" : "insert into ad_choice(occurrence,fingerprint,outcome,reason) values (:occ,:fp,:outcome,:reason);"}
     insert into ad_hold(occurrence,campaign_id,version,micros,day_key,session_id,created_ms,expires_ms) values (:occ,:campaign,:v,:micros,:dayKey,:sid,:stamp,:expires);
     insert into ad_outbox(event_id,tenant_id,campaign_id,occurrence,event_type,created_ms)
-      select 'AdReserved:'||:occ,tenant_id,id,:occ,'AdReserved',:stamp from house_campaign where id=:campaign;
+      ${choice.ownerId ? "values ('AdReserved:'||:occ,:ownerId,:campaign,:occ,'AdReserved',:stamp)" : "select 'AdReserved:'||:occ,tenant_id,id,:occ,'AdReserved',:stamp from house_campaign where id=:campaign"};
     end;`,
     {
       occ: context.occurrence,
-      fp: fingerprint,
-      outcome: JSON.stringify(result),
-      reason: choice.reason,
+      ...(choice.ownerId ? { ownerId: choice.ownerId } : {}),
+      ...(choice.staged
+        ? {}
+        : {
+            fp: fingerprint,
+            outcome: JSON.stringify(result),
+            reason: choice.reason,
+          }),
       campaign: result.campaign,
       v: result.version,
       micros,

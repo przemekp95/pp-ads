@@ -328,3 +328,91 @@ test("prediction keys isolate targeting, bound memory and expire on Oracle time"
   assert.equal(lookupHint("1", 101), "a");
   assert.match(scanMetrics(), /pp_campaign_hint_entries 256\n/);
 });
+
+test("cold selection retries only busy head locks and rechecks under the new lock", async () => {
+  const calls: string[] = [];
+  const c = {
+    async execute(sql: string) {
+      if (sql.includes("with eligible")) {
+        calls.push("scan");
+        return {
+          resultSet: { getRows: async () => [row], close: async () => {} },
+        };
+      }
+      if (sql.includes("for update")) {
+        calls.push(sql.includes("nowait") ? "nowait" : "wait");
+        if (calls.length === 2)
+          throw Object.assign(Error("busy"), { errorNum: 54 });
+        return { outBinds: { stamp: 1503 } };
+      }
+      throw Error("unexpected SQL");
+    },
+  };
+  const picked = await choose(c as unknown as db.Connection, request, 1500);
+  assert.equal(picked.hold?.stamp, 1503);
+  assert.deepEqual(calls, ["scan", "wait", "nowait", "scan"]);
+});
+
+test("persistent contention stays bounded and unrelated Oracle errors propagate", async () => {
+  for (const errorNum of [54, 30006, 60]) {
+    const failure = Object.assign(Error("Oracle"), { errorNum });
+    let attempts = 0;
+    const c = {
+      async execute(sql: string) {
+        if (sql.includes("with eligible"))
+          return {
+            resultSet: { getRows: async () => [row], close: async () => {} },
+          };
+        assert.match(sql, /for update/);
+        attempts++;
+        throw failure;
+      },
+    };
+    await assert.rejects(
+      choose(c as unknown as db.Connection, request, 1500),
+      (e: unknown) =>
+        errorNum === 60
+          ? e === failure
+          : (e as { status: number }).status === 503,
+    );
+    assert.equal(attempts, errorNum === 60 ? 1 : 5);
+  }
+});
+
+test("stage once before the lock, discard a stale version and reprice", async (t) => {
+  const old = process.env.PP_ADS_HINT_CACHE;
+  process.env.PP_ADS_HINT_CACHE = "1";
+  t.after(() => {
+    if (old === undefined) delete process.env.PP_ADS_HINT_CACHE;
+    else process.env.PP_ADS_HINT_CACHE = old;
+  });
+  const ctx = { ...request, content: "staged" };
+  const calls: string[] = [];
+  let version = 1;
+  const c = {
+    async execute(sql: string) {
+      if (sql.includes("with eligible")) {
+        const current = [...row];
+        current[6] = version;
+        return {
+          resultSet: { getRows: async () => [current], close: async () => {} },
+        };
+      }
+      if (sql.includes("insert into ad_choice")) calls.push("insert");
+      if (sql.includes("for update")) calls.push("lock");
+      if (sql.includes("rollback")) calls.push("rollback");
+      if (sql.includes("insert into ad_hold")) calls.push("hold");
+      if (sql.startsWith("select ")) return { rows: [[1500]] };
+      return { outBinds: { stamp: 1500 } };
+    },
+  } as unknown as db.Connection;
+  const { reserve } = await import("../apps/api/ads/reservations.js");
+  const first = await choose(c, ctx, 1500, "sig");
+  await reserve(c, ctx, first, "sig");
+  assert.deepEqual(calls, ["insert", "lock", "hold"]);
+  calls.length = 0;
+  version = 2;
+  const next = await choose(c, { ...ctx, occurrence: "next" }, 1500, "sig2");
+  assert.deepEqual(calls, ["insert", "lock", "rollback", "insert", "lock"]);
+  assert.ok(next.result.fill && next.result.version === 2);
+});
