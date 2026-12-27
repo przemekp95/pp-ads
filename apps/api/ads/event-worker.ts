@@ -2,7 +2,7 @@ import { claimSql } from "./event-order.js";
 import { randomUUID } from "node:crypto";
 import type db from "oracledb";
 import { oracleMillis } from "./clock.js";
-import { transaction } from "./db.js";
+import { eventTransaction } from "./db.js";
 
 export interface ClaimedEvent {
   eventId: string;
@@ -55,71 +55,72 @@ async function take(
   )
     throw new RangeError("Invalid outbox limits");
 
-  return transaction(async (c) => {
-    // SKIP LOCKED acquires row locks on fetch. Avoid prefetching work for other workers.
-    const { resultSet } = await c.execute<
-      [string, string, string, string, number, string, number]
-    >(claimSql, [], {
-      resultSet: true,
-      prefetchRows: 0,
-      fetchArraySize: batchSize,
-    });
-    if (!resultSet) throw Error("Missing outbox cursor");
-    const rows = await resultSet
-      .getRows(batchSize)
-      .finally(() => resultSet.close());
-    const projection = [];
-    const events: ClaimedEvent[] = [];
-    const claims = [];
-    const exhausted: { id: string; attempt: number }[] = [];
-    for (const [
-      eventId,
-      tenantId,
-      campaignId,
-      eventType,
-      attempts,
-      status,
-    ] of rows) {
-      // Count even crashes between claiming the job and recording its failure.
-      if (attempts >= maxAttempts) {
-        exhausted.push({ id: eventId, attempt: attempts });
-        continue;
-      }
-      const act = status === "processing" ? "reclaimed" : "claimed";
-      // Local effects never leave this transaction. SKIP LOCKED fences even
-      // expired leases until receipt, history and ACK commit together.
-      if (local) {
-        projection.push({
-          id: eventId,
-          tenant: tenantId,
-          campaign: campaignId,
-          kind: eventType,
-          act,
-          attempt: attempts + 1,
-        });
-        continue;
-      }
-      const ownerToken = randomUUID();
-      claims.push({
-        id: eventId,
-        token: ownerToken,
-        duration: Math.round(leaseSeconds * 1000),
-        act,
-        attempt: attempts + 1,
+  return eventTransaction(
+    async (c) => {
+      // SKIP LOCKED acquires row locks on fetch. Avoid prefetching work for other workers.
+      const { resultSet } = await c.execute<
+        [string, string, string, string, number, string, number]
+      >(claimSql, [], {
+        resultSet: true,
+        prefetchRows: 0,
+        fetchArraySize: batchSize,
       });
-      events.push({
+      if (!resultSet) throw Error("Missing outbox cursor");
+      const rows = await resultSet
+        .getRows(batchSize)
+        .finally(() => resultSet.close());
+      const projection = [];
+      const events: ClaimedEvent[] = [];
+      const claims = [];
+      const exhausted: { id: string; attempt: number }[] = [];
+      for (const [
         eventId,
         tenantId,
         campaignId,
         eventType,
-        attempts: attempts + 1,
-        ownerToken,
-      });
-    }
-    if (projection.length) {
-      try {
-        await c.executeMany(
-          `declare
+        attempts,
+        status,
+      ] of rows) {
+        // Count even crashes between claiming the job and recording its failure.
+        if (attempts >= maxAttempts) {
+          exhausted.push({ id: eventId, attempt: attempts });
+          continue;
+        }
+        const act = status === "processing" ? "reclaimed" : "claimed";
+        // Local effects never leave this transaction. SKIP LOCKED fences even
+        // expired leases until receipt, history and ACK commit together.
+        if (local) {
+          projection.push({
+            id: eventId,
+            tenant: tenantId,
+            campaign: campaignId,
+            kind: eventType,
+            act,
+            attempt: attempts + 1,
+          });
+          continue;
+        }
+        const ownerToken = randomUUID();
+        claims.push({
+          id: eventId,
+          token: ownerToken,
+          duration: Math.round(leaseSeconds * 1000),
+          act,
+          attempt: attempts + 1,
+        });
+        events.push({
+          eventId,
+          tenantId,
+          campaignId,
+          eventType,
+          attempts: attempts + 1,
+          ownerToken,
+        });
+      }
+      if (projection.length) {
+        try {
+          await c.executeMany(
+            `declare
           stamp number;
         begin
           select ${oracleMillis} into stamp from dual;
@@ -132,39 +133,42 @@ async function take(
           insert into ad_event_history(event_id,action,at_ms,attempt) values(:id,:act,stamp,:attempt);
           insert into ad_event_history(event_id,action,at_ms,attempt) values(:id,'done',stamp,:attempt);
         end;`,
-          projection,
-        );
-      } catch (cause) {
-        throw new ProjectionError("Batch projection failed", { cause });
+            projection,
+          );
+        } catch (cause) {
+          throw new ProjectionError("Batch projection failed", { cause });
+        }
       }
-    }
-    if (exhausted.length)
-      await c.executeMany(
-        `begin
+      if (exhausted.length)
+        await c.executeMany(
+          `begin
       update ad_outbox set status='dead',last_error='attempt_limit',
         owner_token=null,lease_ms=null where event_id=:id;
       insert into ad_event_history(event_id,action,at_ms,attempt)
         values(:id,'dead',${oracleMillis},:attempt);
     end;`,
-        exhausted,
-      );
-    if (claims.length)
-      await c.executeMany(
-        `begin
+          exhausted,
+        );
+      if (claims.length)
+        await c.executeMany(
+          `begin
       update ad_outbox set status='processing',attempts=attempts+1,
         owner_token=:token,lease_ms=${oracleMillis}+:duration where event_id=:id;
       insert into ad_event_history(event_id,action,at_ms,attempt)
         values(:id,:act,${oracleMillis},:attempt);
     end;`,
-        claims,
-      );
-    return {
-      events,
-      dead: exhausted.length,
-      maxAttempts,
-      projected: projection.length,
-    };
-  });
+          claims,
+        );
+      return {
+        events,
+        dead: exhausted.length,
+        maxAttempts,
+        projected: projection.length,
+      };
+    },
+    (result) =>
+      result.projected > 0 || result.dead > 0 || result.events.length > 0,
+  );
 }
 
 export async function claimEvents(options: WorkerOptions = {}) {
@@ -175,7 +179,7 @@ const owned = `event_id=:id and owner_token=:token and status='processing' and l
 
 // A transaction per effect. Read tenant and campaign exclusively from the locked row.
 export function recordReceipt(event: ClaimedEvent) {
-  return transaction(async (c) => {
+  return eventTransaction(async (c) => {
     const binds = { id: event.eventId, token: event.ownerToken };
     const lock = await c.execute(
       `select event_id from ad_outbox where ${owned} for update`,
@@ -193,7 +197,7 @@ export function recordReceipt(event: ClaimedEvent) {
 }
 
 async function finish(event: ClaimedEvent, status: "retry" | "done" | "dead") {
-  return transaction(async (c) => {
+  return eventTransaction(async (c) => {
     const result = await c.execute(
       `update ad_outbox set status=:state,owner_token=null,
  lease_ms=null,last_error=case when :state='done' then null else 'delivery_failed' end,

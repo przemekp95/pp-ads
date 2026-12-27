@@ -11,7 +11,10 @@ const order = [
       `case when status in ('pending','retry','processing') then ${column} end`,
   ),
 ].join(", ");
-export const readyIndex = `create index if not exists ad_event_ready on ad_outbox(${order})`;
+// Unlike the worker queue, monitoring must retain dead events.
+export const openStatus = "case when status<>'done' then status end";
+export const openIndex = `create index if not exists ad_event_open on ad_outbox(${openStatus}) initrans 16`;
+export const readyIndex = `create index if not exists ad_event_ready on ad_outbox(${order}) initrans 16`;
 export const claimSql = `select /*+ index_asc(o ad_event_ready) */ event_id,tenant_id,campaign_id,event_type,attempts,status,next_ms
  from ad_outbox o where ${time} is not null and
  ((status in ('pending','retry') and next_ms<=${oracleMillis})
