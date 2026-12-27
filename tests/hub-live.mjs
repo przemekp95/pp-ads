@@ -39,6 +39,74 @@ test("A and B require live Java agreement and local file integrity", async () =>
       }
     }
     assert.ok(ready, "Java Hub failed startup (requires free port 18093)");
+    for (const source of ["A", "B"]) {
+      const post = (route, data) =>
+        fetch("http://127.0.0.1:18093/v1/" + route + "/" + source, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        });
+      const event = { id: "e1", resource: "r1", version: 2 };
+      const response = await post("notification", event);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), event);
+      assert.equal(
+        (await post("notification", { ...event, version: 1.5 })).status,
+        400,
+      );
+      assert.equal(
+        (await post("notification", { ...event, id: "" })).status,
+        400,
+      );
+      const input = {
+        attempt: 1,
+        result: "429",
+        now: 1000,
+        deadline: 3000,
+        sample: 0.5,
+      };
+      for (const [result, attempt, state] of [
+        ["429", 1, "retry"],
+        ["timeout", 2, "retry"],
+        ["503", 8, "dlq"],
+        ["schema", 1, "quarantine"],
+        ["200", 1, "sent"],
+      ]) {
+        const step = await post("delivery", { ...input, result, attempt });
+        assert.equal(step.status, 200);
+        assert.deepEqual(await step.json(), {
+          state,
+          nextAt: state === "retry" ? 3001 + 500 * 2 ** (attempt - 1) : null,
+        });
+      }
+      const replay = {
+        state: "dlq",
+        attempt: 8,
+        eventId: event.id,
+        actor: "ops",
+        reason: "fixed",
+        now: 1234,
+      };
+      assert.equal(
+        (await post("replay", { ...replay, state: "sent" })).status,
+        400,
+      );
+      assert.deepEqual(await (await post("replay", replay)).json(), {
+        source,
+        eventId: event.id,
+        state: "retry",
+        attempt: 0,
+        nextAt: 1234,
+        audit: {
+          source,
+          eventId: event.id,
+          actor: "ops",
+          reason: "fixed",
+          at: 1234,
+          priorAttempts: 8,
+        },
+      });
+    }
     for (const provider of ["A", "B"]) {
       const input = args(provider);
       const local = await receiveViaHub(...input);

@@ -24,15 +24,9 @@ export function decideDelivery(
     )
   )
     return { state: "dlq", nextAt: null };
-  const value = retryAfter?.trim() ?? "";
-  const deadline = /^\d+$/.test(value)
-    ? now + Number(value) * 1000
-    : value.endsWith(" GMT")
-      ? Date.parse(value)
-      : now;
+  const deadline = retryDeadline(now, retryAfter);
   const jitter = 1 + Math.floor(random() * 1000 * 2 ** (attempt - 1));
-  const nextAt =
-    Math.max(now, Number.isNaN(deadline) ? now : deadline) + jitter;
+  const nextAt = deadline + jitter;
   if (nextAt > 253402300799999) return { state: "dlq", nextAt: null };
   return { state: "retry", nextAt };
 }
@@ -131,4 +125,17 @@ export function hourly(
     ...diff,
     cursor: diff.expectedHash === diff.actualHash ? through : cursor,
   };
+}
+
+export function retryDeadline(now: number, retryAfter?: string) {
+  const value = retryAfter?.trim() ?? "";
+  const deadline = /^\d+$/.test(value)
+    ? now + Number(value) * 1000
+    : value.endsWith(" GMT")
+      ? Date.parse(value)
+      : now;
+  return Math.min(
+    253402300800000,
+    Math.max(now, Number.isNaN(deadline) ? now : deadline),
+  );
 }
