@@ -2,6 +2,30 @@
 
 Uruchom `node_modules/.bin/tsx --test tests/pacing.test.ts`. W symulacji każda przyjęta emisja zużywa środki od razu. Przy 600 okazjach na godzinę (ziarno 13, losowanie w kolejnych przedziałach 6 s) plan wynosi 100 emisji/h po 20 000 mikro-PLN. Test porównuje każdą godzinę z tolerancją 5 emisji i każdą decyzję z limitem wyprzedzenia oraz budżetem. Doby w Europe/Warsaw obejmują 29 marca i 25 października 2026 r., odpowiednio 2300 i 2500 emisji.
 
+## Pauza podczas doby ze zmianą czasu
+
+Uruchom `node_modules/.bin/tsx --test tests/rank.test.ts`. W drugiej symulacji
+`rank` otrzymuje jedną okazję na minutę, każdą w osobnej sesji. Koszt emisji
+wynosi 1000 mikro-PLN. Limit dzienny jest równy budżetowi. Kolejne godziny
+UTC liczymy od północy w Warszawie, więc jesienią obie godziny 02:00
+liczą się osobno. Po czterech godzinach i 40 emisjach kampania staje na trzy
+godziny. Po wznowieniu do końca dnia pozostaje 190 emisji na 16 godzin
+w marcu oraz 210 na 18 godzin w październiku.
+
+Wykres godzinowy pokazuje plan i wykonanie w emisjach. Każdy znak wykonania
+odpowiada jednej godzinie. Kropka oznacza 0, A oznacza 10, B oznacza 11,
+C oznacza 12.
+
+```text
+Doba   Plan na godzinę                 Wykonanie godzinowe          Suma
+23 h   10 × 4   0 × 3   11,875 × 16    AAAA ... CCCCCC B CCCCCCC B C    230
+25 h   10 × 4   0 × 3   11⅔    × 18    AAAA ... CCB CCB CCB CCB CCB CCB 250
+```
+
+W obu dobach przez pierwsze dwie okazje po wznowieniu przeszła jedna emisja.
+Odchylenie w każdej godzinie było mniejsze od jednej emisji. Test sprawdza
+po każdej decyzji wyprzedzenie względem planu i twardy limit budżetu.
+
 ## Niedobór ruchu
 
 Wykres narastający z testu „shortage chart”. Jedna okazja co 20 ms przy cenie 100 mikro-PLN. Każdy znak oznacza 1000 mikro-PLN. Pomiar przed kolejną decyzją.
@@ -17,6 +41,23 @@ czas ms   plan          wykonanie    prognoza końcowa
 ```
 
 Prognoza liniowo przedłuża średnie tempo od startu lub wznowienia. Na początku przyjmuje budżet jako plan, bez alertu. Po pierwszej próbce wynik poniżej budżetu ustawia `underdelivery`. Krótkie okna i wygasające rezerwacje mogą zniekształcać sygnał. Prognoza opisuje wykorzystanie środków, nie przychód.
+
+## Wygaśnięcie rezerwacji po wznowieniu
+
+Po `npm run media` i `npm run build` uruchom `node tests/reservations.mjs --isolated`
+na lokalnym Dockerze z obrazem Oracle Free wskazanym w `infra/federation/oracle.mjs`.
+Test zapisuje krzywą w Oracle i odczytuje prognozę dla dwóch chwil UTC
+wokół terminu wygaśnięcia jednej niepotwierdzonej rezerwacji.
+Kwoty w mikro-PLN.
+
+| Chwila | Plan | Wykorzystanie | Prognoza końcowa | Alert |
+|---|---:|---:|---:|---|
+| 1 ms przed wygaśnięciem | 20 010 | 20 010 | 20 010 | nie |
+| Z chwilą wygaśnięcia | 20 010 | 0 | 0 | tak |
+
+Kiedy wykorzystanie po wznowieniu spada poniżej zapisanej podstawy,
+prognoza przyjmuje bieżące wykorzystanie i zerowy dalszy przyrost.
+Podstawa planu pozostaje bez zmian.
 
 ## Kontrakt integracyjny
 

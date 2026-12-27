@@ -56,7 +56,7 @@ export function pacing(input: PaceInput) {
       : (BigInt(Math.max(0, spentMicros - baseline)) * BigInt(duration)) /
         BigInt(elapsed);
   const forecastMicros =
-    elapsed === duration
+    elapsed === duration || (elapsed > 0 && spentMicros < baseline)
       ? spentMicros
       : baseline + Number(projected > remaining ? remaining : projected);
   return {
