@@ -32,3 +32,20 @@ Test bazy pozostawia dwa rekordy syntetycznego wydawcy. Wypisuje czas UTC i auto
 | 2      | Orbita II | jan albo ola, zależnie od kolejności równoległych zapisów |
 
 Odczyt tego samego tytułu przez innego wydawcę ma zwrócić brak wyniku. Próba pominięcia numeru wersji ma zakończyć się konfliktem.
+
+## Odbiór M.1 w izolacji
+
+Po `npm ci` uruchom `node --import tsx --test tests/media-library.test.ts` oraz `bash scripts/media-library-ram.sh`. Druga próba wymaga lokalnego Dockera i pobranego wcześniej obrazu z `compose.yaml`. Skrypt zakłada tymczasową bazę Oracle Free w RAM na losowym porcie interfejsu lokalnego, tworzy konto PP_STREAM i tabelę z migracji biblioteki. Po próbie usuwa własny kontener. Nie wymaga środowiska demo.
+
+Wynik z 27 grudnia 2026 na bazie kodu `5189392`, Node 24.22.3, npm 11.19.1 i Oracle Free 23 slim-faststart, profil lokalny D0 Development, dane syntetyczne. Poniżej osobny tytuł użyty do sprawdzenia konfliktu dwóch redaktorów.
+
+| Wersja | Tytuł | Autor | Czas UTC |
+| --- | --- | --- | --- |
+| 1 | Orbita | anna | 2026-12-27T19:08:53.595Z |
+| 2 | Orbita II | ola | 2026-12-27T19:08:53.672Z |
+
+Po ponownym połączeniu treść i audyt wersji 1 były identyczne z odczytem przed edycją. W danych zmieniło się tylko pole `name`. Konkurencyjny zapis Jana i ponowienie zapisu Oli na tej samej wersji bazowej zakończyły się konfliktem. Obcy wydawca nie odczytał tytułu. Wycofanie transakcji nie pozostawiło wersji 3.
+
+W dodatkowej serii 100 paczek metadanych 80 odcinków zachowało obie wersje, w tym powiązania, pochodzenie, deklarowane sumy i prawa. Odrzucono po cztery paczki z każdą wadą — brak źródła audio, napisy od innego tytułu, seria obcego wydawcy, niepełna lista plików oraz obce prawa. Po zatwierdzeniu odczytano wszystkie 160 oczekiwanych rekordów serii i żadnych dodatkowych.
+
+W zakresie [etapu M](../PLAN.md#6-backlog-zależności-i-bramki-wydania) próba potwierdza izolację błędnych relacji i odczyt metadanych po zmianie wersji. Kontrola bajtów i kwarantanna plików, odtwarzanie, rejestr zatwierdzeń oraz blokowanie publikacji bez praw wymagają osobnych prób w kolejnych zadaniach M. Biblioteka sama niczego nie publikuje.
