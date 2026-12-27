@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import test from "node:test";
+import { send, reconcile } from "../dist/apps/api/media/exchange.js";
 import { receiveViaHub } from "../dist/apps/api/media/hub.js";
 
 function fixture(provider, name) {
@@ -40,16 +41,28 @@ test("A and B require live Java agreement and local file integrity", async () =>
     assert.ok(ready, "Java Hub failed startup (requires free port 18093)");
     for (const provider of ["A", "B"]) {
       const input = args(provider);
-      assert.deepEqual(
-        await receiveViaHub(...input),
-        JSON.parse(fixture(provider, "expected")),
-      );
+      const local = await receiveViaHub(...input);
+      assert.deepEqual(local, JSON.parse(fixture(provider, "expected")));
+      const exported = send(provider, local, input[3]);
+      assert.deepEqual(JSON.parse(exported), JSON.parse(input[2]));
+      const imported = await receiveViaHub(provider, "pp", exported, input[3]);
+      assert.deepEqual(reconcile(local, imported).differences, []);
       input[3].clear();
       await assert.rejects(receiveViaHub(...input), /Invalid exchange package/);
     }
     const rejected = args("A");
     rejected[2] = rejected[2].replace("{", '{"id":"film",');
-    await assert.rejects(receiveViaHub(...rejected), /Hub rejected preview/);
+    await assert.rejects(
+      receiveViaHub(...rejected),
+      /Invalid exchange package/,
+    );
+    // Exercise Java independently now that the codec stops duplicates before HTTP.
+    const response = await fetch("http://127.0.0.1:18093/v1/preview/A/pp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: rejected[2],
+    });
+    assert.equal(response.status, 400);
     const external = args("B");
     external[2] = external[2].replace("synthetic", "external");
     await assert.rejects(
