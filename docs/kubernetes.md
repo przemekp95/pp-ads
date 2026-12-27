@@ -62,6 +62,24 @@ Zatrzymaj przekierowanie przez Ctrl+C. Po potwierdzeniu, że w przestrzeni są w
 
 W jednorazowej maszynie K3s (4 vCPU, 8 GiB) konfiguracja tylko z IPv6 zakończyła się błędem Oracle ORA-00600. Do powtórki użyj prywatnego IPv4 węzła i podów. Jeżeli po imporcie z opcją --digests containerd widzi tylko tag Oracle, porównaj digest manifestu z compose.yaml. Wyłącznie przy identycznym wyniku dodaj w k8s.io alias pełnej nazwy repozytorium z @sha256 i tym digestem. Sprawdź nazwę w magazynie przed startem.
 
+W K3s v1.37.4+k3s1 potrzebna była postać `docker.io/gvenzl/oracle-free@sha256:…` bez tagu. Sama nazwa z tagiem i skrótem powodowała `Init:ErrImageNeverPull`. Po imporcie na jednorazowym węźle sprawdź nazwę i skrót. Poniższe polecenia wykonaj na tym węźle z katalogu projektu. W przypadku niezgodności przerwij próbę i sprawdź źródło obrazu.
+
+```bash
+set -euo pipefail
+ref=$(awk '/image:/{print $2}' compose.yaml)
+tag=docker.io/${ref%@*}
+digest=${ref##*@}
+[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+ctr=(sudo k3s ctr -n k8s.io images)
+actual=$("${ctr[@]}" ls | awk -v ref="$tag" '$1==ref {print $3}')
+[[ $actual == "$digest" ]]
+alias_ref=${tag%:*}@$digest
+if ! "${ctr[@]}" ls -q | grep -Fx "$alias_ref"; then
+  "${ctr[@]}" tag "$tag" "$alias_ref"
+fi
+"${ctr[@]}" ls -q | grep -Fx "$alias_ref"
+```
+
 Na świeżej bazie przez lokalne przekierowanie wykonaj
 `k6 run -q --no-usage-report tests/load/decisions.js`.
 Domyślnie przez 10 s startują dwie iteracje na sekundę. Każda pobiera kontekst przerwy i decyzję. Wymagane są zero błędów HTTP, zero pominiętych iteracji i 100% poprawnych odpowiedzi z logicznym polem fill. Brak reklamy jest prawidłowy. Próba nie potwierdza emisji, rozliczeń ani wydajności produkcyjnej.
@@ -77,3 +95,23 @@ W próbie IPv4 oba kontenery były gotowe po ok. 33 s bez restartów. Katalog, r
 ```
 
 Po cofnięciu odnowiono przekierowanie i powtórzono kontrolę. Wynik to 2/2, jeden restart API, 21/21 decyzji, 0 błędów na 42 żądania, zero pominiętych iteracji i p95 HTTP 91,91 ms. Test dotyczy procesu API w jednym podzie. Awaria regionu i odtworzenie trwałych danych wymagają osobnych prób.
+
+## Powtarzalna próba cofnięcia Docker dla F.5
+
+W osobnym katalogu roboczym użyj wersji Node z `.nvmrc` i lokalnego silnika Docker. Przygotuj przypięty obraz Oracle z `compose.yaml`, k6, OpenSSL, curl i ss. Porty 1521 i 4317 na loopback muszą być wolne. Wykonaj `npm ci`, `npm run build` i `bash scripts/profile-rollback.sh`. Na NucBoxie przed próbą sprawdź reguły współbieżności Oracle. Skrypt sam uzyskuje wyłączną rezerwację pomiaru.
+
+Profil uruchamia Oracle Free w jednorazowym kontenerze z tmpfs oraz API i panel na hoście. Nie używa wolumenu Compose. Skrypt generuje własne klucze i hasła, inicjuje katalog Orbita, sprawdza zdrowie API, panel i film, a następnie wykonuje k6. Po zatrzymaniu własnego API wymusza odrzucenie nieprawidłowego PP_SERVICE i sprawdza, czy port pozostał wolny. Przywraca PP_SERVICE=demo na tej samej bazie i powtarza kontrole. To cofnięcie konfiguracji usługi, bez odtwarzania danych.
+
+Zachowaj kod wyjścia i podsumowania before.json oraz after.json z prywatnego katalogu wskazanego przez skrypt. Nie publikuj surowych logów. Dla każdej fazy wymagane jest 20 albo 21 cykli po dwa żądania, zero pominięć i błędów oraz poprawna odpowiedź każdej decyzji. Ostatni cykl może wystartować dokładnie na granicy 10 sekund. Poprawna decyzja obejmuje również brak reklamy.
+
+Dla Kubernetes po uzyskaniu 2/2 przed awarią i po przywróceniu obrazu wykonaj przez aktywne przekierowanie poniższy zestaw. W obu przypadkach zachowaj wynik w osobnym katalogu.
+
+```bash
+set -euo pipefail
+umask 077
+mkdir -p .local
+out=$(mktemp -d .local/kube-profile.XXXXXXXX)
+node tests/health.mjs
+PP_RATE=2 PP_SECONDS=10 k6 run -q --no-usage-report --summary-export="$out/result.json" tests/load/decisions.js
+node tests/load/profile.mjs "$out/result.json"
+```
