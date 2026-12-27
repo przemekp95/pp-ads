@@ -1,9 +1,23 @@
+import { vmapXml } from "../../../packages/contracts/vast.js";
 import { randomUUID } from "node:crypto";
-import { BadRequestException, Body, Controller, Post } from "@nestjs/common";
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Header,
+  Post,
+} from "@nestjs/common";
 import { sign } from "../../../packages/contracts/sign.js";
 
 @Controller("api/v1/stream")
 export class BreakIssuer {
+  @Get("vmap")
+  @Header("Content-Type", "application/xml")
+  schedule() {
+    return vmapXml(45, 90);
+  }
+
   @Post("break") issue(
     @Body() body: { vp9: boolean; placement?: string; session?: string },
   ) {
