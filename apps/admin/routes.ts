@@ -6,6 +6,7 @@ const playback = [
   "#vod",
   "#avod",
   "#rolls",
+  "#csai",
   "#hls",
   "#dash",
   "#lab",
@@ -19,7 +20,8 @@ export function destination(profile: Profile, hash: string) {
       ? "stream"
       : null;
   if (!owner) return profile === "stream" ? "#stream" : "#ads";
-  if (profile === "demo" || profile === owner) return hash;
+  if ((profile === "demo" && hash !== "#csai") || profile === owner)
+    return hash;
   return (
     (owner === "ads" ? "http://127.0.0.1:4321/" : "http://127.0.0.1:4322/") +
     hash

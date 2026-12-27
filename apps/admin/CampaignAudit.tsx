@@ -23,11 +23,38 @@ export function CampaignAudit({
   id,
   budget,
   load,
+  daily,
 }: {
   id: string;
   budget: number;
+  daily: (day: string) => Promise<Response>;
   load: () => Promise<Response>;
 }) {
+  const [day, changeDay] = useState(() =>
+    new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Warsaw" }).format(
+      new Date(),
+    ),
+  );
+  const [file, setFile] = useState<{
+    csv: string;
+    sha256: string;
+    signature: string;
+    reconciled: boolean;
+  }>();
+  async function exportDaily() {
+    working(true);
+    fail(false);
+    setFile(undefined);
+    try {
+      const data = await (await daily(day)).json();
+      if (data.campaign !== id || data.day !== day) throw Error();
+      setFile(data);
+    } catch {
+      fail(true);
+    } finally {
+      working(false);
+    }
+  }
   const [audit, set] = useState<Audit>();
   const [busy, working] = useState(false);
   const [failed, fail] = useState(false);
@@ -51,6 +78,47 @@ export function CampaignAudit({
       <button type="button" disabled={busy} onClick={refresh}>
         Raport rozliczeń
       </button>
+      <label>
+        Dzień rozliczenia (Warszawa)
+        <input
+          type="date"
+          disabled={busy}
+          value={day}
+          onChange={(e) => {
+            changeDay(e.currentTarget.value);
+            setFile(undefined);
+          }}
+        />
+      </label>
+      <button type="button" disabled={busy || !day} onClick={exportDaily}>
+        Przygotuj CSV
+      </button>
+      {file && (
+        <p>
+          {file.reconciled ? "Dzień uzgodniony" : "Wymaga sprawdzenia"} ·{" "}
+          <a
+            download={id + "-" + day + ".csv"}
+            href={"data:text/csv;charset=utf-8," + encodeURIComponent(file.csv)}
+          >
+            Pobierz CSV
+          </a>{" "}
+          ·{" "}
+          <a
+            download={id + "-" + day + ".json"}
+            href={
+              "data:application/json," +
+              encodeURIComponent(
+                JSON.stringify({
+                  sha256: file.sha256,
+                  signature: file.signature,
+                }),
+              )
+            }
+          >
+            Suma i podpis
+          </a>
+        </p>
+      )}
       {failed && (
         <p role="alert">Nie można pobrać raportu. Sprawdź dostęp recenzenta.</p>
       )}
