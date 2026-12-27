@@ -166,16 +166,30 @@ try {
         const video = document.createElement("video");
         video.muted = true;
         const url = URL.createObjectURL(blob);
+        let timer, callback;
         try {
+          document.body.prepend(video);
           video.src = url;
-          await Promise.race([
-            video.play(),
-            new Promise((_, reject) =>
-              setTimeout(() => reject(Error("timeout")), 5000),
-            ),
-          ]);
+          const progress = await new Promise((resolve, reject) => {
+            timer = setTimeout(() => reject(Error("video stalled")), 5000);
+            let first;
+            function frame(_, { presentedFrames, mediaTime }) {
+              if (video.currentSrc !== url)
+                return reject(Error("wrong source"));
+              first ??= { presentedFrames, mediaTime };
+              if (
+                presentedFrames > first.presentedFrames + 3 &&
+                mediaTime > first.mediaTime + 0.4
+              ) {
+                resolve({ first, last: { presentedFrames, mediaTime } });
+              } else callback = video.requestVideoFrameCallback(frame);
+            }
+            callback = video.requestVideoFrameCallback(frame);
+            video.play().catch(reject);
+          });
           return {
-            frames: video.readyState,
+            ...progress,
+            readyState: video.readyState,
             sha: Array.from(
               new Uint8Array(
                 await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()),
@@ -184,7 +198,10 @@ try {
             ).join(""),
           };
         } finally {
+          clearTimeout(timer);
+          video.cancelVideoFrameCallback(callback);
           video.pause();
+          video.remove();
           video.removeAttribute("src");
           video.load();
           URL.revokeObjectURL(url);
@@ -192,7 +209,7 @@ try {
       },
       { title, key: ticket.key },
     );
-    assert.ok(played.frames >= 2);
+    assert.ok(played.readyState >= 2);
     assert.equal(played.sha, rows[i][1]);
     last = ticket;
     console.log(
@@ -202,7 +219,9 @@ try {
         sourceId: rows[i][0],
         video: played.sha,
         cover,
-        readyState: played.frames,
+        readyState: played.readyState,
+        first: played.first,
+        last: played.last,
       }),
     );
   }

@@ -23,6 +23,6 @@ Wyłącznie na oddzielnej instancji Oracle Free z PP_DB_CONNECT=127.0.0.1:1521/F
 
 ## Odczyt dowodu M.4
 
-- Każdy z 80 wierszy `playback` zawiera numer wersji, identyfikator źródła z rejestru ingestu, SHA-256 wideo i wspólnej syntetycznej okładki oraz `readyState` po rozpoczęciu odtwarzania w Chromium. Suma wideo musi odpowiadać zaakceptowanemu źródłu. Test nie mierzy czasu odtwarzania całego pliku.
+- Każdy z 80 wierszy `playback` zawiera numer wersji, identyfikator źródła z rejestru ingestu, SHA-256 wideo i wspólnej syntetycznej okładki oraz `readyState` i dwie próbki z `requestVideoFrameCallback` w Chromium. W ciągu 5 s licznik `presentedFrames` musi wzrosnąć o co najmniej 4, a `mediaTime` o ponad 0,4 s między próbkami `first` i `last` tego samego źródła. Suma wideo musi odpowiadać zaakceptowanemu źródłu. Test nie mierzy czasu odtwarzania całego pliku.
 - Po zamianie lub wycofaniu wersji stary klucz musi dać 403 dla obu części. Po cofnięciu zgody prawnej i po jej ponownym udzieleniu `current` musi dać 404. Powrót do źródła wersji 1 jako rewizji 81 wymaga nowych zatwierdzeń. Przy samych zgodach TECH i EDITOR publikacja musi dać 403. Po zgodzie LEGAL test sprawdza obie sumy i wycofuje rewizję.
 - Wiersz `switches` podaje kolejno numer wersji, rolę i operację. Oczekiwane są 82 publikacje i trzy wycofania w określonym porządku, bez wpisu z przerwanej transakcji. Zachowaj wyniki z wersją kodu i środowiska w prywatnym katalogu. Nie dołączaj surowych logów ani kluczy do zgłoszenia.
