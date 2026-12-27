@@ -36,7 +36,11 @@ export function frameEvents(
     );
     pending = pending
       .then(async () => {
-        await post("decisions/events", payload, AbortSignal.timeout(2000));
+        const deliver = () =>
+          post("decisions/events", payload, AbortSignal.timeout(2000));
+        // Quartiles depend on start. Preserve its ID even if only the ACK was lost.
+        if (type === "start") await deliver().catch(deliver);
+        else await deliver();
       })
       .catch(() => {});
     return pending;

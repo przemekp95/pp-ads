@@ -104,3 +104,44 @@ test("lost completion ACK retries the identical event exactly once", async (t) =
   assert.equal(attempts.length, 2);
   assert.equal(attempts[0], attempts[1]);
 });
+
+for (const mode of ["csai", "ssai"] as const) {
+  test(`${mode} retries the same lost start before quartiles`, async (t) => {
+    const events: PlaybackEvent[] = [];
+    t.mock.method(
+      globalThis,
+      "fetch",
+      async (_path: string, init: RequestInit) => {
+        const { event } = JSON.parse(String(init.body));
+        events.push(event);
+        if (event.type === "start" && events.length === 2)
+          throw Error("offline");
+        return Response.json({ state: "spent", completed: true });
+      },
+    );
+    const tracker = frameEvents(
+      { context: { evidence: mode, maxSeconds: 10, ssaiOffset: 0 } } as Signed,
+      mode,
+      0,
+      10,
+      false,
+      "pre-roll",
+      () => false,
+    );
+    const played = { length: 1, start: () => 0, end: () => 10 } as TimeRanges;
+    for (const time of [0.1, 2.5, 5, 7.5, 9.95])
+      tracker.frame(
+        {
+          mediaTime: time,
+          presentedFrames: Math.ceil(time * 24),
+        } as VideoFrameCallbackMetadata,
+        played,
+      );
+    await tracker.finish();
+    assert.deepEqual(
+      events.map((e) => e.type),
+      ["first-frame", "start", "start", "q1", "q2", "q3", "complete"],
+    );
+    assert.deepEqual(events[1], events[2]);
+  });
+}
