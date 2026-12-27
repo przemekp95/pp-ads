@@ -1,0 +1,168 @@
+:root {
+  color-scheme: dark;
+  --base: #091427;
+  --ink: #f4f8fc;
+  --muted: #b5c8de;
+  --focus: #75eddf;
+  --line: #354966;
+  --warn: #ffd497;
+  font:
+    1rem/1.5 system-ui,
+    sans-serif;
+  background: var(--base);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  scrollbar-color: var(--line) var(--base);
+}
+body,
+p,
+h1,
+h2,
+dl,
+ol,
+dd {
+  margin: 0;
+}
+::selection {
+  background: var(--focus);
+  color: var(--base);
+}
+main {
+  max-width: 70rem;
+  margin: auto;
+  padding: 1.75rem 4vw 4rem;
+}
+nav,
+header,
+.bar {
+  display: flex;
+  gap: 1.25rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+nav a {
+  color: var(--muted);
+  text-underline-offset: 0.25rem;
+}
+nav a:first-child {
+  color: var(--focus);
+  font-weight: 750;
+  margin-right: auto;
+}
+header,
+.bar {
+  justify-content: space-between;
+  margin-top: 1.75rem;
+}
+h1 {
+  font-size: clamp(2rem, 4vw, 2.7rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+h2,
+#status {
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+p,
+dt,
+time {
+  color: var(--muted);
+}
+#alert:not(:empty) {
+  margin-top: 1rem;
+  color: var(--warn);
+}
+#inputs,
+dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+section {
+  margin-top: 1.5rem;
+}
+video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  background: #020918;
+  margin: 0.55rem 0;
+}
+.health {
+  margin: 0.75rem 0;
+}
+[data-alarm="true"] .health {
+  color: var(--warn);
+}
+button {
+  cursor: pointer;
+  background: var(--focus);
+  color: var(--base);
+  border: 0;
+  border-radius: 6px;
+  padding: 0.7rem 1.15rem;
+  font: inherit;
+  font-weight: 650;
+}
+button:hover:enabled {
+  background: white;
+}
+button:disabled {
+  background: var(--line);
+  color: var(--muted);
+  cursor: default;
+}
+button[aria-pressed="true"] {
+  background: #c4ff72;
+  color: var(--base);
+}
+:focus-visible {
+  outline: 3px solid var(--warn);
+  outline-offset: 4px;
+}
+.bar {
+  border-block: 1px solid var(--line);
+  padding-block: 1.2rem;
+}
+dl {
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 0.7rem;
+}
+dd {
+  font-size: 1.3rem;
+}
+ol {
+  list-style: none;
+  padding: 0;
+  margin-top: 0.7rem;
+}
+li {
+  display: grid;
+  grid-template-columns: 12rem 1fr;
+  border-top: 1px solid var(--line);
+  padding: 0.55rem 0;
+}
+@media (max-width: 42rem) {
+  nav {
+    gap: 0.9rem;
+  }
+  #inputs {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  header,
+  .bar {
+    gap: 0.8rem;
+  }
+  dl {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.8rem;
+  }
+  li {
+    grid-template-columns: 1fr;
+  }
+  button {
+    width: 100%;
+  }
+}
