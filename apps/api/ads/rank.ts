@@ -45,6 +45,8 @@ export function rank(
       if (h.placement !== context.placement) return reject("placement");
       if (!(Date.parse(h.start) <= now && now < Date.parse(h.end)))
         return reject("window");
+      if (context.evidence === "ssai" && Date.parse(h.end) < context.expires)
+        return reject("reservation_window");
       if (
         ![spent, dailySpent, contacts].every(
           (n) => Number.isSafeInteger(n) && n >= 0,

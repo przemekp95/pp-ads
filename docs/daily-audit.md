@@ -1,0 +1,18 @@
+# Raport dzienny A2 • środowisko syntetyczne
+
+Uruchom PP Ads z `REPORT_SIGNING_KEY` zawierającym 64 małe znaki szesnastkowe z generatora losowego. Używaj osobnego klucza. Zachowaj go prywatnie między restartami. Bez klucza eksport zwraca 503. Recenzent w panelu kampanii wybiera dzień w Warszawie, a następnie **Przygotuj CSV**, **Pobierz CSV** oraz **Suma i podpis**. Drugi klient używa GET /api/v1/campaigns/{uuid}/daily/{YYYY-MM-DD} z autoryzacją recenzenta. Otrzymuje tekst CSV i pola sha256, signature, balance, debit, reconciled, eligibleAt. Oblicz SHA-256 i HMAC-SHA256 z dokładnych bajtów UTF-8 CSV z końcowym CRLF. Kluczem HMAC jest tekst klucza. Obie wartości wynikowe mają format hex. Wspólny sekret sprawdza integralność w laboratorium. Nie potwierdza podpisu człowieka.
+
+Raport dotyczy kampanii v1 bieżącej firmy. Stare demo i jego rozliczenia pozostają osobne. Jedno zapytanie SQL porównuje wynik decyzji, rezerwację, zdarzenia i rozliczenie według dnia rezerwacji oraz trybu zaakceptowanego zdarzenia. Wiersz unknown obejmuje m.in. zwolnione rezerwacje bez odtworzenia. Niewypełniona decyzja bez identyfikatora kampanii pozostaje poza sumą kampanii. Klient [U5](u5.md) sprawdza te odmowy po unikalnych ID przerw. Brak uzgodnienia przy otwartej rezerwacji, zdarzeniu wymagającym kontroli albo rozbieżności kwot lub stanów.
+
+Kwoty są całkowite w µPLN. Kolumna expected sumuje wydane rezerwacje, debit sumuje księgę. daily to łączny licznik dnia dla kampanii, balance to bieżący budżet pomniejszony o wszystkie obciążenia. Obie kolumny powtarzają się dla trybów, więc nie sumuj ich ponownie. Bieżące saldo zmienia się także po kolejnych dniach. Zamknięcie zachowuje stan z chwili sporządzenia dokumentu.
+
+## Finanse w izolowanym Oracle
+
+Po kompilacji użyj `node scripts/finance.mjs` dla lokalnego użytkownika PP_DEMO w wydzielonej bazie 127.0.0.1:1521/FREEPDB1. Ustaw PP_PROFILE na local. Przekazuj pojedynczy obiekt JSON na stdin, poświadczenia wyłącznie w prywatnym środowisku operatora. Jednorazowe action=init dodaje dwie tabele oraz blokady zmian i kasowania. Operacje obejmują syntetyczną firmę pp-solutions.
+
+- Action=watch przetwarza wszystkie kampanie za poprzedni dzień warszawski przy starcie i po każdej kolejnej północy. Zapisuj strumień JSON w prywatnym katalogu. Zatrzymanie procesu wymaga ręcznego uzupełnienia brakujących dni przez action=batch z day. Po błędzie lub restarcie sprawdź kompletność i powtórz dzień. Action=audit z campaign i day odczytuje jedną kampanię. To polecenie nie instaluje systemowego harmonogramu.
+- Action=close z tymi samymi polami wymaga uzgodnionego raportu i co najmniej 48 godzin od końca doby warszawskiej. Autorytatywny czas pochodzi z Oracle. Powtórne zamknięcie blokuje klucz główny.
+- Action=reverse wymaga dodatkowo occurrence, reason, debit oraz approval. Zatwierdzający podpisuje HMAC-SHA256 serializację JSON tablicy [campaign,day,occurrence,reason,debit] bez spacji. Operator przekazuje wynik hex. Weryfikacja wymaga oddzielnego FINANCE_APPROVAL_KEY w formacie takim jak REPORT_SIGNING_KEY. Dotyczy wyłącznie pełnej kwoty oryginalnego obciążenia i zamkniętego okresu. Wpis przeciwny powstaje raz. Oryginalna księga i budżet emisji pozostają bez zmian.
+- Action=statement z campaign i day odczytuje utrwalony dokument, czas zamknięcia, sumę korekt i kwotę netto. Po utracie odpowiedzi sprawdź stan przed ponowieniem. Próba `node tests/period-oracle.mjs` korzysta z osobnej bazy RAM i historycznej syntetycznej doby zmiany czasu.
+
+Dostęp do CLI wymaga prywatnych danych logowania do bazy. To próba techniczna bez odrębnych produkcyjnych ról finansowych i bez dowodu zatwierdzenia przez niezależne osoby. Nie wykonuje płatności.

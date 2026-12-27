@@ -29,3 +29,8 @@ test("split UI routes by owner and combined stays on its origin", () => {
   assert.equal(destination("ads", "#federation=private"), "#ads");
   assert.equal(destination("stream", "#ads?token=private"), "#stream");
 });
+test("CSAI needs Stream's HLS endpoints even from demo", () => {
+  for (const profile of ["demo", "ads"] as const)
+    assert.equal(destination(profile, "#csai"), "http://127.0.0.1:4322/#csai");
+  assert.equal(destination("stream", "#csai"), "#csai");
+});

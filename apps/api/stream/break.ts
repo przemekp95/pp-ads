@@ -18,8 +18,44 @@ export class BreakIssuer {
     return vmapXml(45, 90);
   }
 
+  @Get("vmap/hls")
+  @Header("Content-Type", "application/xml")
+  hlsSchedule() {
+    return vmapXml(6, 12);
+  }
+
+  issueSsai({
+    session,
+    placement,
+    startedAt,
+    offsetSeconds,
+  }: {
+    session: string;
+    placement: string;
+    startedAt: number;
+    offsetSeconds: number;
+  }) {
+    const { context } = this.issue({ vp9: true, session, placement });
+    return sign(
+      {
+        ...context,
+        evidence: "ssai",
+        ssaiStart: startedAt,
+        ssaiOffset: offsetSeconds,
+        expires: startedAt + 120000 + offsetSeconds * 1000,
+      },
+      process.env.ISSUER_KEY,
+    );
+  }
+
   @Post("break") issue(
-    @Body() body: { vp9: boolean; placement?: string; session?: string },
+    @Body()
+    body: {
+      vp9: boolean;
+      placement?: string;
+      session?: string;
+      evidence?: "csai";
+    },
   ) {
     if (
       process.env.PP_PROFILE !== "local" ||
@@ -30,8 +66,13 @@ export class BreakIssuer {
             body.session,
           ))) ||
       Object.keys(body).some(
-        (k) => k !== "vp9" && k !== "placement" && k !== "session",
+        (k) =>
+          k !== "vp9" &&
+          k !== "placement" &&
+          k !== "session" &&
+          k !== "evidence",
       ) ||
+      (body.evidence !== undefined && body.evidence !== "csai") ||
       (body.placement !== undefined &&
         !["pre-roll", "mid-roll", "post-roll"].includes(body.placement))
     )
@@ -39,6 +80,7 @@ export class BreakIssuer {
     // Each playback is a separate local session. Only this synthetic asset is cleared.
     return sign(
       {
+        ...(body.evidence ? { evidence: body.evidence } : {}),
         publisher: "PP Stream",
         session: body.session ?? randomUUID(),
         occurrence: randomUUID(),

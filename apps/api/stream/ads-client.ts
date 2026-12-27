@@ -1,6 +1,7 @@
 import { traceHeaders } from "../../../packages/contracts/telemetry.js";
 import {
   Body,
+  Headers,
   Controller,
   Post,
   Res,
@@ -13,6 +14,18 @@ export class AdClient {
   @Post()
   decision(@Body() body: unknown, @Res() response: Response) {
     return this.forward("", body, response);
+  }
+  @Post("vast")
+  vast(
+    @Body() body: unknown,
+    @Headers("origin") origin: string,
+    @Res() response: Response,
+  ) {
+    return this.forward("/vast", body, response, origin);
+  }
+  @Post("events")
+  events(@Body() body: unknown, @Res() response: Response) {
+    return this.forward("/events", body, response);
   }
   @Post("media")
   media(@Body() body: unknown, @Res() response: Response) {
@@ -30,17 +43,40 @@ export class AdClient {
   @Post("report") report(@Body() body: unknown, @Res() response: Response) {
     return this.forward("/report", body, response);
   }
-  private async forward(path: Op, body: unknown, response: Response) {
+  private async forward(
+    path: Op,
+    body: unknown,
+    response: Response,
+    origin?: string,
+  ) {
     try {
       const upstream = await callAds(path, body);
       if (!upstream.ok) {
         await upstream.body?.cancel();
         return response.sendStatus(upstream.status);
       }
-      const type = path === "/media" ? "video/webm" : "application/json";
+      const type =
+        path === "/vast"
+          ? "application/xml"
+          : path === "/media"
+            ? "video/webm"
+            : "application/json";
       if (upstream.headers.get("content-type")?.split(";")[0] !== type) {
         await upstream.body?.cancel();
         throw new ServiceUnavailableException();
+      }
+      if (path === "/vast") {
+        // Stream validates the local Origin before dispatch. Return same-origin
+        // links only. The player also checks every byte against the decision.
+        if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
+          throw Error();
+        const xml = (await boundedBody(upstream, 8192)).toString("utf8");
+        return response
+          .status(upstream.status)
+          .type(type)
+          .send(
+            xml.replaceAll(new URL(upstream.url).origin + "/", origin + "/"),
+          );
       }
       return response
         .status(upstream.status)
@@ -78,7 +114,15 @@ export async function boundedBody(
   return Buffer.concat(chunks, size);
 }
 
-type Op = "" | "/media" | "/confirm" | "/complete" | "/release" | "/report";
+type Op =
+  | "/events"
+  | "/vast"
+  | ""
+  | "/media"
+  | "/confirm"
+  | "/complete"
+  | "/release"
+  | "/report";
 export function callAds(path: Op, body: unknown) {
   const origin =
     process.env.PP_PROFILE === "local" && process.env.PP_BIND_POD === "1"

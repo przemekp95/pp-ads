@@ -41,3 +41,35 @@ test("context signature binds every claim and rejects missing key, expired and f
     ),
   );
 });
+test("signed SSAI duration binds placement, earlier breaks and first frame", () => {
+  for (const [placement, offsets] of Object.entries({
+    "pre-roll": [0],
+    "mid-roll": [6, 16],
+    "post-roll": [12, 22, 32],
+  })) {
+    for (const offset of offsets) {
+      const c: BreakContext = {
+        ...ctx,
+        placement,
+        evidence: "ssai",
+        ssaiStart: now,
+        ssaiOffset: offset,
+        expires: now + 120000 + offset * 1000,
+      };
+      const s = sign(c, key);
+      assert.deepEqual(verify(s, key, now), c);
+      for (const patch of [
+        { expires: c.expires + 1 },
+        { ssaiOffset: offset + 1 },
+        { ssaiStart: now + 1 },
+        { evidence: "csai" as const },
+        { evidence: undefined },
+      ])
+        assert.throws(() => verify(sign({ ...c, ...patch }, key), key, now));
+      assert.throws(() => verify({ ...s, context: { ...ctx } }, key, now));
+    }
+  }
+  const c = { ...ctx, evidence: "csai" as const };
+  assert.deepEqual(verify(sign(c, key), key, now), c);
+  assert.throws(() => verify({ ...sign(c, key), context: ctx }, key, now));
+});

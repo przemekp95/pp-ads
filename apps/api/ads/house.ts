@@ -1,4 +1,5 @@
 import { withConnection } from "./db.js";
+import { readDaily } from "./daily-audit.js";
 import { readReport } from "./reporting.js";
 import { federationPrincipal } from "./federation.js";
 import { principal } from "./principal.js";
@@ -123,6 +124,15 @@ export class HouseApi {
   }
   @Get(":id") get(@Req() req: Session, @Param("id", ParseUUIDPipe) id: string) {
     return getHouse(id, req.tenant);
+  }
+  @Get(":id/daily/:day")
+  daily(
+    @Req() req: Session,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("day") day: string,
+  ) {
+    if (req.actor !== "reviewer") throw new ForbiddenException();
+    return withConnection((c) => readDaily(c, id, req.tenant, day));
   }
   @Get(":id/audit")
   audit(@Req() req: Session, @Param("id", ParseUUIDPipe) id: string) {
