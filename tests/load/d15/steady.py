@@ -105,7 +105,7 @@ def parse_run():
     if os.getenv("PP_STEADY") != "dual-local" or (not args.seconds and args.rate != 500):
         parser.error("requires PP_STEADY=dual-local, burst uses 500")
     storage = "tmpfs" if RAM else "external"
-    vus = (320 if RAM else 96) if args.seconds else 500
+    vus = (640 if RAM else 96) if args.seconds else 500
     config = dict(profile=[args.rate, args.seconds], storage=storage, vus=vus,
                   io=os.getenv("PP_NESS_IO") or "default",
                   build=os.getenv("PP_STEADY_BUILD") or "local")

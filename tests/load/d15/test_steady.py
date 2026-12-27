@@ -195,7 +195,7 @@ class MainTest(unittest.TestCase):
         self.assertIn("k6 launch failed", self.invoke()["errors"])
 
     def test_timed_profiles(self):
-        for ram, vus in ((True, 320), (False, 96)):
+        for ram, vus in ((True, 640), (False, 96)):
             with self.subTest(ram=ram), patch.object(steady, "RAM", ram):
                 self.out = self.source.parent / str(vus)
                 self.snap.side_effect = [(0, 0, {}, 0), (15000, 15000, {}, 2)]
