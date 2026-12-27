@@ -43,6 +43,7 @@ try {
     )
   ).rows;
   assert.equal(rows.length, 80);
+  assert.equal(new Set(rows.map(([, digest]) => digest)).size, 80);
   const page = await browser.newPage();
   await page.goto(origin + "/#media");
   const cover = hash(await readFile(".local/media/cover.jpg"));
@@ -54,7 +55,11 @@ try {
   data.artwork.sha256 = cover;
   data.tracks = [];
   data.bundle.files = [data.source.id, data.artwork.id];
-  async function prepare(version, [sourceId, digest]) {
+  async function prepare(
+    version,
+    [sourceId, digest],
+    roles = ["TECH", "LEGAL", "EDITOR"],
+  ) {
     data.source.sha256 = digest;
     await call("EDITOR", "draft", {
       title,
@@ -63,7 +68,7 @@ try {
       data,
       ...scope,
     });
-    for (const role of ["TECH", "LEGAL", "EDITOR"])
+    for (const role of roles)
       await call(role, "review", { title, version, approve: true });
   }
   async function file(key, part, expected) {
@@ -75,6 +80,18 @@ try {
     assert.equal(r.status, expected);
     assert.equal(r.headers.get("cache-control"), "no-store");
     return Buffer.from(await r.arrayBuffer());
+  }
+  async function denied(key) {
+    await file(key, "video", 403);
+    await file(key, "cover", 403);
+  }
+  async function active(key, version) {
+    const ticket = await current();
+    assert.equal(ticket.version, version);
+    assert.equal(ticket.digest, rows[version - 1][1]);
+    assert.ok(ticket.key === key);
+    assert.equal(hash(await file(key, "video", 201)), ticket.digest);
+    assert.equal(hash(await file(key, "cover", 201)), cover);
   }
   let last;
   for (let i = 0; i < 80; i++) {
@@ -106,12 +123,21 @@ try {
     if (i === 1) {
       try {
         await stage(c, { title, version, ...scope });
-        assert.equal((await current()).version, 1);
+        await active(last.key, 1);
+        // Keep the new metadata but substitute the previous video before verification.
+        const tampered = await c.execute(
+          `update media_copy set video=(select video from media_copy where publisher_id='pp' and title_id=:title and revision_no=1)
+           where publisher_id='pp' and title_id=:title and revision_no=2`,
+          { title },
+        );
+        assert.equal(tampered.rowsAffected, 1);
+        await assert.rejects(stage(c, { title, version, ...scope }), {
+          status: 409,
+        });
       } finally {
         await c.rollback();
       }
-      assert.equal((await current()).version, 1);
-      assert.equal(hash(await file(last.key, "video", 201)), rows[0][1]);
+      await active(last.key, 1);
       console.log("Rollback after staging confirmed");
     }
     await publish(version);
@@ -121,11 +147,12 @@ try {
       await call("ADMIN", "withdraw", request);
       await publish(version);
       await call("ADMIN", "withdraw", request, 409);
-      await file(early.key, "video", 403);
+      await denied(early.key);
     }
     const ticket = await current();
     assert.equal(ticket.version, version);
-    if (last) await file(last.key, "cover", 403);
+    assert.equal(ticket.digest, rows[i][1]);
+    if (last) await denied(last.key);
     assert.equal(hash(await file(ticket.key, "cover", 201)), cover);
     const played = await page.evaluate(
       async ({ title, key }) => {
@@ -168,31 +195,54 @@ try {
     assert.ok(played.frames >= 2);
     assert.equal(played.sha, rows[i][1]);
     last = ticket;
-    console.log(version, played.sha, played.frames);
+    console.log(
+      "playback",
+      JSON.stringify({
+        version,
+        sourceId: rows[i][0],
+        video: played.sha,
+        cover,
+        readyState: played.frames,
+      }),
+    );
   }
   await publish(79, 403);
   await call("LEGAL", "review", { title, version: 80, approve: false });
   await current(404);
-  await file(last.key, "video", 403);
+  await denied(last.key);
 
   await publish(80, 403);
   await current(404);
   await call("LEGAL", "review", { title, version: 80, approve: true });
   await current(404);
-  await file(last.key, "video", 403);
-  await prepare(81, rows[0]);
+  await denied(last.key);
+  await prepare(81, rows[0], ["TECH", "EDITOR"]);
+  await publish(81, 403);
+  await current(404);
+  await call("LEGAL", "review", { title, version: 81, approve: true });
   await publish(81);
   const restored = await current();
+  assert.equal(restored.version, 81);
+  assert.equal(hash(await file(restored.key, "cover", 201)), cover);
   assert.equal(hash(await file(restored.key, "video", 201)), rows[0][1]);
   await call("ADMIN", "withdraw", { title, version: 81, key: restored.key });
   await current(404);
-  const [audit] = (
+  await denied(restored.key);
+  const audit = (
     await c.execute(
-      "select count(*) from media_release_log where publisher_id='pp' and title_id=:title",
+      "select revision_no,actor,operation from media_release_log where publisher_id='pp' and title_id=:title order by seq",
       { title },
     )
   ).rows;
-  assert.equal(audit[0], 85);
+  assert.deepEqual(audit, [
+    [1, "admin", "publish"],
+    [1, "admin", "withdraw"],
+    ...rows.map((_, i) => [i + 1, "admin", "publish"]),
+    [80, "legal", "withdraw"],
+    [81, "admin", "publish"],
+    [81, "admin", "withdraw"],
+  ]);
+  console.log("switches", JSON.stringify(audit));
   console.log("80 versions, withdrawal, revocation and stale keys OK");
 } finally {
   await c.close();
