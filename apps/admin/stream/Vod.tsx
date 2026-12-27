@@ -13,6 +13,7 @@ async function request(path: string, body: unknown = {}) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     redirect: "error",
+    keepalive: path.endsWith("/close"),
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw Error("VOD");
@@ -37,12 +38,16 @@ function Playback({ movie }: { movie: Movie }) {
     let timer: number | undefined;
     let dispose: (() => void) | undefined;
     let id = "";
+    function leave(event: PageTransitionEvent) {
+      if (!event.persisted) stop();
+    }
     function stop() {
       if (!active) return;
       active = false;
       clearTimeout(timer);
-      dispose?.();
+      window.removeEventListener("pagehide", leave);
       if (id) void request(id + "/close").catch(() => {});
+      dispose?.();
     }
     function error() {
       if (active) {
@@ -90,6 +95,7 @@ function Playback({ movie }: { movie: Movie }) {
         ],
       });
     }
+    window.addEventListener("pagehide", leave);
     void start(video).catch(error);
     return stop;
   }, [video, movie.title]);
