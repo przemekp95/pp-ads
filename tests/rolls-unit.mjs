@@ -71,6 +71,10 @@ try {
       releases.push(context.placement);
       return r.fulfill({ json: { state: "released" } });
     }
+    if (path === "complete") {
+      assert.ok(confirms.includes(context.occurrence));
+      return r.fulfill({ json: { completed: true } });
+    }
     assert.equal(path, "confirm");
     confirms.push(context.occurrence);
     return confirms.length === 1

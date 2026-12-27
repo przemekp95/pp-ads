@@ -2,9 +2,16 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { build } from "vite";
 import { chromium } from "playwright";
-import { createHls, getSegment } from "../apps/api/stream/hls.ts";
+import { randomBytes, randomUUID } from "node:crypto";
+import {
+  createHls,
+  getSegment,
+  signTimeline,
+  verifyTimeline,
+} from "../apps/api/stream/hls.ts";
 
 // Browser fixture. Real FFmpeg segments and video, simulated decision receipts.
+process.env.ISSUER_KEY = randomBytes(32).toString("hex");
 const spot = readFileSync(".local/media/spot.webm");
 const session = await createHls({ pre: spot, mid: spot, post: spot });
 assert.equal(session.breaks.length, 3);
@@ -41,29 +48,53 @@ try {
         contentType: "text/html",
         body: '<body><script type="module" src="/fixture.js"></script></body>',
       });
-    if (path === "/media/film.webm")
+    if (path === "/media/film.webm") {
+      // Mirror Express byte ranges so Chromium can seek within the fallback.
+      const bytes = readFileSync(".local/media/film.webm");
+      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers().range ?? "");
+      if (!range)
+        return route.fulfill({ contentType: "video/webm", body: bytes });
+      const start = Number(range[1]);
+      const end = Math.min(
+        Number(range[2] || bytes.length - 1),
+        bytes.length - 1,
+      );
       return route.fulfill({
+        status: 206,
         contentType: "video/webm",
-        body: readFileSync(".local/media/film.webm"),
+        headers: {
+          "accept-ranges": "bytes",
+          "content-range": `bytes ${start}-${end}/${bytes.length}`,
+        },
+        body: bytes.subarray(start, end + 1),
       });
+    }
     if (path === "/fixture.js")
       return route.fulfill({
         contentType: "application/javascript",
         body: bundle.output[0].code,
       });
-    if (path === "/api/v1/stream/hls")
+    if (path === "/api/v1/stream/verify")
       return route.fulfill({
-        json: {
-          ...session,
-          breaks: session.breaks.map((slot) => ({
-            ...slot,
-            signed: {
-              position: slot.position,
-              context: { expires: Date.now() + 60000 },
-            },
-          })),
-        },
+        json: { valid: verifyTimeline(req.postDataJSON()) },
       });
+    if (path === "/api/v1/stream/hls") {
+      const timeline = {
+        ...session,
+        session: randomUUID(),
+        startedAt: Date.now(),
+        breaks: session.breaks.map((slot) => ({
+          ...slot,
+          signed: {
+            position: slot.position,
+            context: { expires: Date.now() + 60000 },
+          },
+        })),
+      };
+      return route.fulfill({
+        json: { ...timeline, signature: signTimeline(timeline) },
+      });
+    }
     if (path.startsWith("/hls/"))
       return route.fulfill({
         body: getSegment(path.slice(5)),
@@ -146,6 +177,16 @@ try {
     ["release", "mid"],
     ["release", "post"],
   ]);
+  await p.locator("video").evaluate((v) => {
+    v.playbackRate = 1;
+    v.currentTime = 11.7;
+  });
+  await p.getByText("Koniec", { exact: true }).waitFor({ timeout: 3000 });
+  const end = await p
+    .locator("video")
+    .evaluate((v) => ({ time: v.currentTime, paused: v.paused }));
+  assert.ok(end.paused && end.time >= 12 && end.time < 12.5);
+  console.log("WebM pilot stopped at", end.time);
 } finally {
   await b.close();
 }

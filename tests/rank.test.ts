@@ -282,3 +282,26 @@ for (const [start, end, hours] of [
     assert.equal(delivered, spots);
     t.diagnostic(`Delivered per UTC hour: ${hourly.join(", ")}`);
   });
+test("SSAI requires campaign coverage through reservation expiry", () => {
+  const pick = (end: number) =>
+    rank(
+      {
+        ...context,
+        evidence: "ssai",
+        ssaiStart: 1000,
+        ssaiOffset: 0,
+        expires: 121000,
+      },
+      [
+        {
+          house: { ...house, end: new Date(end).toISOString() },
+          spent: 0,
+          dailySpent: 0,
+          contacts: 0,
+        },
+      ],
+      1100,
+    ).result.fill;
+  assert.equal(pick(120999), false);
+  assert.equal(pick(121000), true);
+});
