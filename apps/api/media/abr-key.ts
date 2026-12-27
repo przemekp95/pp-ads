@@ -1,0 +1,147 @@
+import { createHash, randomBytes } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+  appendFile,
+} from "node:fs/promises";
+import { join, resolve } from "node:path";
+
+const root = resolve(".local/vod-encrypted");
+function directory(digest: string) {
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw Error("VOD_DIGEST");
+  return join(root, digest);
+}
+export async function readEncrypted(digest: string, file: string) {
+  if (!/^(manifest\.mpd|init-\d+\.mp4|seg-\d+-\d+\.m4s)$/.test(file))
+    throw Error("VOD_FILE");
+  return readFile(join(directory(digest), file));
+}
+export async function readKey(
+  digest: string,
+): Promise<{ kid: string; key: string }> {
+  const { kid, key } = JSON.parse(
+    await readFile(join(directory(digest), "key.json"), "utf8"),
+  );
+  if (
+    ![key, kid].every((x) => typeof x === "string" && /^[a-f0-9]{32}$/.test(x))
+  )
+    throw Error("VOD_KEY");
+  return { kid, key };
+}
+
+async function tracks(source: string, tmp: string) {
+  const files = await readdir(source);
+  const init = files.filter((f) => /^init-stream\d+\.m4s$/.test(f)).sort();
+  if (init.length < 1 || init.length > 7) throw Error("VOD_TRACKS");
+  const inputs: string[] = [];
+  for (const name of init) {
+    const i = name.slice(11, -4);
+    const parts = files
+      .filter(
+        (f) =>
+          f.startsWith(`chunk-stream${i}-`) &&
+          /^chunk-stream\d+-\d{5}\.m4s$/.test(f),
+      )
+      .sort();
+    if (!parts.length) throw Error("VOD_PARTS");
+    for (const part of [name, ...parts])
+      await appendFile(
+        join(tmp, `${i}.mp4`),
+        await readFile(join(source, part)),
+      );
+    const audio = init.length >= 4 ? Number(i) - (init.length - 3) : -1;
+    const role =
+      [
+        ",language=pol,dash_roles=main",
+        ",language=eng,dash_roles=alternate",
+        ",language=pol,dash_roles=description,dash_accessibilities=urn:mpeg:dash:role:2011=description",
+      ][audio] ?? "";
+    inputs.push(
+      `in=${i}.mp4,stream=0,init_segment=init-${i}.mp4,segment_template=seg-${i}-$Number$.m4s${role}`,
+    );
+  }
+  return inputs;
+}
+
+export async function encryptAbr(digest: string, source: string) {
+  const dest = directory(digest);
+  const binary = process.env.SHAKA_PACKAGER;
+  if (!binary) throw Error("VOD_PACKAGER");
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const tmp = await mkdtemp(join(root, ".stage-"));
+  try {
+    const kid = randomBytes(16).toString("hex"),
+      key = randomBytes(16).toString("hex");
+    const inputs = await tracks(source, tmp);
+    await writeFile(
+      join(tmp, "flags"),
+      `--keys=label=:key_id=${kid}:key=${key}\n`,
+      { mode: 0o600 },
+    );
+    await promisify(execFile)(
+      resolve(binary),
+      [
+        ...inputs,
+        "--flagfile=flags",
+        "--enable_raw_key_encryption",
+        "--protection_systems=CommonSystem",
+        "--segment_duration=2",
+        "--mpd_output=manifest.mpd",
+      ],
+      { cwd: tmp, timeout: 120000, env: { LANG: "C" } },
+    ).catch(() => {
+      throw Error("VOD_PACKAGING");
+    });
+    const mpd = await readFile(join(tmp, "manifest.mpd"), "utf8");
+    if (!mpd.includes("cenc:default_KID") || !mpd.includes("cenc:pssh"))
+      throw Error("VOD_CENC");
+    for (const f of await readdir(tmp)) {
+      if (f === "flags" || /^\d+\.mp4$/.test(f)) await rm(join(tmp, f));
+      else if (
+        f.startsWith("init-") &&
+        !(await readFile(join(tmp, f))).includes(Buffer.from("tenc"))
+      )
+        throw Error("VOD_CLEAR");
+    }
+    await writeFile(join(tmp, "key.json"), JSON.stringify({ kid, key }), {
+      mode: 0o600,
+    });
+    await writeFile(join(tmp, "checksums.json"), await checksums(tmp), {
+      mode: 0o600,
+    });
+    await rename(tmp, dest).catch(async (err: NodeJS.ErrnoException) => {
+      if (err.code !== "ENOTEMPTY" && err.code !== "EEXIST") throw err;
+      await verifyEncrypted(digest);
+    });
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
+async function checksums(dir: string) {
+  const hashes: Record<string, string> = {};
+  for (const name of (await readdir(dir)).sort()) {
+    if (name !== "checksums.json")
+      hashes[name] = createHash("sha256")
+        .update(await readFile(join(dir, name)))
+        .digest("hex");
+  }
+  if (!hashes["manifest.mpd"] || !hashes["key.json"] || !hashes["seg-0-1.m4s"])
+    throw Error("VOD_INTEGRITY");
+  return JSON.stringify(hashes);
+}
+export async function verifyEncrypted(digest: string) {
+  const dir = directory(digest);
+  if (
+    (await checksums(dir)) !==
+    (await readFile(join(dir, "checksums.json"), "utf8"))
+  )
+    throw Error("VOD_INTEGRITY");
+  await readKey(digest);
+}
