@@ -1,6 +1,13 @@
 import { traceDelivery } from "../../../packages/contracts/telemetry.js";
 import db from "oracledb";
-import { decideDelivery, replayDelivery, hourly, nightly } from "./delivery.js";
+import { hubEnabled, hubPolicy } from "./hub.js";
+import {
+  retryDeadline,
+  decideDelivery,
+  replayDelivery,
+  hourly,
+  nightly,
+} from "./delivery.js";
 type Key = { source: "A" | "B"; eventId: string };
 type Feed = { source: "A" | "B"; feed: string };
 type Send = (event: Key & { resource: string; version: number }) => Promise<{
@@ -45,6 +52,7 @@ export function processDelivery(
   traceParent?: string,
 ) {
   return transaction(c, async () => {
+    const java = await hubEnabled();
     const { resource, version, prior } = await lock(c, key);
     const clock = typeof time === "function" ? time : () => time;
     if (
@@ -58,7 +66,46 @@ export function processDelivery(
       attempt,
       () => send({ ...key, resource, version }),
     );
-    const decision = decideDelivery(attempt, result, clock(), retryAfter);
+    const now = clock(),
+      sample = Math.random();
+    const local = decideDelivery(
+      attempt,
+      result,
+      now,
+      retryAfter,
+      () => sample,
+    );
+    // The provider may already have applied this ID. Losing the response
+    // would reset the retry budget or resend a successful delivery.
+    let decision = local;
+    if (java) {
+      try {
+        decision = await hubPolicy(
+          "delivery",
+          key.source,
+          {
+            attempt,
+            result: String(result),
+            now,
+            deadline: retryDeadline(now, retryAfter),
+            sample,
+          },
+          local,
+        );
+      } catch {
+        console.warn(
+          JSON.stringify({
+            kind: "delivery_policy_fallback",
+            service: "stream",
+            reason: "hub_policy_failed_after_send",
+            source: key.source,
+            attempt,
+            result,
+            state: local.state,
+          }),
+        );
+      }
+    }
     const sql = prior
       ? `update hook_delivery set delivery_state=:state,attempts=:attempt,next_ms=:nextAt where ${whereKey}`
       : "insert into hook_delivery(source_id,event_id,delivery_state,attempts,next_ms) values(:source,:eventId,:state,:attempt,:nextAt)";
@@ -75,14 +122,30 @@ export function replayStored(
   now = Date.now(),
 ) {
   return transaction(c, async () => {
+    const java = await hubEnabled();
     const { prior } = await lock(c, key);
     if (!prior) throw new Error("no prior attempt");
-    const row = replayDelivery(
+    const local = replayDelivery(
       { ...key, state: prior[0], attempt: prior[1] },
       actor,
       reason,
       now,
     );
+    const row = java
+      ? await hubPolicy(
+          "replay",
+          key.source,
+          {
+            eventId: key.eventId,
+            state: prior[0],
+            attempt: prior[1],
+            actor,
+            reason,
+            now,
+          },
+          local,
+        )
+      : local;
     await c.execute(
       "insert into hook_replay(source_id,event_id,actor,reason,at_ms,prior_attempts) values(:source,:eventId,:actor,:reason,:at,:priorAttempts)",
       row.audit,
