@@ -3,6 +3,8 @@ set -eu
 
 actionlint
 bash -n scripts/profile-rollback.sh
+bash -n scripts/acceptance-u3.sh
+node --check tests/acceptance-u3.mjs
 node --test tests/load/profile.test.mjs
 bash -n scripts/kube-io.sh
 bash -n scripts/kube-oracle-cpu.sh
