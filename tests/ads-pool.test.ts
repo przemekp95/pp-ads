@@ -53,3 +53,30 @@ for (const failing of [false, true]) {
     },
   );
 }
+
+test("outbox polls skip empty commits and propagate failed writes", async (t) => {
+  const { eventTransaction } = await import("../apps/api/ads/db.js");
+  let commits = 0;
+  let closed = 0;
+  t.mock.method(db, "getConnection", async () => ({
+    async close() {
+      closed++;
+    },
+    async commit() {
+      commits++;
+    },
+  }));
+  for (const n of [0, 1])
+    await eventTransaction(
+      async () => n,
+      (value) => value > 0,
+    );
+  await assert.rejects(
+    eventTransaction(async () => {
+      throw Error("failed");
+    }),
+    /failed/,
+  );
+  assert.equal(commits, 1);
+  assert.equal(closed, 3);
+});
