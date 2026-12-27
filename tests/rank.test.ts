@@ -208,3 +208,77 @@ test("do not compute tie breakers for lower priority campaigns", () => {
   assert.deepEqual(rank(context, [candidate, loser], 1500).result, fill);
   assert.equal(loserReads, 0);
 });
+
+for (const [start, end, hours] of [
+  ["2026-03-28T23:00Z", "2026-03-29T22:00Z", 23],
+  ["2026-10-24T22:00Z", "2026-10-25T23:00Z", 25],
+] as const)
+  test(`even rank across a ${hours}h Warsaw day with a three-hour pause`, (t) => {
+    const hour = 3600000;
+    const origin = Date.parse(start);
+    const cost = 1000;
+    const spots = hours * 10;
+    const budget = spots * cost;
+    const campaign: Candidate["house"] = {
+      ...house,
+      start,
+      end,
+      pace: "even",
+      budget,
+      daily: budget,
+    };
+    // 40 spots before the pause, then spread the remainder over 16 or 18 hours.
+    const rate = (spots - 40) / (hours - 7);
+    let delivered = 0;
+    const hourly = [];
+    for (let h = 0; h < hours; h++) {
+      const before = delivered;
+      const paused = h >= 4 && h < 7;
+      const expected = h < 4 ? 10 : paused ? 0 : rate;
+      for (let minute = 0; minute < 60; minute++) {
+        const now = origin + h * hour + minute * 60000;
+        const spent = delivered * cost;
+        const choice = rank(
+          {
+            ...context,
+            expires: now + 60000,
+            occurrence: String(now),
+            session: String(now),
+          },
+          [
+            {
+              house: { ...campaign, status: paused ? "paused" : "running" },
+              contacts: 0,
+              spent,
+              dailySpent: spent,
+              ...(h >= 7
+                ? {
+                    resumedAtMs: origin + 7 * hour,
+                    spentAtResumeMicros: 40 * cost,
+                  }
+                : {}),
+            },
+          ],
+          now,
+        );
+        if (choice.result.fill) delivered++;
+        const plan =
+          h < 4
+            ? 10 * (h + minute / 60)
+            : paused
+              ? 40
+              : 40 + rate * (h - 7 + minute / 60);
+        assert.ok(
+          delivered <= spots && delivered - plan <= Math.max(1, spots / 100),
+        );
+        if (paused) assert.equal(delivered, 40);
+        if (h === 7 && minute === 1) assert.equal(delivered, 41);
+      }
+      hourly.push(delivered - before);
+      assert.ok(
+        Math.abs(delivered - before - expected) <= Math.max(1, expected * 0.05),
+      );
+    }
+    assert.equal(delivered, spots);
+    t.diagnostic(`Delivered per UTC hour: ${hourly.join(", ")}`);
+  });
