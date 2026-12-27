@@ -7,7 +7,7 @@ import db from "oracledb";
 import { localOracle } from "../dist/packages/contracts/local-oracle.js";
 const token = process.env.HOOK_RUN;
 assert.ok(token && /^[a-zA-Z0-9_-]{1,48}$/.test(token));
-const port = 4318,
+const port = process.env.PP_SERVICE === "stream" ? 4322 : 4318,
   host = "127.0.0.1";
 const path = "/api/v1/hooks/";
 const original = { id: token, resource: token, version: 2 };
@@ -83,12 +83,14 @@ async function loseAck() {
 }
 try {
   const phase = process.argv[2];
-  assert.ok(["before", "after"].includes(phase));
+  assert.ok(["before", "after", "outage"].includes(phase));
   if (phase === "before") {
     await send("A", original, 401, -600);
     await send("A", original, 401, 0, true);
     assert.deepEqual(await rows("hook_inbox", "source_id,event_id"), []);
     await loseAck();
+  } else if (phase === "outage") {
+    await send("A", { ...original, id: token + "outage", version: 3 }, 500);
   } else {
     assert.equal(await send("A", original, 200), "duplicate");
     await send("A", { ...original, version: 3 }, 409);
@@ -126,7 +128,7 @@ try {
     "source_id,event_id,resource_version,outcome",
   );
   const received = outbox.map((row) => [...row, "applied"]);
-  if (phase === "after")
+  if (phase !== "before")
     received.splice(1, 0, ["A", `${token}old`, 1, "stale"]);
   assert.deepEqual(inbox, received);
   console.log({ phase, inbox, outbox });
