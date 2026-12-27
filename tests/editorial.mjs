@@ -61,14 +61,23 @@ try {
   data.bundle.files = [data.source.id, data.artwork.id];
   const scope = { territory: "PL", device: "web", mode: "vod", avod: true };
   const params = { title, version: 1 };
-  const auth = (patch = {}, expected = 403, encoding) =>
-    call(
-      "ADMIN",
-      "authorize",
-      { ...params, ...scope, ...patch },
-      expected,
-      encoding,
+  const matrix = [];
+  const authorize = (expected, encoding) =>
+    call("ADMIN", "authorize", { ...params, ...scope }, expected, encoding);
+  async function denied(reason, patch = {}) {
+    const input = { ...params, ...scope, ...patch };
+    await call("ADMIN", "authorize", input, 403);
+    await call("ADMIN", "publish", input, 403);
+    await checkRelease([]);
+    matrix.push([params.version, reason, 403]);
+  }
+  async function checkRelease(expected) {
+    const result = await c.execute(
+      "select revision_no from media_release where publisher_id='pp' and title_id=:title",
+      { title },
     );
+    assert.deepEqual(result.rows, expected);
+  }
   const first = { title, base: 0, data, sourceId: rows[0][0], ...scope };
   await call("OPERATOR", "draft", first, 403);
   await call("EDITOR", "draft", { ...first, sourceId: bad[0] }, 403);
@@ -80,24 +89,25 @@ try {
   );
   await call("EDITOR", "draft", first);
   await call("EDITOR", "draft", first, 409);
-  await auth();
+  await denied("no approvals");
   const review = (role, approve = true) =>
     call(role, "review", { ...params, approve });
-  for (const role of ["TECH", "LEGAL", "EDITOR"]) await review(role);
-  await auth({}, 201);
-  for (const role of ["TECH", "LEGAL", "EDITOR"]) {
+  const roles = ["TECH", "LEGAL", "EDITOR"];
+  for (const role of roles) await review(role);
+  await authorize(201);
+  for (const role of roles) {
     await review(role, false);
-    await auth();
+    await denied("missing " + role);
     await review(role);
   }
-  await auth({}, 201, "gzip");
+  await authorize(201, "gzip");
   for (const patch of [
     { territory: "DE" },
     { mode: "live" },
     { device: "tv" },
     { avod: false },
   ])
-    await auth(patch);
+    await denied("mismatched " + Object.keys(patch)[0], patch);
   await call(
     "EDITOR",
     "draft",
@@ -106,21 +116,71 @@ try {
   );
   data.source.sha256 = rows[1][1];
   await call("EDITOR", "draft", { ...first, base: 1, sourceId: rows[1][0] });
-  await auth();
+  await denied("superseded");
   params.version = 2;
-  await auth();
-  data.rights.until = "2021-01-01";
-  await call("EDITOR", "draft", { ...first, base: 2, sourceId: rows[1][0] });
-  params.version = 3;
-  for (const role of ["TECH", "LEGAL", "EDITOR"]) await review(role);
-  await auth();
+  await denied("new source");
+  const flags = await c.execute(
+    "select tech_ok,legal_ok,editor_ok from media_gate where publisher_id='pp' and title_id=:title and revision_no=2",
+    { title },
+  );
+  assert.deepEqual(flags.rows, [[0, 0, 0]]);
+  for (const role of roles) await review(role);
+  await authorize(201);
+  const grant = { ...params, ...scope };
+  await call("EDITOR", "publish", grant, 403);
+  await checkRelease([]);
+  const published = await call("ADMIN", "publish", grant);
+  assert.deepEqual(published, { title, version: 2, digest: rows[1][1] });
+  await checkRelease([[2]]);
+  matrix.push([2, "approved", 201]);
+  await review("LEGAL", false);
+  await denied("revoked after publication");
+
+  for (const [reason, from, until] of [
+    ["expired", "2020-01-01", "2021-01-01"],
+    ["future", "2098-01-01", "2099-01-01"],
+  ]) {
+    Object.assign(data.rights, { from, until });
+    await call("EDITOR", "draft", {
+      ...first,
+      base: params.version,
+      sourceId: rows[1][0],
+    });
+    params.version++;
+    for (const role of roles) await review(role);
+    await denied(reason);
+  }
   const audit = (
     await c.execute(
       "select revision_no,actor,approved from media_review_log where publisher_id='pp' and title_id=:title order by seq",
       { title },
     )
   ).rows;
-  assert.equal(audit.length, 12);
+  const releases = await c.execute(
+    "select revision_no,operation from media_release_log where publisher_id='pp' and title_id=:title order by seq",
+    { title },
+  );
+  assert.deepEqual(releases.rows, [
+    [2, "publish"],
+    [2, "withdraw"],
+  ]);
+  const approvals = (v) =>
+    ["tech", "legal", "editor"].map((actor) => [v, actor, 1]);
+  assert.deepEqual(audit, [
+    ...approvals(1),
+    [1, "tech", 0],
+    [1, "tech", 1],
+    [1, "legal", 0],
+    [1, "legal", 1],
+    [1, "editor", 0],
+    [1, "editor", 1],
+    ...approvals(2),
+    [2, "legal", 0],
+    ...approvals(3),
+    ...approvals(4),
+  ]);
+  console.log("publication matrix", JSON.stringify(matrix));
+  console.log("release history", JSON.stringify(releases.rows));
   console.log("approval matrix OK", JSON.stringify(audit));
 } finally {
   await c.close();
