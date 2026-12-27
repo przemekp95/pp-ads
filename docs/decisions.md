@@ -91,3 +91,16 @@ wywołań i pobrań, bez progu czasu zależnego od maszyny.
 Indeks HOUSE_TARGET_RANK używa kolumn wersji kampanii. Po usunięciu
 payload Oracle usuwa powiązany indeks funkcyjny, dlatego migracja
 odświeża listę obiektów przed odtworzeniem indeksu w tym samym przebiegu.
+
+## Milion decyzji w Oracle dla #12
+
+Po `npm ci` i `npm run build` uruchom `node tests/reservation-million.mjs` w osobnym procesie. Skrypt tworzy jednorazową bazę Oracle Free w RAM przez `isolatedOracle()`. Nie podłączaj go do działającej bazy. Każdy wiersz JSON opisuje jedną symulowaną dobę. Zachowaj wynik i kod wyjścia, ponieważ kontrola sald następuje po wypisaniu liczników.
+
+- Generator z ziarnem 120013 losuje indeks sesji. Identyfikatory UUID i klucz podpisu są świeże w każdej próbie. Kolejność zdobywania blokad zależy od Oracle.
+- Przez 100 dób po 10 000 podpisanych decyzji skrypt wywołuje `Decisions.select` w grupach po 20. Zegar aplikacji oraz wyrażenie zegara Oracle w wywołaniach testowego procesu wskazują południe UTC. Krok dokładnie 24 godzin sprawdza dolną granicę okna kontaktów.
+- Do końca każdej serii rezerwacje pozostają otwarte. Przy 100 sesjach dzienny budżet pozwala na 128 przydziałów, przy 50 sesjach limit dwóch kontaktów pozwala na 100. W ostatniej dobie zostaje miejsce na 83. Łącznie oczekujemy 11 383 potwierdzeń po 20 000 mikro-PLN.
+- Po pierwszej dobie i co dziesięć dób skrypt porównuje liczby decyzji, rezerwacji i zdarzeń AdReserved, sumy AD_DAILY i AD_BALANCE oraz obciążenia. Trzeci kontakt w czasie krótszym niż 24 godziny przerywa próbę. Pola `locks` i `maxLockCallMs` dotyczą liczby i maksymalnego czasu całych wywołań SQL zawierających `for update`, łącznie z wykonaniem i komunikacją z bazą. Nie mierzą samego oczekiwania na blokadę.
+
+Test dotyczy integralności w warstwie aplikacji i bazy. Nie mierzy przepustowości HTTP. Osobny test `tests/reservations.mjs` obejmuje konkurencję o ostatnie miejsce, zmianę ceny, ponowienie decyzji, brak zakresu sesyjnego, błąd outbox i kontakty po obu stronach granicy 24 godzin.
+
+Do testu ostatniego miejsca przygotuj syntetyczny plik `.local/media/spot.webm` zgodnie z `.github/workflows/ci.yml` i uruchom `node tests/reservations.mjs --isolated`. Pole `campaignLockCallsMs` zawiera pary czasów rozpoczęcia i zakończenia wywołań blokady kampanii w milisekundach od startu wyścigu. To historia widziana przez klienta. Pomiary uzyskania połączenia z puli są osobne. Po zmianie CPM test rozlicza stary przydział po pierwotnej cenie, następnie sprawdza odrzucenie limitu dziennego o jedną jednostkę poniżej łącznej wartości wydatków i rezerwacji oraz akceptację dokładnej kwoty.

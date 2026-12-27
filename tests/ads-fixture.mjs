@@ -4,7 +4,12 @@ import {
   revisionBinds,
 } from "../dist/apps/api/ads/house-row.js";
 
-export async function seedCampaign(c, id, tenant = "pp-solutions") {
+export async function seedCampaign(
+  c,
+  id,
+  tenant = "pp-solutions",
+  { budget = 100000, daily = 100000 } = {},
+) {
   const spot = randomUUID();
   await c.execute(
     "insert into house_spot(id,video) values (:spot,empty_blob())",
@@ -33,8 +38,8 @@ export async function seedCampaign(c, id, tenant = "pp-solutions") {
       content: "orbita",
       priority: 1,
       cpm: 2000,
-      budget: 100000,
-      daily: 100000,
+      budget,
+      daily,
       pace: "fast",
       cap: 2,
       url: "https://pp.example/test",
