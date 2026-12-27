@@ -6,6 +6,7 @@ bash -n scripts/profile-rollback.sh
 bash -n scripts/service-artifacts.sh
 bash -n scripts/acceptance-services.sh
 node --check tests/acceptance-services.mjs
+node --check tests/acceptance-continuity.mjs
 bash -n scripts/acceptance-u3.sh
 node --check tests/acceptance-u3.mjs
 node --test tests/load/profile.test.mjs
