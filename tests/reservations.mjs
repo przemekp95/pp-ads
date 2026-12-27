@@ -152,9 +152,29 @@ try {
     waits.push(performance.now() - start);
     return c;
   });
-  const results = await Promise.all(requests.map((s) => api.select(s))).finally(
-    () => poolSpy.mock.restore(),
+  // Only for the bounded last-slot race. Record relative times, never binds.
+  const history = [];
+  const origin = performance.now();
+  const locks = mock.method(
+    db.Connection.prototype,
+    "execute",
+    async function (sql, ...args) {
+      if (!sql.includes("from house_campaign where id=:id for update"))
+        return real.call(this, sql, ...args);
+      const start = performance.now() - origin;
+      const result = await real.call(this, sql, ...args);
+      history.push([start, performance.now() - origin]);
+      return result;
+    },
   );
+  const results = await Promise.all(requests.map((s) => api.select(s))).finally(
+    () => {
+      locks.mock.restore();
+      poolSpy.mock.restore();
+    },
+  );
+  assert.ok(history.length > 0);
+  console.log(JSON.stringify({ campaignLockCallsMs: history }));
   waits.sort((a, b) => a - b);
   console.log({
     pool: db.getPool().connectionsOpen,
@@ -242,7 +262,35 @@ try {
   assert.equal(race.filter((r) => r.fill).length, 2);
   assert.equal((await api.select(issue())).fill, false);
   assert.deepEqual(await audit(h.id), [3, 40010, 3]);
-  await change(h, "end");
+  // The earlier reservation keeps its original price after the CPM edit.
+  // Both the settled charge and the two outstanding holds constrain edits.
+  await api.confirm(requests[winner]);
+  const mixed = await transaction(
+    async (c) =>
+      (
+        await c.execute(
+          "select state, count(*), sum(micros) from ad_hold where campaign_id=:id group by state order by state",
+          { id: h.id },
+        )
+      ).rows,
+  );
+  assert.deepEqual(mixed, [
+    ["held", 2, 20000],
+    ["spent", 1, 20010],
+  ]);
+  h = await change(h, "pause");
+  await assert.rejects(
+    change(h, "edit", { ...fields, cpm: 1000, budget: 80000, daily: 40009 }),
+    { status: 409 },
+  );
+  h = await change(h, "edit", {
+    ...fields,
+    cpm: 1000,
+    budget: 40010,
+    daily: 40010,
+  });
+  assert.equal(h.budget, 40010);
+  await change(await change(h, "approve"), "end");
   const roomy = { daily: 200100, budget: 200100 };
   const capped = await campaign({
     ...roomy,
