@@ -12,7 +12,7 @@ import {
   Orbit,
 } from "lucide-react";
 import { Report } from "./Report.js";
-import { Player, Rolls, HlsPlayer, DashPlayer } from "./stream/index.js";
+import { Vod, Player, Rolls, HlsPlayer, DashPlayer } from "./stream/index.js";
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useState } from "react";
 import "./style.css";
@@ -76,19 +76,22 @@ function App() {
     (profile === "stream" && hash === "#stream");
   const stream = hash === "#stream" || avod || multi;
   const studio = hash === "#ads";
+  const vod = hash === "#vod";
   const media = hash === "#media";
   const campaigns = hash === "#campaigns";
   useEffect(() => {
     document.title = lab
       ? "PP Ads Lab"
-      : media
-        ? "Media · PP Stream"
-        : campaigns
-          ? "Kampanie · PP Ads"
-          : stream
-            ? "Orbita · PP Stream"
-            : "Studio kampanii · PP Ads";
-  }, [stream, campaigns, media, lab]);
+      : vod
+        ? "Katalog VOD · PP Stream"
+        : media
+          ? "Media · PP Stream"
+          : campaigns
+            ? "Kampanie · PP Ads"
+            : stream
+              ? "Orbita · PP Stream"
+              : "Studio kampanii · PP Ads";
+  }, [stream, campaigns, media, lab, vod]);
   const [title, setTitle] = useState("Orbita");
   useEffect(() => {
     if (!stream) return;
@@ -157,6 +160,13 @@ function App() {
             <Clapperboard />
             <span>PP Stream</span>
           </button>
+          <button
+            type="button"
+            aria-pressed={vod}
+            onClick={() => navigate("#vod")}
+          >
+            VOD
+          </button>
           {!stream && (
             <>
               {operatorAvailable && (
@@ -212,6 +222,8 @@ function App() {
                 : "Lab jest niedostępny w tym profilu."}
             </p>
           )
+        ) : vod ? (
+          <Vod />
         ) : media ? (
           <MediaPanel />
         ) : campaigns ? (

@@ -1,3 +1,4 @@
+import { validatePublication } from "./abr.js";
 import { withdraw } from "./withdraw.js";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -42,6 +43,13 @@ export async function publish(c: db.Connection, input: Grant) {
     !input.avod
   )
     throw new ForbiddenException();
+  if (revision.data.rights.id === `pp/${title}/eme`) {
+    try {
+      await validatePublication(digest, true);
+    } catch {
+      throw new ConflictException("ABR_REQUIRED");
+    }
+  }
   const cover = await readFile(".local/media/cover.jpg");
   if (hash(cover) !== revision.data.artwork.sha256)
     throw new ConflictException();
@@ -143,7 +151,7 @@ export class PublicationController {
     return mediaTx(async (c) => {
       const row = (
         await c.execute<[Buffer]>(
-          `select b.${video ? "video" : "cover"} as content_bytes${live} and p.access_key=:nonce`,
+          `select b.${video ? "video" : "cover"} as content_bytes${live} and p.access_key=:nonce ${video ? "and json_value(r.payload,'$.rights.id') <> 'pp/'||p.title_id||'/eme'" : ""}`,
           { title, today: today(), nonce: input.key },
           { fetchInfo: { CONTENT_BYTES: { type: db.BUFFER } } },
         )

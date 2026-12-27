@@ -7,6 +7,7 @@ test("split UI routes by owner and combined stays on its origin", () => {
     "#campaigns",
     "#stream",
     "#media",
+    "#vod",
     "#avod",
     "#rolls",
     "#hls",
