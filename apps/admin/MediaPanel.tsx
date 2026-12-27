@@ -1,3 +1,5 @@
+import { VodEditor } from "./stream/index.js";
+import { AbrPanel } from "./AbrPanel.js";
 import { useState } from "react";
 import { Upload } from "lucide-react";
 import "./media.css";
@@ -119,7 +121,8 @@ export function MediaPanel() {
             disabled={busy}
             value={token}
             onChange={(event) => {
-              clear();
+              setMessage("");
+              setError("");
               setToken(event.target.value);
             }}
           />
@@ -188,7 +191,19 @@ export function MediaPanel() {
             )}
           </dl>
         )}
+        <AbrPanel
+          key={receipt?.id}
+          token={token}
+          busy={busy}
+          id={receipt?.status === "accepted" ? receipt.id : undefined}
+          onBusy={setBusy}
+        />
       </section>
+      <VodEditor
+        token={token}
+        sourceId={receipt?.status === "accepted" ? receipt.id : undefined}
+        digest={receipt?.status === "accepted" ? receipt.sha256 : undefined}
+      />
     </div>
   );
 }

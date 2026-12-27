@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHttp } from "../apps/api/main.js";
+
+test("VOD denies direct access to private manifests and licensing without a session", async (t) => {
+  t.mock.property(process, "env", { ...process.env, PP_PROFILE: "local" });
+  const app = await createHttp("stream");
+  t.after(() => app.close());
+  await app.listen(0, "127.0.0.1");
+  const origin = await app.getUrl();
+  for (const path of ["manifest.mpd", "license", "renew"]) {
+    const response = await fetch(
+      origin + "/api/v1/vod/" + "a".repeat(32) + "/" + path,
+      { method: path === "manifest.mpd" ? "GET" : "POST", headers: { origin } },
+    );
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+  }
+});
+import { VodEdge } from "../apps/api/media/vod-edge.js";
+test("VOD guards warm ciphertext, renewal, exact expiry and key exchange", async () => {
+  let now = 1;
+  let reads = 0;
+  const grant = {
+    release: "v1",
+    digest: "one",
+    from: 0,
+    until: 150001,
+    territory: "PL",
+    device: "web",
+    mode: "vod",
+    avod: true,
+    origin: "synthetic",
+  };
+  let resolve!: (value: Buffer) => void;
+  const delayed = new Promise<Buffer>((done) => {
+    resolve = done;
+  });
+  const edge = new VodEdge(
+    async () => grant,
+    async (_, file) =>
+      file === "seg-1-3.m4s" ? delayed : Buffer.from(String(++reads)),
+    async () => ({ kid: "01".repeat(16), key: "02".repeat(16) }),
+    () => now,
+  );
+  const session = await edge.start("film");
+  assert.equal(session.expires, 120001);
+  const { id, token } = session;
+  const get = () => edge.get(id, token, "seg-1-2.m4s");
+  assert.equal((await get()).toString(), "1");
+  assert.equal((await get()).toString(), "1");
+  assert.equal(reads, 1);
+  await assert.rejects(edge.get(id, token + "x", "manifest.mpd"));
+  await assert.rejects(edge.get(id, token, "../secret"));
+  await assert.rejects(edge.get(id, token, "master.m3u8"));
+  await assert.rejects(edge.license(id, token, ["wrong"]));
+  const jwk = await edge.license(id, token, [
+    Buffer.alloc(16, 1).toString("base64url"),
+  ]);
+  assert.equal(jwk.keys[0].k, Buffer.alloc(16, 2).toString("base64url"));
+  const second = await edge.start("film");
+  await assert.rejects(edge.start("film"));
+  const loading = edge.get(id, token, "seg-1-3.m4s");
+  now = 60001;
+  const renewed = await edge.renew(id, token);
+  assert.equal(renewed.expires, grant.until);
+  resolve(Buffer.from("frame"));
+  assert.equal((await loading).toString(), "frame");
+  for (const override of [
+    { release: "v2" },
+    { territory: "DE" },
+    { mode: "live" },
+    { avod: false },
+    { device: "tv" },
+    { origin: "licensed" },
+    { from: now + 1 },
+  ]) {
+    const old = { ...grant };
+    Object.assign(grant, override);
+    await assert.rejects(edge.renew(second.id, second.token));
+    await assert.rejects(edge.get(id, renewed.token, "seg-1-2.m4s"));
+    Object.assign(grant, old);
+  }
+  now = grant.until;
+  await assert.rejects(edge.get(id, renewed.token, "seg-1-2.m4s"));
+  await assert.rejects(edge.renew(id, renewed.token));
+  await assert.rejects(edge.start("film"));
+});

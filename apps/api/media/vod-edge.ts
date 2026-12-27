@@ -1,0 +1,151 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { ForbiddenException } from "@nestjs/common";
+type Grant = {
+  release: string;
+  digest: string;
+  from: number;
+  until: number;
+  territory: string;
+  device: string;
+  mode: string;
+  avod: boolean;
+  origin: string;
+};
+type Session = {
+  title: string;
+  release: string;
+  digest: string;
+  expires: number;
+  nonce: string;
+};
+function requireAccess(ok: unknown): asserts ok {
+  if (!ok) throw new ForbiddenException();
+}
+
+export class VodEdge {
+  private readonly secret = randomBytes(32);
+  private readonly sessions = new Map<string, Session>();
+  private readonly cache = new Map<string, Buffer>();
+  constructor(
+    private readonly release: (title: string) => Promise<Grant | undefined>,
+    private readonly read: (digest: string, file: string) => Promise<Buffer>,
+    private readonly key: (
+      digest: string,
+    ) => Promise<{ kid: string; key: string }>,
+    private readonly now = Date.now,
+  ) {}
+  private valid(grant: Grant | undefined): asserts grant is Grant {
+    const now = this.now();
+    requireAccess(
+      grant &&
+        grant.origin === "synthetic" &&
+        grant.device === "web" &&
+        grant.mode === "vod" &&
+        grant.avod === true &&
+        grant.territory === "PL" &&
+        grant.from <= now &&
+        now < grant.until,
+    );
+  }
+  private sign(id: string, s: Session) {
+    return createHmac("sha256", this.secret)
+      .update(JSON.stringify([id, s.title, s.release, s.digest, s.nonce]))
+      .digest("hex");
+  }
+  private issue(id: string, title: string, g: Grant) {
+    const expires = Math.min(this.now() + 120000, g.until);
+    const session = {
+      title,
+      release: g.release,
+      digest: g.digest,
+      expires,
+      nonce: randomBytes(16).toString("hex"),
+    };
+    this.sessions.set(id, session);
+    return { id, expires, token: this.sign(id, session) };
+  }
+  async start(title: string) {
+    requireAccess(
+      typeof title === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(title),
+    );
+    const grant = await this.release(title);
+    this.valid(grant);
+    for (const [id, s] of this.sessions)
+      if (this.now() >= s.expires) this.sessions.delete(id);
+    // Single development household shared by both local devices.
+    requireAccess(this.sessions.size < 2);
+    return this.issue(randomBytes(16).toString("hex"), title, grant);
+  }
+  private authenticate(id: string, token: string) {
+    const s = this.sessions.get(id);
+    requireAccess(
+      s &&
+        this.now() < s.expires &&
+        /^[a-f0-9]{64}$/.test(token) &&
+        timingSafeEqual(Buffer.from(token), Buffer.from(this.sign(id, s))),
+    );
+    return s;
+  }
+  private async check(id: string, token: string) {
+    const s = this.authenticate(id, token);
+    const grant = await this.release(s.title);
+    this.valid(grant);
+    requireAccess(
+      this.authenticate(id, token) === s &&
+        grant.release === s.release &&
+        grant.digest === s.digest,
+    );
+    return grant;
+  }
+  async renew(id: string, token: string) {
+    const g = await this.check(id, token);
+    const s = this.authenticate(id, token);
+    s.expires = Math.min(this.now() + 120000, g.until);
+    return { id, token, expires: s.expires };
+  }
+  close(id: string, token: string) {
+    this.authenticate(id, token);
+    this.sessions.delete(id);
+  }
+  async get(id: string, token: string, file: string) {
+    requireAccess(
+      /^(manifest\.mpd|init-\d+\.mp4|seg-\d+-\d+\.m4s)$/.test(file),
+    );
+    const { digest } = this.authenticate(id, token);
+    const cacheKey = digest + "/" + file;
+    let data = this.cache.get(cacheKey);
+    if (!data) {
+      data = await this.read(digest, file);
+      if (data.length <= 2 * 1024 * 1024) {
+        if (this.cache.size >= 32)
+          this.cache.delete(this.cache.keys().next().value as string);
+        this.cache.set(cacheKey, data);
+      }
+    }
+    await this.check(id, token);
+    return data;
+  }
+  async license(id: string, token: string, kids: unknown) {
+    const { digest } = this.authenticate(id, token);
+    const { kid, key } = await this.key(digest);
+    const encoded = Buffer.from(kid, "hex").toString("base64url");
+    requireAccess(
+      /^[a-f0-9]{32}$/.test(kid) &&
+        /^[a-f0-9]{32}$/.test(key) &&
+        Array.isArray(kids) &&
+        kids.length === 1 &&
+        kids[0] === encoded,
+    );
+    await this.check(id, token);
+    return {
+      type: "temporary",
+      keys: [
+        {
+          kty: "oct",
+          kid: encoded,
+          k: Buffer.from(key, "hex").toString("base64url"),
+        },
+      ],
+    };
+  }
+}

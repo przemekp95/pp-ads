@@ -147,7 +147,11 @@ export async function createHttp(
       res: express.Response,
       next: express.NextFunction,
     ) => {
-      res.set({ "Cache-Control": "no-store" });
+      res.set({
+        "Cache-Control": _req.path.startsWith("/vod/")
+          ? "private, no-store"
+          : "no-store",
+      });
       next();
     },
   );

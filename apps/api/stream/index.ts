@@ -1,3 +1,4 @@
+import { HistoryController } from "./history.js";
 export { AdClient } from "./ads-client.js";
 import { localOracle } from "../../../packages/contracts/local-oracle.js";
 import { BreakIssuer } from "./break.js";
@@ -88,7 +89,10 @@ class Catalog {
     }
   }
 }
-@Module({ controllers: [Catalog, BreakIssuer] })
+@Module({
+  controllers: [Catalog, BreakIssuer, HistoryController],
+  providers: [{ provide: "HISTORY_CONNECTION", useValue: connection }],
+})
 export class StreamModule {}
 export { SessionController } from "./session.js";
 export { inspectLab } from "./lab.js";

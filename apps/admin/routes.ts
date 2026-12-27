@@ -3,6 +3,7 @@ const operator = ["#ads", "#campaigns"];
 const playback = [
   "#stream",
   "#media",
+  "#vod",
   "#avod",
   "#rolls",
   "#hls",
