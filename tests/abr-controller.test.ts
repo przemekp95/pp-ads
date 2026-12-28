@@ -49,3 +49,37 @@ test("EME publication blocks an absent ABR job before copying any asset", async 
     { name: "ConflictException", message: "ABR_REQUIRED" },
   );
 });
+
+test("publication refuses unknown profiles and non-synthetic sources before copying", async () => {
+  for (const [profile, origin] of [
+    ["widevine", "synthetic"],
+    ["unknown", "synthetic"],
+    ["license", "licensed"],
+    ["eme", "licensed"],
+  ]) {
+    const data = draft();
+    data.tracks = [];
+    data.source.origin = origin;
+    data.bundle.files = [data.source.id, data.artwork.id];
+    data.bundle.rights = data.rights.id = `pp/film/${profile}`;
+    const rows = [
+      [1],
+      ["id", data.source.sha256, "2000-01-01", "2099-01-01"],
+      ["editor", "now", JSON.stringify(data)],
+    ];
+    const c = {
+      execute: async () => ({ rows: [rows.shift()] }),
+    } as unknown as db.Connection;
+    await assert.rejects(
+      publish(c, {
+        title: "film",
+        version: 1,
+        avod: true,
+        mode: "vod",
+        device: "web",
+        territory: "PL",
+      }),
+      { name: "ForbiddenException" },
+    );
+  }
+});

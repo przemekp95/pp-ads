@@ -1,5 +1,5 @@
 // Real Ads + Stream HTTP servers with dynamic loopback ports and disposable Oracle.
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mock } from "node:test";
 import { readFile, writeFile, mkdtemp } from "node:fs/promises";
 import assert from "node:assert/strict";
@@ -8,8 +8,14 @@ import db from "oracledb";
 import { isolatedOracle } from "../infra/federation/oracle.mjs";
 import { createHttp } from "../apps/api/main.ts";
 import { migrateHouse, migrateDecisions } from "../apps/api/ads/index.ts";
-if (import.meta.main) await runOracle("csai", Number(process.argv[2] ?? 100));
-export async function runOracle(mode, trials) {
+if (import.meta.main)
+  await runOracle(
+    "csai",
+    Number(process.argv[2] ?? 100),
+    process.argv[3] === "dash",
+  );
+export async function runOracle(mode, trials, dash = false) {
+  assert.ok(!dash || mode === "csai");
   assert.ok(["csai", "ssai"].includes(mode));
   const stitched = mode === "ssai";
   const web = ".local/" + mode + "-web";
@@ -77,6 +83,7 @@ export async function runOracle(mode, trials) {
       assert.equal(r.status, 201, "campaign " + action + " status " + r.status);
       return r.json();
     }
+    const running = [];
     for (const placement of placements) {
       let value = await campaign({
         name: mode + " rehearsal",
@@ -96,6 +103,7 @@ export async function runOracle(mode, trials) {
       });
       for (const step of ["spot", "approve", "start"])
         value = await campaign(step === "spot" ? video : {}, step, value);
+      running.push(value);
     }
     console.log("Chromium", browser.version(), directory);
     let next = 0;
@@ -124,7 +132,9 @@ export async function runOracle(mode, trials) {
       await page.route(origin + "/api/stream/film", (r) =>
         r.fulfill({ json: { title: "Orbita" } }),
       );
-      await page.goto(origin + (stitched ? "/#hls" : "/#csai"));
+      await page.goto(
+        origin + (dash ? "/#dash" : stitched ? "/#hls" : "/#csai"),
+      );
       await page.evaluate(
         (speed) =>
           document.addEventListener(
@@ -134,9 +144,9 @@ export async function runOracle(mode, trials) {
             },
             true,
           ),
-        stitched ? 4 : 8,
+        stitched || dash ? 4 : 8,
       );
-      page.setDefaultTimeout(20000);
+      page.setDefaultTimeout(dash ? 50000 : 20000);
       let events = [];
       let receipts = [];
       page.on("response", (response) => {
@@ -208,7 +218,13 @@ export async function runOracle(mode, trials) {
         );
         for (const operation of stitched
           ? ["confirm", "complete"]
-          : ["decisions", "vast", "spot", "confirm", "complete"])
+          : [
+              "decisions",
+              "vast",
+              dash ? "media" : "spot",
+              "confirm",
+              "complete",
+            ])
           assert.deepEqual(
             events.filter((e) => e.path === operation).map((e) => e.placement),
             placements,
@@ -293,6 +309,27 @@ export async function runOracle(mode, trials) {
           trials * 3,
           event,
         );
+      if (dash) {
+        const post = async (path, body) => {
+          const response = await request(`${origin}/api/v1/${path}`, {
+            method: "POST",
+            headers: { origin, "content-type": "application/json" },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(5000),
+          });
+          assert.equal(response.status, 201, path);
+          return response.json();
+        };
+        const proofs = await checkPause(running, campaign, post, c);
+        await writeFile(directory + "/paused.json", JSON.stringify(proofs), {
+          mode: 0o600,
+        });
+        console.log(
+          "After campaign pause",
+          proofs.length,
+          "fresh decisions, 0 fills, 0 holds, 0 AdReserved events",
+        );
+      }
     } finally {
       await c.close();
     }
@@ -305,4 +342,48 @@ export async function runOracle(mode, trials) {
       mode: 0o600,
     });
   }
+}
+
+export async function checkPause(running, campaign, post, c) {
+  assert.equal(running.length, 3);
+  for (const value of running) {
+    assert.equal(value.status, "running");
+    const paused = await campaign({}, "pause", value);
+    assert.equal(paused.id, value.id);
+    assert.equal(paused.status, "paused");
+    assert.equal(paused.version, value.version + 1);
+  }
+  // Fresh sessions keep the one-per-session cap from masking a stale selection.
+  const cases = [];
+  for (let i = 0; i < 20; i++) {
+    const { placement } = running[i % running.length];
+    const session = randomUUID();
+    const signed = await post("stream/break", {
+      vp9: true,
+      placement,
+      session,
+      evidence: "csai",
+    });
+    assert.equal(signed.context.session, session);
+    assert.equal(signed.context.placement, placement);
+    assert.deepEqual(await post("decisions", signed), { fill: false });
+    cases.push({ placement, session, occurrence: signed.context.occurrence });
+  }
+  const ids = cases.map((row) => row.occurrence);
+  assert.equal(new Set(ids).size, 20);
+  const { rows } = await c.execute(
+    `select a.occurrence,a.outcome,h.occurrence,o.event_id
+    from ad_choice a left join ad_hold h on h.occurrence=a.occurrence
+    left join ad_outbox o on o.occurrence=a.occurrence and o.event_type='AdReserved'
+    where a.occurrence in (${ids.map((_, i) => `:${i + 1}`).join(",")})`,
+    ids,
+  );
+  assert.equal(rows.length, 20);
+  assert.deepEqual(new Set(rows.map((row) => row[0])), new Set(ids));
+  for (const [, outcome, hold, reserved] of rows) {
+    assert.deepEqual(JSON.parse(outcome), { fill: false });
+    assert.equal(hold, null);
+    assert.equal(reserved, null);
+  }
+  return cases;
 }

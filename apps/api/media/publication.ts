@@ -37,6 +37,10 @@ export async function publish(c: db.Connection, input: Grant) {
   if (
     !revision ||
     revision.data.tracks.length ||
+    revision.data.source.origin !== "synthetic" ||
+    ![`pp/${title}/eme`, `pp/${title}/license`].includes(
+      revision.data.rights.id,
+    ) ||
     input.territory !== "PL" ||
     input.device !== "web" ||
     input.mode !== "vod" ||
@@ -91,6 +95,10 @@ const live = ` from media_release p
  join media_revision r on r.publisher_id=g.publisher_id and r.title_id=g.title_id and r.revision_no=g.revision_no
  join media_copy b on b.publisher_id=p.publisher_id and b.title_id=p.title_id and b.revision_no=p.revision_no
  where p.publisher_id='pp' and b.digest=json_value(r.payload,'$.source.sha256') and p.title_id=:title and g.tech_ok=1 and g.legal_ok=1 and g.editor_ok=1
+ and g.device='web' and g.play_mode='vod' and g.avod=1
+ and json_value(r.payload,'$.source.origin')='synthetic'
+ and json_value(r.payload,'$.rights.territory')='PL'
+ and json_value(r.payload,'$.rights.id') in ('pp/'||p.title_id||'/license','pp/'||p.title_id||'/eme')
  and json_value(r.payload,'$.rights.from')<=:today and json_value(r.payload,'$.rights.until')>:today`;
 const today = () => new Date().toISOString().slice(0, 10);
 @Controller("api/v1/media")
@@ -151,7 +159,7 @@ export class PublicationController {
     return mediaTx(async (c) => {
       const row = (
         await c.execute<[Buffer]>(
-          `select b.${video ? "video" : "cover"} as content_bytes${live} and p.access_key=:nonce ${video ? "and json_value(r.payload,'$.rights.id') <> 'pp/'||p.title_id||'/eme'" : ""}`,
+          `select b.${video ? "video" : "cover"} as content_bytes${live} and p.access_key=:nonce ${video ? "and json_value(r.payload,'$.rights.id') = 'pp/'||p.title_id||'/license'" : ""}`,
           { title, today: today(), nonce: input.key },
           { fetchInfo: { CONTENT_BYTES: { type: db.BUFFER } } },
         )

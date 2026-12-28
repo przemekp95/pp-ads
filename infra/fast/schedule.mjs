@@ -110,7 +110,30 @@ export function change(dir, input, now = Date.now()) {
       input.reason.length <= 160,
     "reason",
   );
+  const restoring = Object.hasOwn(input, "restoreRevision");
   let draft = input.draft;
+  if (restoring) {
+    check(
+      Object.keys(input).every((key) =>
+        ["revision", "reason", "restoreRevision"].includes(key),
+      ) &&
+        typeof input.restoreRevision === "string" &&
+        input.restoreRevision !== previous.revision,
+      "restore",
+    );
+    const source = previous.audit.find(
+      (row) => row.revision === input.restoreRevision,
+    );
+    check(
+      source?.draft && approve(source.draft).revision === source.revision,
+      "restore",
+    );
+    check(
+      source.draft.items.every((item) => item.seconds >= 10),
+      "pilot-duration",
+    );
+    draft = { startMs: source.draft.startMs, items: source.draft.items };
+  }
   if (draft) {
     check(
       Object.keys(draft).every((k) => ["startMs", "items"].includes(k)) &&
@@ -137,7 +160,10 @@ export function change(dir, input, now = Date.now()) {
     reason: input.reason,
     previous: previous.revision,
     revision,
-    ...(input.draft ? { draft } : { id: input.id, seconds: input.seconds }),
+    ...(input.draft || restoring
+      ? { draft }
+      : { id: input.id, seconds: input.seconds }),
+    ...(restoring ? { restoreRevision: input.restoreRevision } : {}),
   };
   const state = { revision, draft, audit: [...previous.audit, event] };
   mkdirSync(dir, { recursive: true });

@@ -17,3 +17,42 @@ Ustaw tę samą zmienną dla procesu przygotowującego paczki. Nowy skrót źró
 ## Granice odbioru
 
 Wycofanie blokuje nowe pobrania i licencje. Nie odbiera już dostarczonych bajtów ani klucza. Zmiana klucza między różnymi materiałami nie dowodzi rotacji w trakcie emisji. Wymagania FairPlay, Widevine, PlayReady, SPEKE oraz nieznane profile pozostają poza lokalnym odbiorem. Brak zgody na awaryjne udostępnienie jawnego filmu. Przed użyciem zewnętrznym potrzebne są zatwierdzone prawa do dystrybucji, ocena licencji konkretnego buildu FFmpeg i kodeków, dostawca DRM oraz próby na docelowych urządzeniach.
+
+## Reguły wydania w Development
+
+Publikacja wymaga materiału syntetycznego, zgód technicznych, prawnych i redakcyjnych, aktywnych praw oraz profilu PL, web, VOD, AVOD. Identyfikator praw odnosi się do bieżącego tytułu.
+
+| Profil praw                                 | Decyzja                                                                                                                                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pp/<tytuł>/eme`                            | Wymagana sprawdzona paczka szyfrowana. Edge sprawdza profil przy otwarciu, odnowieniu, wydaniu licencji i każdym odczycie, także z pamięci podręcznej. Bez dostępu do źródłowego wideo przez `media/asset`. |
+| `pp/<tytuł>/license`                        | Starszy syntetyczny przykład redakcyjny. Dostęp do jawnego wideo przez `media/asset` wymaga klucza publikacji. Nie trafia do odtwarzacza chronionego.                                                       |
+| Inny profil lub źródło inne niż syntetyczne | Odmowa publikacji i dostępu do materiału.                                                                                                                                                                   |
+
+Profil redakcyjny nie stanowi zgody na dystrybucję bez DRM. Materiały obu profili muszą być rozłączne. Kontrola identyfikatora praw jednej wersji nie dowodzi rozłączności źródeł.
+
+## Awaria licencji i wznowienie
+
+Po instalacji zależności, Chromium dla Playwright, FFmpeg z libx264 i zweryfikowanego packagera wykonaj w katalogu repozytorium
+
+```sh
+node --import tsx --test tests/abr-controller.test.ts tests/vod.test.ts
+SHAKA_PACKAGER="$PWD/.local/packager" node --import tsx tests/vod-browser.mjs
+```
+
+Próba tworzy tymczasowy syntetyczny film H.264 o długości 32 s. Używa rzeczywistych modułów Vod, RxPlayer, VodEdge i szyfrowania CENC. Playwright zastępuje transport HTTP, katalog, zapis historii i źródło uprawnień. Awaria 503 blokuje pierwszą licencję. Wymagane są komunikat błędu, zamknięcie sesji, zero klatek i brak żądań poza listą dozwolonych zasobów. Następnie dwa odrębne konteksty Chromium odtwarzają film i wznawiają go po zapisie w 21. sekundzie. Czas pierwszej prezentowanej klatki po wznowieniu musi być w granicy jednego segmentu (2 s). Weryfikacja obejmuje jedną ścieżkę wideo. Nie sprawdza trwałości historii w Oracle, synchronizacji audio, adaptacji pasma ani działania na dwóch fizycznych urządzeniach.
+
+## Zmiana pasma i synchronizacja
+
+Tryb `--tracks` wymaga dodatkowo bwrap i FFmpeg z libvpx-vp9. Z katalogu repozytorium wykonaj
+
+```sh
+SHAKA_PACKAGER="$PWD/.local/packager" node --import tsx tests/vod-browser.mjs --tracks
+```
+
+Dla nowego syntetycznego źródła 960 × 540, 24 kl./s, 24 s, test uruchamia lokalny enkoder ABR i szyfrowanie. Playwright opóźnia odpowiedzi proporcjonalnie do liczby bajtów w segmencie wideo. Pierwsze dwa żądania mają limit 0,8 Mb/s, kolejne 20 Mb/s. Wymagana jest zmiana prezentowanych klatek z 360p na 540p. Symulacja obejmuje wyłącznie dostarczenie segmentów wideo, bez kształtowania całego łącza.
+
+Test sprawdza dekodowanie audio w Chromium oraz maksymalne przesunięcie początku 12 fragmentów dla każdej z trzech ścieżek AAC względem wideo bez klatek B. Używa znaczników tfdt i skali czasu mdhd w paczce CENC. Limit wynosi 100 ms. Aktywacja i zniknięcie polskiego napisu w odtwarzaczu mają mieścić się w granicy 250 ms względem prezentowanych klatek przy 0 i 2 s. Próba nie mierzy dźwięku z głośników, synchronizacji mowy z ruchem ust ani czasu wyświetlenia pikseli na fizycznym ekranie.
+
+Shaka z szablonem segmentów wymaga opcji `--generate_static_live_mpd` dla VOD. Dynamiczny manifest powodował start 24-sekundowego filmu w 14. sekundzie. Nowe paczki muszą mieć manifest statyczny. Odczyt dynamicznego manifestu z dysku kończy się błędem `VOD_STATIC` przed zapisaniem go w pamięci podręcznej. Ta sama kontrola blokuje ponowną publikację starej paczki. Nie nadpisuj istniejących wydań ani kluczy. Do próby użyj nowego syntetycznego źródła w odizolowanym katalogu.
+
+W profilu testowym Shaka opcja `--clear_lead=0` wymusza szyfrowanie od pierwszego segmentu. Domyślne 5 s pozostawiało początek filmu dostępny przed wydaniem licencji. Kontrola paczki i odczyt segmentu wymagają w każdym fragmencie danych szyfrowania `senc` dla liczby próbek wskazanej w `trun`. Jest to kontrola struktury dla jednego fragmentu i jednej ścieżki na segment w tym profilu, a nie pełny walidator CENC. Test awarii opóźnia odpowiedź 503 o 500 ms, żeby odtwarzacz miał czas przetworzyć pobrane segmenty.

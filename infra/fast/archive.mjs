@@ -115,6 +115,8 @@ export function createArchive(
     row.bytes.fill(0);
     deletions.push({ region, startMs, reason, atMs: clock() });
     removed.add(startMs);
+    // Expiry forbids re-ingest of the same slot even with a later licence.
+    if (reason === "expired") revoked.push([startMs, startMs + step]);
   }
   function revoke(from, to) {
     if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from >= to)
@@ -193,5 +195,87 @@ export function createArchive(
       .map(({ bytes, ...r }) => ({ ...r, rights: [...r.rights] }))
       .sort((a, b) => a.startMs - b.startMs);
   }
-  return { record, open, read, revoke, purge, index, deletions };
+  function withdrawals() {
+    purge();
+    return seal({ region, ranges: revoked });
+  }
+  function backup() {
+    const rows = index().map((row) => ({
+      ...row,
+      bytes: records.get(row.startMs).bytes.toString("base64"),
+    }));
+    return seal({ region, ranges: revoked, rows });
+  }
+  return {
+    record,
+    open,
+    read,
+    revoke,
+    purge,
+    index,
+    deletions,
+    withdrawals,
+    backup,
+  };
+}
+
+function digest(data) {
+  return createHash("sha256").update(data).digest("hex");
+}
+function seal(value) {
+  const data = JSON.stringify(value);
+  return { data, sha256: digest(data) };
+}
+function unpack(region, data, sha256) {
+  if (typeof data !== "string" || digest(data) !== sha256)
+    throw Error("archive checksum");
+  const parsed = JSON.parse(data);
+  if (parsed.region !== region || !Array.isArray(parsed.ranges))
+    throw Error("archive region or rights");
+  return parsed;
+}
+
+// Trusted caller supplies the backup checksum and the current journal checksum
+// independently of the payloads. Nothing escapes until all rows pass.
+export function restoreArchive(
+  region,
+  backup,
+  withdrawals,
+  expected,
+  clock = Date.now,
+  decide = inventoryDecision,
+  sessionClock = clock,
+) {
+  const saved = unpack(region, backup, expected.backup);
+  const current = unpack(region, withdrawals, expected.withdrawals);
+  if (
+    Object.hasOwn(current, "rows") ||
+    JSON.stringify(current.ranges.slice(0, saved.ranges.length)) !==
+      JSON.stringify(saved.ranges)
+  )
+    throw Error("incomplete rights history");
+  const target = createArchive(region, clock, decide, sessionClock);
+  for (const range of current.ranges) {
+    if (!Array.isArray(range) || range.length !== 2) throw Error("range");
+    target.revoke(...range);
+  }
+  const now = clock();
+  if (!Number.isSafeInteger(now)) throw Error("archive clock");
+  for (const { bytes, sha256, ...row } of saved.rows) {
+    const buffer = Buffer.from(bytes, "base64");
+    if (buffer.toString("base64") !== bytes || digest(buffer) !== sha256)
+      throw Error("source checksum");
+    if (
+      current.ranges.some(
+        ([from, to]) => row.startMs < to && from < row.startMs + step,
+      )
+    )
+      continue;
+    if (row.untilMs <= now) {
+      target.revoke(row.startMs, row.startMs + step);
+      continue;
+    }
+    target.record({ ...row, kind: "program", bytes: buffer });
+  }
+  return target;
 }

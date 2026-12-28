@@ -37,8 +37,8 @@ async function release(title: string) {
   const row = await mediaTx(
     async (c) =>
       (
-        await c.execute<[string, string, string, string]>(
-          `select p.access_key,b.digest,json_value(r.payload,'$.rights.from'),json_value(r.payload,'$.rights.until')` +
+        await c.execute<[string, string, string, string, string]>(
+          `select p.access_key,b.digest,json_value(r.payload,'$.rights.from'),json_value(r.payload,'$.rights.until'),json_value(r.payload,'$.rights.id')` +
             eligible +
             " and p.title_id=:title",
           { title, today },
@@ -47,6 +47,7 @@ async function release(title: string) {
   );
   return (
     row && {
+      rightsId: row[4],
       release: row[0],
       digest: row[1],
       from: Date.parse(row[2]),

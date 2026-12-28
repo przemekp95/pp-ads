@@ -70,7 +70,23 @@ export function frameEvents(
         send(marks[next++]);
       }
     },
-    click: () => send("click"),
+    click(video: HTMLVideoElement | null, event: MouseEvent) {
+      if (
+        !event.isTrusted ||
+        !latest ||
+        !video ||
+        video.paused ||
+        video.ended ||
+        video.seeking ||
+        video.readyState < 2 ||
+        video.currentTime < start ||
+        video.currentTime >= end ||
+        Date.now() >= signed.context.expires
+      )
+        return false;
+      void send("click");
+      return true;
+    },
     error: () => send("error"),
     finish: () => complete?.(),
   };
