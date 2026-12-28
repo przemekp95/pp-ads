@@ -49,7 +49,17 @@ type Audit = Readonly<{
   at: number;
 }>;
 type Ticket = { tenant: string; user: string; role: Employee; until: number };
+const profileFields = {
+  representative: ["representative", "mandate"],
+  billing: ["billingName", "billingAddress", "billingId"],
+} as const;
+type Profile = Readonly<
+  Record<(typeof profileFields)[keyof typeof profileFields][number], string>
+>;
+type Submission = Profile & Readonly<{ version: number }>;
 type Company = {
+  reference?: Profile;
+  submitted?: Submission;
   address: boolean;
   challenge?: { owner: Principal; created: number; code: Buffer };
   letter?: Readonly<{ to: string; code: string }>;
@@ -91,8 +101,8 @@ export class CompanyDirectory {
       }),
     );
   }
-  #deny(tenant = "", user = "", action = "invalid"): never {
-    this.#record(tenant, user, action, false);
+  #deny(tenant = "", user = "", action = "invalid", detail = ""): never {
+    this.#record(tenant, user, action, false, detail);
     throw new Error("Access denied");
   }
   #add(tenant: string, user: string, role: Role) {
@@ -217,11 +227,52 @@ export class CompanyDirectory {
     c.address = true;
     this.#record(tenant, user, "confirmAddress", true);
   }
-  approve(operator: Session, check: Approval, approved: boolean) {
+  submitProfile(owner: Session, input: Profile): Submission {
+    const { tenant, user } = this.authorize(owner, "owner");
+    const c = this.#companies.get(tenant) ?? this.#deny();
+    const fields = Object.values(profileFields).flat();
+    const data = { ...input };
+    if (
+      Object.keys(data).length !== fields.length ||
+      !fields.every(
+        (key) =>
+          typeof data[key] === "string" &&
+          /^[A-Za-z0-9_-]{1,96}$/.test(data[key]),
+      )
+    )
+      this.#deny(tenant, user, "submitProfile");
+    const version = (c.submitted?.version ?? 0) + 1;
+    c.submitted = Object.freeze({ ...data, version });
+    c.approved.delete("representative");
+    c.approved.delete("billing");
+    this.#record(tenant, user, "submitProfile", true, String(version));
+    return c.submitted;
+  }
+  approve(
+    operator: Session,
+    check: Approval,
+    approved: boolean,
+    submitted?: Submission,
+  ) {
     const { tenant, user } = this.authorize(operator, "operator");
     if (!checks.includes(check) || typeof approved !== "boolean")
       this.#deny(tenant, user, "approve");
-    const { approved: state } = this.#companies.get(tenant)!;
+    const company = this.#companies.get(tenant) ?? this.#deny();
+    const { approved: state } = company;
+    if (approved && (check === "representative" || check === "billing")) {
+      const { reference, submitted: current } = company;
+      const detail = `${check}@${current?.version ?? 0}`;
+      if (
+        !reference ||
+        !current ||
+        current !== submitted ||
+        !profileFields[check].every((key) => current[key] === reference[key])
+      )
+        this.#deny(tenant, user, "approve", detail);
+      state.add(check);
+      this.#record(tenant, user, "approve", true, detail);
+      return;
+    }
     if (approved) state.add(check);
     else state.delete(check);
     this.#record(tenant, user, "approve", true, `${check}=${approved}`);
@@ -308,8 +359,18 @@ export class CompanyDirectory {
     founder = "owner",
   ) {
     const owner = directory.register(tenant, founder);
-    const members =
-      directory.#companies.get(tenant)?.members ?? directory.#deny();
+    // The local registrar supplies an independent synthetic record before
+    // any owner submission. No reference can be installed via a session.
+    const reference: Profile = Object.freeze({
+      representative: founder,
+      mandate: `TEST-MANDATE-${randomBytes(12).toString("hex")}`,
+      billingName: `TEST-COMPANY-${tenant}`,
+      billingAddress: `TEST-ADDRESS-${tenant}`,
+      billingId: `TEST-BILLING-${randomBytes(12).toString("hex")}`,
+    });
+    const company = directory.#companies.get(tenant) ?? directory.#deny();
+    company.reference = reference;
+    const members = company.members;
     function enroll(user: string, role: Staff) {
       if (!staffRole(role)) return directory.#deny(tenant, "", "staff");
       const { password, sign, verifier } = staffFactors(directory.#now);
@@ -351,13 +412,11 @@ export class CompanyDirectory {
         return message;
       },
     });
-    return { owner, enroll, mailbox };
+    return { owner, enroll, mailbox, reference };
   }
   static fixture(tenant = "alpha", directory = new CompanyDirectory()) {
-    const { owner, enroll, mailbox } = CompanyDirectory.registrationFixture(
-      tenant,
-      directory,
-    );
+    const { owner, enroll, mailbox, reference } =
+      CompanyDirectory.registrationFixture(tenant, directory);
     const staff = Object.freeze({
       operator: enroll("operator", "operator"),
       moderator: enroll("moderator", "moderator"),
@@ -365,7 +424,9 @@ export class CompanyDirectory {
     });
     const operator = staff.operator.login();
     directory.confirmAddress(owner, mailbox.take().code);
-    for (const check of checks) directory.approve(operator, check, true);
+    const submitted = directory.submitProfile(owner, reference);
+    for (const check of checks)
+      directory.approve(operator, check, true, submitted);
     directory.acceptTerms(owner, "local-v1");
     const join = (role: Employee) =>
       directory.accept(directory.invite(owner, role, role), role);

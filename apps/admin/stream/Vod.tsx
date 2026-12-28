@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { useHistory } from "./history.js";
+import { useViewerHistory } from "./history.js";
 
 type Movie = {
   title: string;
@@ -31,7 +31,7 @@ function Playback({ movie }: { movie: Movie }) {
   const [message, setMessage] = useState("");
   const [audio, setAudio] = useState<Audio[]>([]);
   const change = useRef<(id: string) => void>(() => {});
-  const remove = useHistory(video, movie.title);
+  const { remove, withdraw } = useViewerHistory(video, movie.title);
   useEffect(() => {
     if (!video) return;
     let active = true;
@@ -145,6 +145,19 @@ function Playback({ movie }: { movie: Movie }) {
       >
         Usuń historię filmu
       </button>
+      {withdraw && (
+        <button
+          type="button"
+          onClick={() =>
+            void withdraw().then(
+              () => setMessage("Historia wyłączona i usunięta."),
+              () => setMessage("Brak potwierdzenia. Ponów wycofanie zgody."),
+            )
+          }
+        >
+          Wycofaj zgodę i usuń całą historię
+        </button>
+      )}
       <p role="status">{message}</p>
     </>
   );

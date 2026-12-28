@@ -263,7 +263,9 @@ for (const house of [false, true])
     assert.equal(gate.report(campaign, input.id).impressions, 0);
   });
 
-test("House playback evidence is single-use, bound to the approved version and detached from storage", async () => {
+test("House playback evidence is single-use, bound to the approved version and detached from storage", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
   const { files, gate, campaign, moderator, operator, input, creative } =
     fixture();
   const bytes = Buffer.from(sample);
@@ -273,6 +275,7 @@ test("House playback evidence is single-use, bound to the approved version and d
   const ask = (requestId: string) =>
     gate.decide(campaign, { ...input, version, orderId: undefined, requestId });
   const first = ask("one");
+  now += 43200000;
   const stale = ask("two");
   assert.ok(first.media && stale.media);
   bytes.fill(0);
@@ -289,4 +292,115 @@ test("House playback evidence is single-use, bound to the approved version and d
       .map((e) => e.requestId),
     ["one"],
   );
+});
+
+for (const [period, duration] of [
+  ["day", 86400000],
+  ["week", 604800000],
+] as const)
+  test(`House ${period} pacing cannot burst, reset on review, or outlive the window`, (t) => {
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    const { gate, campaign, moderator, operator, input, creative, calls } =
+      fixture();
+    const changed = { ...creative, scope: { ...scope, period } };
+    let version = gate.house(
+      operator,
+      input.id,
+      gate.submit(campaign, changed),
+      4,
+    );
+    const review = () =>
+      gate.review(moderator, input.id, version, true, "accepted");
+    const ask = (requestId: string) =>
+      gate.decide(campaign, {
+        ...input,
+        scope: changed.scope,
+        version,
+        orderId: undefined,
+        requestId,
+      }).fill;
+    review();
+    assert.equal(ask("first"), true);
+    assert.equal(ask("burst"), false);
+    assert.equal(gate.audit(campaign).at(-1)?.reason, "pacing");
+    const switchPeriod = () =>
+      gate.submit(campaign, {
+        ...changed,
+        scope: { ...scope, period: period === "day" ? "week" : "day" },
+      });
+    assert.throws(switchPeriod, /Moderation refused/);
+    assert.equal(gate.report(campaign, input.id).version, version);
+    assert.equal(ask("after-refusal"), false);
+    version = gate.submit(campaign, {
+      ...changed,
+      url: "https://pp.example/stream",
+    });
+    assert.throws(switchPeriod, /Moderation refused/);
+    now += duration / 4 - 1;
+    review();
+    assert.equal(ask("early"), false);
+    now++;
+    assert.equal(ask("second"), true);
+    now += duration / 2;
+    assert.equal(ask("late"), true);
+    assert.equal(ask("catchup"), false);
+    now += duration / 4;
+    assert.equal(ask("expired"), false);
+    assert.equal(calls(), 0);
+  });
+
+test("Paid and house audit records bind each decision to its separate moderator approval", () => {
+  const {
+    gate,
+    campaign,
+    moderator,
+    operator,
+    input,
+    creative,
+    calls,
+    directory,
+  } = fixture();
+  const houseId = "internal";
+  const version = gate.house(
+    operator,
+    houseId,
+    gate.submit(campaign, { ...creative, id: houseId }),
+    1,
+  );
+  const house = {
+    ...input,
+    version,
+    id: houseId,
+    orderId: undefined,
+    requestId: "own",
+  };
+  for (const item of [input, house]) {
+    assert.equal(
+      gate.decide(campaign, { ...item, requestId: `pre${item.requestId}` })
+        .fill,
+      false,
+    );
+    gate.review(moderator, item.id, item.version, true, "reviewed");
+    assert.equal(gate.decide(campaign, item).fill, true);
+  }
+  assert.equal(calls(), 1);
+  const entries = gate.audit(moderator);
+  const reviewer = directory.authorize(moderator, "moderate").user;
+  for (const item of [input, house]) {
+    const log = entries.filter(
+      (e) =>
+        e.id === item.id &&
+        e.version === item.version &&
+        ["approve", "deny", "fill"].includes(e.action),
+    );
+    assert.deepEqual(
+      log.map((e) => e.action),
+      ["deny", "approve", "fill"],
+    );
+    assert.equal(log[1].user, reviewer);
+    assert.equal(log[2].house, item === house);
+    assert.equal(log[2].orderId, item.orderId);
+    assert.equal(log[2].requestId, item.requestId);
+  }
 });

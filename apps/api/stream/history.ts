@@ -1,3 +1,4 @@
+import { ViewerJournal } from "./viewer-journal.js";
 import {
   BadRequestException,
   Body,
@@ -54,21 +55,54 @@ export class HistoryController {
     @Inject("HISTORY_CONNECTION")
     private readonly acquire: () => Promise<db.Connection>,
   ) {}
+  private readonly journal = new ViewerJournal();
+  async onModuleInit() {
+    if (this.journal.path !== undefined) await this.recover(false);
+  }
+  @Post("privacy/withdraw")
+  async withdraw() {
+    if (this.journal.path === undefined) throw new NotFoundException();
+    await this.recover(true);
+    return { withdrawn: true };
+  }
+  private recover(withdraw: boolean) {
+    checkTitle("privacy");
+    return this.journal.run(async (state) => {
+      if (!state) throw new NotFoundException();
+      if (withdraw) {
+        this.journal.withdraw();
+        state = { withdrawn: true, floors: {} };
+      }
+      const c = await this.acquire();
+      try {
+        await this.journal.recover(c, state);
+      } finally {
+        await c.close();
+      }
+    });
+  }
   @Get(":title")
   async read(@Param("title") title: string) {
     checkTitle(title);
-    const c = await this.acquire();
-    try {
-      const row = (
-        await c.execute<[number, number | null]>(
-          "select revision_no,position_ms from stream_history where title_id=:title",
-          { title },
-        )
-      ).rows?.[0];
-      return { revision: row?.[0] ?? 0, positionMs: row?.[1] ?? null };
-    } finally {
-      await c.close();
-    }
+    return this.journal.access(async (state) => {
+      const c = await this.acquire();
+      try {
+        await this.journal.protect(c, state, title);
+        const row = (
+          await c.execute<[number, number | null]>(
+            "select revision_no,position_ms from stream_history where title_id=:title",
+            { title },
+          )
+        ).rows?.[0];
+        return {
+          ...(state ? { canWithdraw: true } : {}),
+          revision: row?.[0] ?? 0,
+          positionMs: row?.[1] ?? null,
+        };
+      } finally {
+        await c.close();
+      }
+    });
   }
   @Post(":title")
   async save(@Param("title") title: string, @Body() input: unknown) {
@@ -80,35 +114,39 @@ export class HistoryController {
       ms: positionMs,
       deviceId: update.positionMs === null ? null : update.device,
     };
-    const c = await this.acquire();
-    try {
-      // Keep a revision fence even for deletion of a never-saved title.
-      const stamp =
-        "case when :ms is not null then sys_extract_utc(systimestamp) end";
-      if (revision === 0) {
-        try {
-          await c.execute(
-            `insert into stream_history(title_id,revision_no,position_ms,device_id,changed_utc)
+    return this.journal.access(async (state) => {
+      const c = await this.acquire();
+      try {
+        await this.journal.protect(c, state, title, revision);
+        // Keep a revision fence even for deletion of a never-saved title.
+        const stamp =
+          "case when :ms is not null then sys_extract_utc(systimestamp) end";
+        if (revision === 0) {
+          try {
+            await c.execute(
+              `insert into stream_history(title_id,revision_no,position_ms,device_id,changed_utc)
  values(:title,1,:ms,:deviceId,${stamp})`,
-            values,
-          );
-        } catch (error) {
-          if ((error as db.DBError).errorNum === 1)
-            throw new ConflictException();
-          throw error;
-        }
-      } else {
-        const result = await c.execute(
-          `update stream_history set revision_no=revision_no+1,position_ms=:ms,device_id=:deviceId,changed_utc=${stamp}
+              values,
+            );
+          } catch (error) {
+            if ((error as db.DBError).errorNum === 1)
+              throw new ConflictException();
+            throw error;
+          }
+        } else {
+          const result = await c.execute(
+            `update stream_history set revision_no=revision_no+1,position_ms=:ms,device_id=:deviceId,changed_utc=${stamp}
  where title_id=:title and revision_no=:revision`,
-          { ...values, revision },
-        );
-        if (result.rowsAffected !== 1) throw new ConflictException();
+            { ...values, revision },
+          );
+          if (result.rowsAffected !== 1) throw new ConflictException();
+        }
+        if (positionMs === null) this.journal.erase(state, title, revision + 1);
+        await c.commit();
+        return { revision: revision + 1, positionMs };
+      } finally {
+        await c.close();
       }
-      await c.commit();
-      return { revision: revision + 1, positionMs };
-    } finally {
-      await c.close();
-    }
+    });
   }
 }

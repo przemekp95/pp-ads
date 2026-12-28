@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { RefundLog, type RefundOptions } from "./refund-log.js";
 import type { Quotes } from "./quotes.js";
 import { isDeepStrictEqual } from "node:util";
 import type { CompanyDirectory, Session, Action } from "./company.js";
@@ -59,14 +61,14 @@ function matches(a: Amounts, b: Amounts) {
 
 // Trusted local fixture, one aggregate per settled order and transaction.
 // Changes below are synchronous. Nothing is sent to a payment network.
-const registered = new WeakMap<CompanyDirectory, Set<string>>();
-export class Claims {
+const registered = new WeakMap<CompanyDirectory, Map<string, string | null>>();
+class Aggregate {
   readonly #paid: Payment;
-  readonly #corrections = new Map<string, Correction>();
-  readonly #used = new Set<string>();
-  readonly #refunds = new Map<string, Refund>();
-  readonly #disputes = new Map<string, Dispute>();
-  readonly #entries: Entry[] = [];
+  #corrections = new Map<string, Correction>();
+  #used = new Set<string>();
+  #refunds = new Map<string, Refund>();
+  #disputes = new Map<string, Dispute>();
+  #entries: Entry[] = [];
   #limit?: number;
   #registered = 0;
   #blocked = 0;
@@ -92,14 +94,38 @@ export class Claims {
         paymentId(p.transactionId) &&
         paymentId(p.tenant),
     );
-    const ids = registered.get(directory) ?? new Set<string>();
-    const order = `order:${p.orderId}`,
-      tx = `transaction:${p.transactionId}`;
-    requireClaim(!ids.has(order) && !ids.has(tx));
-    ids.add(order);
-    ids.add(tx);
-    registered.set(directory, ids);
     this.#paid = p;
+  }
+  restore(payload: string) {
+    const data = JSON.parse(payload);
+    this.#corrections = new Map(data.corrections);
+    this.#used = new Set(data.used);
+    this.#refunds = new Map(data.refunds);
+    this.#disputes = new Map(data.disputes);
+    this.#entries = data.entries;
+    this.#limit = data.limit;
+    this.#registered = data.registered;
+    this.#blocked = data.blocked;
+    this.#refunded = data.refunded;
+    this.#lost = data.lost;
+    this.#fees = data.fees;
+    this.#open = data.open;
+  }
+  dump() {
+    return JSON.stringify({
+      corrections: [...this.#corrections],
+      used: [...this.#used],
+      refunds: [...this.#refunds],
+      disputes: [...this.#disputes],
+      entries: this.#entries,
+      limit: this.#limit,
+      registered: this.#registered,
+      blocked: this.#blocked,
+      refunded: this.#refunded,
+      lost: this.#lost,
+      fees: this.#fees,
+      open: this.#open,
+    });
   }
   #actor(session: Session, action: Action) {
     const actor = this.directory.authorize(session, action);
@@ -359,5 +385,76 @@ export class Claims {
       entries: this.#entries,
       alerts,
     });
+  }
+}
+
+// Optional write-through journal. The memory-only path remains the default.
+export class Claims {
+  readonly #log?: RefundLog;
+  readonly #memory: Aggregate;
+  readonly #paid: Payment;
+  constructor(
+    private readonly directory: CompanyDirectory,
+    payment: Payment,
+    private readonly now: () => number = Date.now,
+    options?: RefundOptions,
+  ) {
+    const p = structuredClone(payment);
+    this.#paid = p;
+    this.#memory = new Aggregate(directory, p, now);
+    const ids = registered.get(directory) ?? new Map<string, string | null>();
+    const path = options ? realpathSync(options.dir) : null;
+    const order = `order:${p.orderId}`,
+      tx = `transaction:${p.transactionId}`;
+    requireClaim(
+      (!ids.has(order) && !ids.has(tx)) ||
+        (path !== null && ids.get(order) === path && ids.get(tx) === path),
+    );
+    if (options) this.#log = new RefundLog(options, p);
+    ids.set(order, path);
+    ids.set(tx, path);
+    registered.set(directory, ids);
+  }
+  close() {
+    this.#log?.close();
+  }
+  #run<T>(work: (a: Aggregate) => T, write = true): T {
+    if (!this.#log) return work(this.#memory);
+    return this.#log.run((prior) => {
+      const aggregate = new Aggregate(this.directory, this.#paid, this.now);
+      if (prior !== undefined) aggregate.restore(prior);
+      const value = work(aggregate);
+      return { value, payload: write ? aggregate.dump() : undefined };
+    });
+  }
+  guard(quotes: Pick<Quotes, "consume">): Pick<Quotes, "consume"> {
+    return {
+      consume: (...args) =>
+        this.#run((a) => a.guard(quotes).consume(...args), false),
+    };
+  }
+  canServe() {
+    return this.#run((a) => a.canServe(), false);
+  }
+  registerCorrection(input: Correction, undeliveredGross: number) {
+    this.#run((a) => a.registerCorrection(input, undeliveredGross));
+  }
+  refund(session: Session, input: Request) {
+    this.#run((a) => a.refund(session, input));
+  }
+  approve(session: Session, id: string) {
+    this.#run((a) => a.approve(session, id));
+  }
+  confirm(session: Session, id: string, status: "succeeded" | "failed") {
+    this.#run((a) => a.confirm(session, id, status));
+  }
+  dispute(session: Session, input: Complaint) {
+    this.#run((a) => a.dispute(session, input));
+  }
+  resolve(session: Session, id: string, status: "won" | "lost", fee: number) {
+    this.#run((a) => a.resolve(session, id, status, fee));
+  }
+  snapshot(session: Session) {
+    return this.#run((a) => a.snapshot(session), false);
   }
 }

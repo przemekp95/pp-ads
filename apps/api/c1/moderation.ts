@@ -28,6 +28,7 @@ type Campaign = {
   version: number;
   author: string;
   limit?: number;
+  pacing?: { start: number; duration: number; next: number };
   impressions: number;
   state: "pending" | "approved" | "rejected";
 };
@@ -159,12 +160,14 @@ export class Moderation {
         check(typeof value === "string" && value.length <= 512);
     const key = JSON.stringify([actor.tenant, creative.id]);
     const old = this.#campaigns.get(key);
+    if (old?.pacing) check(creative.scope.period === old.creative.scope.period);
     const row: Campaign = {
       creative,
       version: (old?.version ?? 0) + 1,
       author: actor.user,
       state: "pending",
       limit: old?.limit,
+      pacing: old?.pacing,
       impressions: old?.impressions ?? 0,
     };
     this.#campaigns.set(key, row);
@@ -212,6 +215,17 @@ export class Moderation {
       check(
         eligible(row.creative, this.spot) && this.directory.ready(actor.tenant),
       );
+    // Use the same rolling day/week periods as C1 quotes. Edits cannot extend
+    // a house grant or reset the minimum spacing between successful decisions.
+    if (approve && row.limit !== undefined && !row.pacing) {
+      const start = Date.now();
+      const duration =
+        row.creative.scope.period === "week" ? 604800000 : 86400000;
+      check(
+        Number.isSafeInteger(start) && Number.isSafeInteger(start + duration),
+      );
+      row.pacing = { start, duration, next: start };
+    }
     row.state = approve ? "approved" : "rejected";
     this.#log(actor, row, approve ? "approve" : "reject", reason.trim());
   }
@@ -244,14 +258,26 @@ export class Moderation {
       value.context === row.creative.context &&
       matches(row.creative.scope, scope) &&
       this.directory.ready(actor.tenant);
-    const media = approved ? this.#media(session, id) : undefined;
+    const now = Date.now();
+    const pace = row.pacing;
+    const paced =
+      !house ||
+      (pace !== undefined &&
+        Number.isSafeInteger(now) &&
+        now >= pace.next &&
+        now < pace.start + pace.duration);
+    const media = approved && paced ? this.#media(session, id) : undefined;
     const fill =
       media !== undefined &&
       (row.limit !== undefined
         ? orderId === undefined && row.impressions < row.limit
         : orderId !== undefined &&
           this.quotes.consume(actor.tenant, orderId, scope, requestId));
-    if (fill) row.impressions++;
+    if (fill) {
+      row.impressions++;
+      if (pace && row.limit !== undefined)
+        pace.next = now + Math.ceil(pace.duration / row.limit);
+    }
     this.#log(
       actor,
       row,
@@ -260,9 +286,11 @@ export class Moderation {
         ? "eligible"
         : !approved
           ? "approval, context or scope"
-          : !media
-            ? "asset"
-            : "coverage",
+          : !paced
+            ? "pacing"
+            : !media
+              ? "asset"
+              : "coverage",
       { requestId, orderId },
     );
     if (!fill || !media) return { fill: false, house };
