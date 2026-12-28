@@ -139,3 +139,43 @@ test("offline synthesis protects both regional templates", (ctx) => {
     }
   }
 });
+
+test("one monthly account limit covers both regions and global charges", (ctx) => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-budget-"));
+  ctx.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { stacks } = synthesize(dir);
+  const budgets = stacks.flatMap((s) =>
+    resources(s.template, "Budgets::Budget"),
+  );
+  assert.equal(budgets.length, 1);
+  const primary = stacks.find(
+    (s) => s.environment.region === "eu-central-1",
+  ).template;
+  assert.deepEqual(primary.Parameters.MonthlyLimitUsd, {
+    Type: "Number",
+    MinValue: 0.01,
+  });
+  assert.deepEqual(primary.Parameters.BudgetEmail, {
+    Type: "String",
+    NoEcho: true,
+    AllowedPattern: "[^ @]+@[^ @]+[.][^ @]+",
+  });
+  assert.deepEqual(budgets[0].Properties, {
+    Budget: {
+      BudgetType: "COST",
+      TimeUnit: "MONTHLY",
+      BudgetLimit: { Amount: { Ref: "MonthlyLimitUsd" }, Unit: "USD" },
+    },
+    NotificationsWithSubscribers: [70, 90, 100].map((Threshold) => ({
+      Notification: {
+        NotificationType: "ACTUAL",
+        ComparisonOperator: "GREATER_THAN",
+        ThresholdType: "PERCENTAGE",
+        Threshold,
+      },
+      Subscribers: [
+        { SubscriptionType: "EMAIL", Address: { Ref: "BudgetEmail" } },
+      ],
+    })),
+  });
+});

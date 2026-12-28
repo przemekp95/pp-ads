@@ -33,14 +33,13 @@ function setup(t) {
   t.after(() => rmSync(dir, { recursive: true }));
   const resources = new CompanyResources(directory, dir, clock);
   function company(tenant) {
-    const { owner, enroll, mailbox } = CompanyDirectory.registrationFixture(
-      tenant,
-      directory,
-    );
+    const { owner, enroll, mailbox, reference } =
+      CompanyDirectory.registrationFixture(tenant, directory);
     const operator = enroll("staff", "operator").login();
     directory.confirmAddress(owner, mailbox.take().code);
+    const submitted = directory.submitProfile(owner, reference);
     for (const check of ["representative", "billing", "industry", "tax"])
-      directory.approve(operator, check, true);
+      directory.approve(operator, check, true, submitted);
     directory.acceptTerms(owner, "local-v1");
     resources.put(owner, "same", Buffer.from(tenant));
     const invite = (role = "campaign") => {

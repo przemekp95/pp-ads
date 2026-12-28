@@ -5,6 +5,7 @@ import {
   RemovalPolicy,
   DefaultStackSynthesizer,
   aws_ecs as ecs,
+  aws_budgets as budgets,
   aws_ec2 as ec2,
   aws_s3 as s3,
   aws_rds as rds,
@@ -95,6 +96,34 @@ function regional(app, region) {
       generateBootstrapVersionRule: false,
     }),
   });
+  // One unfiltered budget for a dedicated account, including global charges.
+  if (region === "eu-central-1") {
+    const amount = new CfnParameter(stack, "MonthlyLimitUsd", {
+      type: "Number",
+      minValue: 0.01,
+    }).valueAsNumber;
+    const address = new CfnParameter(stack, "BudgetEmail", {
+      type: "String",
+      noEcho: true,
+      allowedPattern: "[^ @]+@[^ @]+[.][^ @]+",
+    }).valueAsString;
+    new budgets.CfnBudget(stack, "AccountBudget", {
+      budget: {
+        budgetType: "COST",
+        timeUnit: "MONTHLY",
+        budgetLimit: { amount, unit: "USD" },
+      },
+      notificationsWithSubscribers: [70, 90, 100].map((threshold) => ({
+        notification: {
+          notificationType: "ACTUAL",
+          comparisonOperator: "GREATER_THAN",
+          thresholdType: "PERCENTAGE",
+          threshold,
+        },
+        subscribers: [{ subscriptionType: "EMAIL", address }],
+      })),
+    });
+  }
   const subnets = new CfnParameter(stack, "PrivateSubnets", {
     type: "List<AWS::EC2::Subnet::Id>",
   }).valueAsList;
