@@ -13,7 +13,7 @@ env -i PATH="$PATH" HOME=/nonexistent node --test synth.test.mjs
 env -i PATH="$PATH" HOME=/nonexistent node synth.mjs
 ```
 
-Powstają ignorowane pliki `cdk.out/PP-eu-central-1.template.json` i `cdk.out/PP-eu-west-1.template.json`. Frankfurt ma 22 zasoby, a Irlandia 21. [Budżet i scenariusze kosztów](cost-sensitivity.md) obejmują oba regiony. Walidacja domyślnych reguł CDK traktuje ostrzeżenia jako błędy. Testy korzystają z odrębnego katalogu tymczasowego. Kontrola celowo uszkadza kopie w pamięci, wyłączając blokadę polityki publicznej oraz dodając anonimowy odczyt. Oba warianty muszą zostać odrzucone w każdym regionie.
+Powstają ignorowane pliki `cdk.out/PP-eu-central-1.template.json` i `cdk.out/PP-eu-west-1.template.json`. Frankfurt ma 28 zasobów, a Irlandia 27. Uwzględniono [prywatny origin i kolejki](cdk-origin.md). [Budżet i scenariusze kosztów](cost-sensitivity.md) obejmują oba regiony. Walidacja domyślnych reguł CDK traktuje ostrzeżenia jako błędy. Testy korzystają z odrębnego katalogu tymczasowego. Kontrola celowo uszkadza kopie w pamięci, wyłączając blokadę polityki publicznej oraz dodając anonimowy odczyt. Oba warianty muszą zostać odrzucone w każdym regionie.
 
 ## Założenia do weryfikacji
 

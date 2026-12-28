@@ -12,7 +12,13 @@ type Grant = {
   avod: boolean;
   origin: string;
 };
+type Rotation = {
+  verify(digest: string): Promise<void>;
+  read(digest: string, file: string): Promise<Buffer>;
+  key(digest: string, kid: string): Promise<{ kid: string; key: string }>;
+};
 type Session = {
+  rightsId: string;
   title: string;
   release: string;
   digest: string;
@@ -35,6 +41,7 @@ export class VodEdge {
       requestedKid: string,
     ) => Promise<{ kid: string; key: string }>,
     private readonly now = Date.now,
+    private readonly rotation?: Rotation,
   ) {}
   private valid(
     title: string,
@@ -43,7 +50,8 @@ export class VodEdge {
     const now = this.now();
     requireAccess(
       grant &&
-        grant.rightsId === `pp/${title}/eme` &&
+        (grant.rightsId === `pp/${title}/eme` ||
+          (this.rotation && grant.rightsId === `pp/${title}/eme-rotate`)) &&
         grant.origin === "synthetic" &&
         grant.device === "web" &&
         grant.mode === "vod" &&
@@ -53,15 +61,24 @@ export class VodEdge {
         now < grant.until,
     );
   }
+  private source(rightsId: string) {
+    if (!rightsId.endsWith("/eme-rotate"))
+      return { read: this.read, key: this.key };
+    requireAccess(this.rotation);
+    return this.rotation;
+  }
   private sign(id: string, s: Session) {
     return createHmac("sha256", this.secret)
-      .update(JSON.stringify([id, s.title, s.release, s.digest, s.nonce]))
+      .update(
+        JSON.stringify([id, s.title, s.rightsId, s.release, s.digest, s.nonce]),
+      )
       .digest("hex");
   }
   private issue(id: string, title: string, g: Grant) {
     const expires = Math.min(this.now() + 120000, g.until);
     const session = {
       title,
+      rightsId: g.rightsId,
       release: g.release,
       digest: g.digest,
       expires,
@@ -76,6 +93,17 @@ export class VodEdge {
     );
     const grant = await this.release(title);
     this.valid(title, grant);
+    if (grant.rightsId.endsWith("/eme-rotate")) {
+      await this.rotation?.verify(grant.digest);
+      const current = await this.release(title);
+      this.valid(title, current);
+      requireAccess(
+        current.rightsId === grant.rightsId &&
+          current.release === grant.release &&
+          current.digest === grant.digest &&
+          current.until === grant.until,
+      );
+    }
     for (const [id, s] of this.sessions)
       if (this.now() >= s.expires) this.sessions.delete(id);
     // Single development household shared by both local devices.
@@ -98,13 +126,18 @@ export class VodEdge {
     this.valid(s.title, grant);
     requireAccess(
       this.authenticate(id, token) === s &&
+        grant.rightsId === s.rightsId &&
         grant.release === s.release &&
         grant.digest === s.digest,
     );
     return grant;
   }
   async renew(id: string, token: string) {
-    const g = await this.check(id, token);
+    let g = await this.check(id, token);
+    if (g.rightsId.endsWith("/eme-rotate")) {
+      await this.rotation?.verify(g.digest);
+      g = await this.check(id, token);
+    }
     const s = this.authenticate(id, token);
     s.expires = Math.min(this.now() + 120000, g.until);
     return { id, token, expires: s.expires };
@@ -117,12 +150,12 @@ export class VodEdge {
     requireAccess(
       /^(manifest\.mpd|init-\d+\.mp4|seg-\d+-\d+\.m4s)$/.test(file),
     );
-    const { digest } = this.authenticate(id, token);
-    const cacheKey = digest + "/" + file;
+    const { digest, rightsId } = this.authenticate(id, token);
+    const cacheKey = `${rightsId}/${digest}/${file}`;
     let data = this.cache.get(cacheKey);
     if (!data) {
       await this.check(id, token);
-      data = await this.read(digest, file);
+      data = await this.source(rightsId).read(digest, file);
       await this.check(id, token);
       if (data.length <= 2 * 1024 * 1024) {
         if (this.cache.size >= 32)
@@ -133,7 +166,7 @@ export class VodEdge {
     return data;
   }
   async license(id: string, token: string, kids: unknown) {
-    const { digest } = await this.check(id, token);
+    const { digest, rightsId } = await this.check(id, token);
     requireAccess(Array.isArray(kids) && kids.length === 1);
     // Canonical base64url for a single 16-byte Clear Key identifier.
     const requested = kids[0];
@@ -141,7 +174,7 @@ export class VodEdge {
       typeof requested === "string" &&
         /^[A-Za-z0-9_-]{21}[AQgw]$/.test(requested),
     );
-    const { kid, key } = await this.key(digest, requested);
+    const { kid, key } = await this.source(rightsId).key(digest, requested);
     const encoded = Buffer.from(kid, "hex").toString("base64url");
     requireAccess(
       /^[a-f0-9]{32}$/.test(kid) &&

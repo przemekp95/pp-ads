@@ -25,6 +25,7 @@ Publikacja wymaga materiału syntetycznego, zgód technicznych, prawnych i redak
 | Profil praw                                 | Decyzja                                                                                                                                                                                                     |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pp/<tytuł>/eme`                            | Wymagana sprawdzona paczka szyfrowana. Edge sprawdza profil przy otwarciu, odnowieniu, wydaniu licencji i każdym odczycie, także z pamięci podręcznej. Bez dostępu do źródłowego wideo przez `media/asset`. |
+| `pp/<tytuł>/eme-rotate`                     | Dwa okresy Clear Key dla lokalnego źródła 8 s. Wymaga obu paczek i ponownej walidacji przy otwarciu oraz odnowieniu. Brak dostępu do pliku źródłowego.                                                      |
 | `pp/<tytuł>/license`                        | Starszy syntetyczny przykład redakcyjny. Dostęp do jawnego wideo przez `media/asset` wymaga klucza publikacji. Nie trafia do odtwarzacza chronionego.                                                       |
 | Inny profil lub źródło inne niż syntetyczne | Odmowa publikacji i dostępu do materiału.                                                                                                                                                                   |
 
@@ -59,15 +60,31 @@ W profilu testowym Shaka opcja `--clear_lead=0` wymusza szyfrowanie od pierwszeg
 
 ## Zmiana klucza podczas odtwarzania
 
+Wariant opcjonalny dla procesu lokalnego (`PP_PROFILE=local`, bez `PP_BIND_POD=1`). Dla przyjętego syntetycznego źródła VP9 24 kl./s o długości dokładnie 8 s administrator wywołuje `POST /api/v1/media/abr` z identyfikatorem ingestu w polu `id` i `rotation: true`. Zlecenie przygotowuje zwykłą paczkę oraz dwa dodatkowe okresy ze źródła o tym samym skrócie SHA-256. Każdy okres ma osobną przestrzeń ścieżek i losową parę KID oraz klucz. Ponowienie zachowuje już przygotowane klucze.
+
+W wersji redakcyjnej wybierz `pp/<tytuł>/eme-rotate` zarówno w `rights.id`, jak i w `bundle.rights`. Publikacja po standardowych zgodach weryfikuje sumy i odrębność kluczy. Brak drugiej paczki blokuje wydanie. Profil `eme` nadal korzysta z jednego klucza. Zmiana profilu unieważnia dotychczasową sesję. Pamięć podręczna rozróżnia profile. Serwer po odczycie z dysku sprawdza sumę wydawanego pliku rotowanego. Otwarcie i odnowienie ponownie sprawdzają obie paczki i prawa. Koszt tych kontroli rośnie z rozmiarem materiału.
+
 Przygotuj zależności jak do próby awarii licencji. Wykonaj
 
 ```sh
 SHAKA_PACKAGER="$PWD/.local/packager" node --import tsx tests/vod-browser.mjs --rotation
 ```
 
-Tryb tworzy jeden syntetyczny film 8 s. Shaka szyfruje dwie kolejne części osobnymi losowymi kluczami od pierwszego segmentu. Adapter testowy składa jeden statyczny manifest DASH z okresami 0–4 i 4–8 s. Dozwolone identyfikatory kluczy wynikają z przygotowanych paczek tego wydania. Edge przyjmuje pojedynczy identyfikator Clear Key, wybiera klucz w obrębie wydania i weryfikuje identyfikator odpowiedzi oraz aktualne uprawnienia przed wysłaniem licencji.
+Tryb tworzy jeden syntetyczny film 8 s. Shaka szyfruje dwie kolejne części osobnymi losowymi kluczami od pierwszego segmentu. Moduł `vod-rotation.ts` składa jeden statyczny manifest DASH z okresami 0–4 i 4–8 s. Dozwolone identyfikatory kluczy wynikają z przygotowanych paczek tego wydania. Edge przyjmuje pojedynczy identyfikator Clear Key, wybiera klucz w obrębie wydania i weryfikuje identyfikator odpowiedzi oraz aktualne uprawnienia przed wysłaniem licencji.
 
 - Pierwszy kontekst Chromium odtwarza materiał w jednej sesji. Adapter wstrzymuje obsługę drugiego żądania licencji do prezentacji klatki po 2 s, odnawia sesję i wydaje licencję. Wymagana jest prezentacja klatki po 5 s oraz zamknięcie sesji po powrocie do katalogu.
-- Drugi kontekst korzysta z tego samego wydania i ciepłej pamięci podręcznej. Przed drugą licencją adapter wycofuje prawa. Sprawdza odmowę odnowienia, otwarcia nowej sesji, dostępu do manifestu i pierwszego segmentu oraz wydania obu licencji. Odtwarzacz ma pokazać błąd i zamknąć sesję bez klatki z drugiego okresu. Łącznie obie próby czytają manifest i pierwszy segment z magazynu po jednym razie.
+- Drugi kontekst korzysta z tego samego wydania i ciepłej pamięci podręcznej. Przed drugą licencją adapter wycofuje prawa. Sprawdza odmowę odnowienia, otwarcia nowej sesji, dostępu do manifestu i pierwszego segmentu oraz wydania obu licencji. Odtwarzacz ma pokazać błąd i zamknąć sesję bez klatki z drugiego okresu. Łącznie obie próby wykazują po jednym chybieniu pamięci podręcznej Edge dla manifestu i pierwszego segmentu. Kontrola integralności wykonuje dodatkowe odczyty.
 
-Próba obejmuje RxPlayer, Chromium EME, Clear Key i lokalny VodEdge. Routing Playwright zastępuje transport HTTP oraz stan publikacji i historii. Odnowienie wywołuje adapter, bez oczekiwania na minutowy zegar odtwarzacza. Montaż wielu okresów i wybór klucza z dwóch paczek dotyczą tylko tej próby. Standardowa ścieżka publikacji nadal używa jednego klucza na materiał. Test nie potwierdza komercyjnego DRM, SPEKE ani odebrania już wydanego klucza.
+Próba obejmuje RxPlayer, Chromium EME, Clear Key i lokalny VodEdge. Routing Playwright zastępuje transport HTTP oraz stan publikacji i historii. Odnowienie wywołuje adapter, bez oczekiwania na minutowy zegar odtwarzacza. Próba korzysta z kolejki ABR, walidatora publikacji i kodu wydającego oba okresy. Sprawdza odmowę przy braku paczek, uszkodzeniu inicjalizacji i żądaniu KID z wersji jednokluczowej. Nie uruchamia Oracle ani kontrolerów HTTP. Oczekiwanie do 2 s jest własnością próby. Serwer nie blokuje wcześniejszego pobrania drugiej licencji przez uprawnionego klienta. Test nie potwierdza komercyjnego DRM, SPEKE ani odebrania już wydanego klucza.
+
+## Kontrolery HTTP i jednorazowa baza
+
+Po sprawdzeniu zasad współbieżności Oracle i zapewnieniu zasobów dla współdzielonej rezerwacji wykonaj z katalogu repozytorium
+
+```sh
+SHAKA_PACKAGER="$PWD/.local/packager" node --import tsx tests/vod-rotation-oracle.mjs
+```
+
+Scenariusz tworzy własny syntetyczny film i okładkę w katalogu tymczasowym. Używa serwera Stream na pętli lokalnej oraz puli jednorazowego Oracle Free podłączonej w miejsce puli mediów. Przechodzi przez ingest, ABR i trzy zgody. Przy zwykłej paczce próba publikacji profilu rotowanego ma zwrócić 409. Edytor nie może uruchomić pakowania. Po przygotowaniu obu okresów przez administratora test wymaga publikacji, pozycji w katalogu, odmowy wydania źródła, odnowienia i obu licencji oddzielnie. Po wycofaniu sprawdza odmowy nowej sesji, odnowienia, odczytów z pamięci podręcznej i obu licencji. Nie uruchamia odtwarzacza. Obraz i zachowanie EME sprawdza osobna próba Chromium.
+
+W lokalnej próbie na bazie `b35f122` z profilem rotowanym serwer zwrócił 409 dla pakietu bez wymaganych okresów. Po przygotowaniu obu okresów publikacja, odnowienie i wydanie obu kluczy przeszły. Po wycofaniu wszystkie badane odczyty zostały odrzucone. To lokalny profil Clear Key bez potwierdzenia licencji komercyjnego DRM.

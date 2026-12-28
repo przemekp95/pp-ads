@@ -2,7 +2,7 @@
 
 ## Zakres lokalny
 
-Zakładamy jedno wydzielone konto testowe dla Frankfurtu i Irlandii. W [szablonie CDK](../infra/cdk/stack.mjs) Frankfurt definiuje jeden miesięczny budżet kosztów całego konta, bez filtra regionu. Obejmuje to również pozycje globalne. Frankfurt ma 22 zasoby, Irlandia 21. Taki układ wymaga ponownego projektu przy odrębnych kontach, współdzielonym koncie lub niezależnym uruchomieniu Irlandii.
+Zakładamy jedno wydzielone konto testowe dla Frankfurtu i Irlandii. W [szablonie CDK](../infra/cdk/stack.mjs) Frankfurt definiuje jeden miesięczny budżet kosztów całego konta, bez filtra regionu. Obejmuje to również pozycje globalne. Frankfurt ma 28 zasobów, Irlandia 27. Taki układ wymaga ponownego projektu przy odrębnych kontach, współdzielonym koncie lub niezależnym uruchomieniu Irlandii.
 
 Wymagane parametry to zatwierdzony limit w USD (`MonthlyLimitUsd`, minimum techniczne 0,01) oraz adres odbiorcy (`BudgetEmail`, NoEcho). Oba pozostają bez wartości domyślnej. Powiadomienia dotyczą kosztu rzeczywistego po przekroczeniu 70%, 90% i 100% limitu. Równość z progiem nie wystarcza. Alarm nie zatrzymuje wydatków. Usunięcie stosu we Frankfurcie usuwa również definicję budżetu.
 

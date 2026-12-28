@@ -38,18 +38,26 @@ export async function publish(c: db.Connection, input: Grant) {
     !revision ||
     revision.data.tracks.length ||
     revision.data.source.origin !== "synthetic" ||
-    ![`pp/${title}/eme`, `pp/${title}/license`].includes(
-      revision.data.rights.id,
-    ) ||
+    ![
+      `pp/${title}/eme`,
+      `pp/${title}/eme-rotate`,
+      `pp/${title}/license`,
+    ].includes(revision.data.rights.id) ||
     input.territory !== "PL" ||
     input.device !== "web" ||
     input.mode !== "vod" ||
     !input.avod
   )
     throw new ForbiddenException();
-  if (revision.data.rights.id === `pp/${title}/eme`) {
+  const rotate = revision.data.rights.id === `pp/${title}/eme-rotate`;
+  if (
+    rotate &&
+    (process.env.PP_PROFILE !== "local" || process.env.PP_BIND_POD === "1")
+  )
+    throw new ForbiddenException();
+  if (rotate || revision.data.rights.id === `pp/${title}/eme`) {
     try {
-      await validatePublication(digest, true);
+      await validatePublication(digest, true, rotate);
     } catch {
       throw new ConflictException("ABR_REQUIRED");
     }
@@ -98,7 +106,7 @@ const live = ` from media_release p
  and g.device='web' and g.play_mode='vod' and g.avod=1
  and json_value(r.payload,'$.source.origin')='synthetic'
  and json_value(r.payload,'$.rights.territory')='PL'
- and json_value(r.payload,'$.rights.id') in ('pp/'||p.title_id||'/license','pp/'||p.title_id||'/eme')
+ and json_value(r.payload,'$.rights.id') in ('pp/'||p.title_id||'/license','pp/'||p.title_id||'/eme','pp/'||p.title_id||'/eme-rotate')
  and json_value(r.payload,'$.rights.from')<=:today and json_value(r.payload,'$.rights.until')>:today`;
 const today = () => new Date().toISOString().slice(0, 10);
 @Controller("api/v1/media")

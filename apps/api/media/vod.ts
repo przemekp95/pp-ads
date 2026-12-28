@@ -1,3 +1,4 @@
+import { rotation } from "./vod-rotation.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import {
@@ -24,7 +25,7 @@ const eligible = ` from media_release p
  join media_copy b on b.publisher_id=p.publisher_id and b.title_id=p.title_id and b.revision_no=p.revision_no
  where p.publisher_id='pp' and g.tech_ok=1 and g.legal_ok=1 and g.editor_ok=1
  and b.digest=json_value(r.payload,'$.source.sha256') and json_value(r.payload,'$.source.origin')='synthetic'
- and json_value(r.payload,'$.rights.id')='pp/'||p.title_id||'/eme'
+ and json_value(r.payload,'$.rights.id') in ('pp/'||p.title_id||'/eme','pp/'||p.title_id||'/eme-rotate')
  and g.device='web' and g.play_mode='vod' and g.avod=1 and json_value(r.payload,'$.rights.territory')='PL'
  and json_value(r.payload,'$.rights.from')<=:today and json_value(r.payload,'$.rights.until')>:today`;
 function local() {
@@ -112,7 +113,13 @@ function issue(
 
 @Controller("api/v1/vod")
 export class VodController {
-  private readonly edge = new VodEdge(release, readEncrypted, readKey);
+  private readonly edge = new VodEdge(
+    release,
+    readEncrypted,
+    readKey,
+    Date.now,
+    rotation,
+  );
   @Post("catalog") list(@Body() filter: Filter) {
     const today = local();
     return mediaTx((c) => catalog(c, filter ?? {}, today));
