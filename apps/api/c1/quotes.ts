@@ -82,6 +82,10 @@ export class Quotes {
     private readonly directory: CompanyDirectory,
     private readonly now: () => number,
     private readonly taxBps: number,
+    private readonly gate?: {
+      canCharge(): boolean;
+      summary?(id: string): Promise<{ credit: number }>;
+    },
   ) {
     ensure(Number.isInteger(taxBps) && taxBps >= 0 && taxBps <= 10000);
   }
@@ -177,6 +181,7 @@ export class Quotes {
       );
       return prior;
     }
+    ensure(this.gate === undefined || this.gate.canCharge() === true);
     const acceptedAt = this.#time();
     ensure(
       !this.#accepted.has(quoteId) &&
@@ -206,6 +211,14 @@ export class Quotes {
   order(session: Session, id: string): Order {
     return this.#owned(this.directory.authorize(session, "read").tenant, id);
   }
+  payable(session: Session, id: string): Order {
+    const order = this.#owned(
+      this.directory.authorize(session, "finance").tenant,
+      id,
+    );
+    ensure(this.#active(order));
+    return order;
+  }
   #active(order: Order) {
     const ms = this.#time();
     return (
@@ -214,8 +227,20 @@ export class Quotes {
       ms < order.endsAt
     );
   }
+  // Only immutable credit is cached. Rechecking must never replenish usage.
+  async confirm(session: Session, id: string) {
+    const { tenant } = this.directory.authorize(session, "campaign");
+    const order = this.#owned(tenant, id);
+    ensure(this.gate?.summary);
+    const { credit } = await this.gate.summary(id);
+    ensure(this.directory.authorize(session, "campaign").tenant === tenant);
+    if (credit !== order.quote.gross || !this.#active(order)) return false;
+    if (!this.#coverage.has(id)) this.#coverage.set(id, new Set());
+    return true;
+  }
   // No payment, balance transfer or renewal. Replaying a grant preserves usage.
   cover(session: Session, id: string, gross: number): void {
+    ensure(!this.gate);
     const { tenant } = this.directory.authorize(session, "operator");
     const order = this.#owned(tenant, id);
     ensure(gross === order.quote.gross && this.#active(order));
