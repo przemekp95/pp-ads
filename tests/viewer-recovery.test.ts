@@ -279,23 +279,35 @@ test("shared withdrawal blocks stale GET, delayed metadata, queued save and anot
   const stale = new Promise<Response>((resolve) => {
     resolveStale = resolve;
   });
+  let deny!: (value: Response) => void;
+  const lateDenial = new Promise<Response>((resolve) => {
+    deny = resolve;
+  });
+  let attempts = 0;
   const writes: string[] = [];
   const progress = () =>
     Response.json({ revision: 2, positionMs: 15000, canWithdraw: true });
   t.mock.method(globalThis, "fetch", async (url: string, opts: RequestInit) => {
+    if (url.endsWith("/denied")) return lateDenial;
     if (url.endsWith("/privacy/withdraw"))
-      return Response.json({ withdrawn: true });
+      return ++attempts === 1
+        ? new Response(null, { status: 503 })
+        : Response.json({ withdrawn: true });
     if (opts.body) writes.push(String(opts.body));
     if (url.endsWith("/late")) return stale;
     return progress();
   });
-  function start(title: string, readyState = 1) {
+  function start(
+    title: string,
+    readyState = 1,
+    available?: (value: boolean) => void,
+  ) {
     const video = Object.assign(new EventTarget(), {
       currentTime: 0,
       readyState,
       duration: 90,
     }) as HTMLVideoElement;
-    const h = trackHistory(video, title);
+    const h = trackHistory(video, title, undefined, available);
     return { video, ...h };
   }
   const first = start("first"),
@@ -306,7 +318,19 @@ test("shared withdrawal blocks stale GET, delayed metadata, queued save and anot
   assert.equal(queued.video.currentTime, 15);
   assert.equal(ids.length, 1);
   queued.video.dispatchEvent(new Event("pause"));
-  await first.withdraw();
+  const retry: boolean[] = [];
+  const other = start("denied", 1, (v) => retry.push(v));
+  await assert.rejects(first.withdraw());
+  deny(new Response(null, { status: 403 }));
+  await other.ready;
+  assert.deepEqual([...store.values()], ["pending"]);
+  assert.equal(retry.at(-1), true);
+  const reopened = start("reopened", 1, (v) => retry.push(v));
+  await reopened.ready;
+  assert.equal(retry.at(-1), true);
+  await reopened.withdraw();
+  assert.equal(retry.at(-1), false);
+  assert.equal(attempts, 2);
   resolveStale(progress());
   await delayed.ready;
   metadata.video.dispatchEvent(new Event("loadedmetadata"));

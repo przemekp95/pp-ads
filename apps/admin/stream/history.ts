@@ -80,10 +80,10 @@ export function trackHistory(
         : {}),
     });
     if (response.status === 403) {
-      mark("withdrawn");
+      // A denied read does not acknowledge the database purge.
+      if (!sharedWithdrawal()) mark("withdrawn");
       withdrawn = true;
-      forgetDevice();
-      available?.(false);
+      blocked();
     }
     if (!response.ok) throw Error("Historia niedostępna");
     if (blocked()) throw Error("Historia wyłączona");
