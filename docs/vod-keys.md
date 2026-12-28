@@ -56,3 +56,18 @@ Test sprawdza dekodowanie audio w Chromium oraz maksymalne przesunięcie począt
 Shaka z szablonem segmentów wymaga opcji `--generate_static_live_mpd` dla VOD. Dynamiczny manifest powodował start 24-sekundowego filmu w 14. sekundzie. Nowe paczki muszą mieć manifest statyczny. Odczyt dynamicznego manifestu z dysku kończy się błędem `VOD_STATIC` przed zapisaniem go w pamięci podręcznej. Ta sama kontrola blokuje ponowną publikację starej paczki. Nie nadpisuj istniejących wydań ani kluczy. Do próby użyj nowego syntetycznego źródła w odizolowanym katalogu.
 
 W profilu testowym Shaka opcja `--clear_lead=0` wymusza szyfrowanie od pierwszego segmentu. Domyślne 5 s pozostawiało początek filmu dostępny przed wydaniem licencji. Kontrola paczki i odczyt segmentu wymagają w każdym fragmencie danych szyfrowania `senc` dla liczby próbek wskazanej w `trun`. Jest to kontrola struktury dla jednego fragmentu i jednej ścieżki na segment w tym profilu, a nie pełny walidator CENC. Test awarii opóźnia odpowiedź 503 o 500 ms, żeby odtwarzacz miał czas przetworzyć pobrane segmenty.
+
+## Zmiana klucza podczas odtwarzania
+
+Przygotuj zależności jak do próby awarii licencji. Wykonaj
+
+```sh
+SHAKA_PACKAGER="$PWD/.local/packager" node --import tsx tests/vod-browser.mjs --rotation
+```
+
+Tryb tworzy jeden syntetyczny film 8 s. Shaka szyfruje dwie kolejne części osobnymi losowymi kluczami od pierwszego segmentu. Adapter testowy składa jeden statyczny manifest DASH z okresami 0–4 i 4–8 s. Dozwolone identyfikatory kluczy wynikają z przygotowanych paczek tego wydania. Edge przyjmuje pojedynczy identyfikator Clear Key, wybiera klucz w obrębie wydania i weryfikuje identyfikator odpowiedzi oraz aktualne uprawnienia przed wysłaniem licencji.
+
+- Pierwszy kontekst Chromium odtwarza materiał w jednej sesji. Adapter wstrzymuje obsługę drugiego żądania licencji do prezentacji klatki po 2 s, odnawia sesję i wydaje licencję. Wymagana jest prezentacja klatki po 5 s oraz zamknięcie sesji po powrocie do katalogu.
+- Drugi kontekst korzysta z tego samego wydania i ciepłej pamięci podręcznej. Przed drugą licencją adapter wycofuje prawa. Sprawdza odmowę odnowienia, otwarcia nowej sesji, dostępu do manifestu i pierwszego segmentu oraz wydania obu licencji. Odtwarzacz ma pokazać błąd i zamknąć sesję bez klatki z drugiego okresu. Łącznie obie próby czytają manifest i pierwszy segment z magazynu po jednym razie.
+
+Próba obejmuje RxPlayer, Chromium EME, Clear Key i lokalny VodEdge. Routing Playwright zastępuje transport HTTP oraz stan publikacji i historii. Odnowienie wywołuje adapter, bez oczekiwania na minutowy zegar odtwarzacza. Montaż wielu okresów i wybór klucza z dwóch paczek dotyczą tylko tej próby. Standardowa ścieżka publikacji nadal używa jednego klucza na materiał. Test nie potwierdza komercyjnego DRM, SPEKE ani odebrania już wydanego klucza.

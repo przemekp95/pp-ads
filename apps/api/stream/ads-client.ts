@@ -1,3 +1,4 @@
+import { resumes } from "./ssai-resume.js";
 import { traceHeaders } from "../../../packages/contracts/telemetry.js";
 import {
   Body,
@@ -32,6 +33,7 @@ export class AdClient {
     return this.forward("/media", body, response);
   }
   @Post("confirm") confirm(@Body() body: unknown, @Res() response: Response) {
+    resumes.observe(body);
     return this.forward("/confirm", body, response);
   }
   @Post("complete") complete(@Body() body: unknown, @Res() response: Response) {

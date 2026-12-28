@@ -4,25 +4,27 @@
 
 ## Wersja i odtworzenie
 
-Baza `7ba6c2a33ef00c478449bec528c87ccfbfa9e0b4`, gałąź `test/access82` ze zmianami poniżej, Linux x86_64, Node 24.22.3, npm 11.19.1. Po instalacji zależności wykonaj w katalogu repozytorium następujące polecenia.
+Baza `f3b8123bf34f4f609602586fd0c90d24d2e2a0a5`, gałąź `test/accept141` ze zmianami poniżej, Linux x86_64, Node 24.22.3, npm 11.19.1. Po instalacji zależności wykonaj w katalogu repozytorium następujące polecenia.
 
 ```sh
 node --import tsx --test tests/c1-*.test.ts tests/federation.test.ts tests/okta-local.test.ts
+node --import tsx --test tests/c2-checkout.test.ts tests/c3-claims.test.ts
 ./.codex/check quick
 ```
 
-W lokalnej próbie przeszło 51 testów łącznie z podtestami. Szybka kontrola przeszła z ostrzeżeniami lint. Próba używa syntetycznych danych, tymczasowych plików i serwera kluczy JWKS na pętli zwrotnej. Sterownik Oracle w teście kontroli transakcji był zastąpiony atrapą. Nie uruchamiano Oracle, CI, przeglądarki ani rzeczywistego IdP.
+W lokalnej próbie przeszło 56 testów C1 i federacji łącznie z podtestami oraz 13 testów płatności i roszczeń. Szybka kontrola przeszła z ostrzeżeniami lint. Próba używa syntetycznych danych, tymczasowych plików i serwera kluczy JWKS na pętli zwrotnej. Sterownik Oracle w teście kontroli transakcji był zastąpiony atrapą. Nie uruchamiano Oracle, CI, przeglądarki ani rzeczywistego IdP.
 
 | Plik względem bazy | SHA-256 |
 | --- | --- |
-| [Katalog](../apps/api/c1/company.ts) | `3c08a06d1815e2b9223641e3430dbed7600811b708d9447fb62f0e0c0ee30ef1` |
-| [Testy członkostwa](../tests/c1-company.test.ts) | `f891ff3157608e377c7e4746e50b36530f738c2eed4756c57ccca8598730afb2` |
+| [Katalog](../apps/api/c1/company.ts) | `e5a0f0d4419b0e1c378c129f80972b30a18e0677766ee18bf214163a9d8709c0` |
+| [Składniki logowania PP](../apps/api/c1/staff.ts) | `7e5647f3b3543957dd8e17a60916f380a1d923bf76fe35ffe63fa59cc9796df3` |
+| [Testy członkostwa](../tests/c1-company.test.ts) | `6ce0985f40a16cc828ad02966b2340f31d0ce5dc7b4dc424e20269c6591ef5bf` |
 | [Testy zasobów](../tests/c1-resources.test.ts) | `5e9d31a8d71b18bc5f4b7e25cfcf61d83e8f2970fed4c702614480731d97cff4` |
 | [Kontrakt OIDC](../tests/okta-local.test.ts) | `e1e5e276c4294e71b120fa1ea41d62ef54405bd5a0e239c977adaac35629041b` |
 
 ## Macierz ról C1
 
-Każda rola ma `read` w obrębie swojej firmy. Tabela zawiera komplet pozostałych uprawnień z [permissions](../apps/api/c1/company.ts#L26). Identyczna nazwa użytkownika w drugiej firmie nie daje tam dostępu. Przy każdej operacji [authorize](../apps/api/c1/company.ts#L154) wymaga oryginalnego obiektu aktywnej sesji i zgodności z aktualnym członkostwem.
+Każda rola ma `read` w obrębie swojej firmy. Tabela zawiera komplet pozostałych uprawnień z [permissions](../apps/api/c1/company.ts#L28). Identyczna nazwa użytkownika w drugiej firmie nie daje tam dostępu. Przy każdej operacji [authorize](../apps/api/c1/company.ts#L155) wymaga oryginalnego obiektu aktywnej sesji i zgodności z aktualnym członkostwem.
 
 | Rola | Pozostałe uprawnienia | Warunek MFA w symulacji |
 | --- | --- | --- |
@@ -34,14 +36,22 @@ Każda rola ma `read` w obrębie swojej firmy. Tabela zawiera komplet pozostały
 | Obsługa zwrotów PP | refund | Tak |
 | Operator PP | operator | Tak |
 
-Właściciel zarządza pracownikami oraz czyta historię swojej firmy. Nie przyznaje ani nie usuwa ról PP. Zaufany kod testu symuluje ich odwołanie. Wymóg MFA sprawdza dokładnie wartość logiczną przy nadaniu i ponownym logowaniu PP. Nie wykonuje wyzwania drugiego składnika. Funkcje przygotowania danych, w tym `signIn` i `revokeStaff`, pozostają wyłącznie w zaufanej części próby. Nie wolno ich wystawiać jako operacji HTTP ani stosować roli podanej przez klienta jako dowodu tożsamości.
+Właściciel zarządza pracownikami oraz czyta historię swojej firmy. Nie przyznaje ani nie usuwa ról PP. Katalog przy utworzeniu firmy wydaje zaufanemu sterownikowi próby lokalny mechanizm nadawania i odwoływania ról PP.
 
-[Gotowość](../apps/api/c1/company.ts#L145) wymaga potwierdzenia adresu, reprezentanta, danych fakturowych, branży, modelu podatkowego i bieżącej wersji regulaminu. Każdy brak blokuje [wycenę](../apps/api/c1/quotes.ts#L121). Test sprawdza też odmowę akceptacji wcześniejszej oferty po cofnięciu zatwierdzenia lub zmianie regulaminu. Właściciel i operator mogą dokończyć weryfikację. Samo uprawnienie do odczytu nie wystarcza do pobrania [zasobów](c1-resources.md) firmy bez gotowości.
+## Potwierdzenie adresu i drugi składnik
+
+Rejestracja zakłada firmę oczekującą na weryfikację. Izolowana skrzynka testowa otrzymuje kod dla właściciela pod adresem w domenie `.invalid`. Kod działa raz, przez 10 minut. Ponowna wysyłka unieważnia poprzedni kod. Sesja właściciela bez kodu, kod drugiej firmy i kod po terminie nie wystarczają. Nie wysyłano poczty.
+
+Każde otwarcie sesji operatora, moderatora i obsługi zwrotów wymaga losowego sekretu testowego o długości 256 bitów oraz podpisu Ed25519 wykonanego kluczem danego członkostwa. Biblioteka `node:crypto` weryfikuje podpis nowego losowego wyzwania. Próba odpowiedzi zużywa wyzwanie, również po błędnym podpisie. Wyzwanie wygasa po 60 sekundach. Kolejna próba rozpoczęcia logowania zastępuje poprzednią. Cofnięcie roli blokuje oczekujące logowanie i istniejące sesje. Test obejmuje również użycie klucza z innej firmy i odrzucenie flagi logicznej.
+
+Interfejs logowania `auth` udostępnia tylko `begin` i `finish`. Zaufany sterownik symuluje użytkownika i urządzenie w jednym procesie. Ma dostęp do obu składników oraz skrzynki. Funkcje przygotowania danych, podpisywania, logowania testowego i odwołania roli nie mogą trafić do interfejsu klienta. Próba nie potwierdza fizycznej separacji urządzenia, tożsamości reprezentanta ani integracji z rzeczywistym IdP. Weryfikator sekretu losowego nie służy do przechowywania haseł wybieranych przez ludzi.
+
+[Gotowość](../apps/api/c1/company.ts#L146) wymaga potwierdzenia adresu, reprezentanta, danych fakturowych, branży, modelu podatkowego i bieżącej wersji regulaminu. Każdy brak blokuje [wycenę](../apps/api/c1/quotes.ts#L121). Test sprawdza też odmowę akceptacji wcześniejszej oferty po cofnięciu zatwierdzenia lub zmianie regulaminu. Właściciel i operator mogą dokończyć weryfikację. Samo uprawnienie do odczytu nie wystarcza do pobrania [zasobów](c1-resources.md) firmy bez gotowości.
 
 ## Dowody i ograniczenia
 
-- [Historia zaproszeń](../tests/c1-company.test.ts#L256) obejmuje wystawienie zaproszenia do odczytu, odmowę dla niewłaściwej osoby, przyjęcie, odmowę finansów, usunięcie i odmowę odczytu. Próba anulowania przez drugą firmę nie ujawnia jej adresata. Historia jest ulotna. Decyzja o uprawnieniu nie dowodzi wykonania operacji. Nierozpoznanej sesji katalog nie przypisuje do firmy na podstawie danych klienta.
-- [Wylogowanie](../tests/c1-company.test.ts#L184) unieważnia wyłącznie wskazaną sesję. Powtórzenie nie tworzy drugiego wpisu. Usunięcie członkostwa unieważnia wszystkie jego sesje. Ponowne zaproszenie z niższą rolą ani odtworzenie [roli PP](../tests/c1-company.test.ts#L220) nie wskrzesza starego dostępu. C1 nie ma automatycznego limitu czasu sesji ani synchronizacji między procesami.
+- [Historia zaproszeń](../tests/c1-company.test.ts#L262) obejmuje wystawienie zaproszenia do odczytu, odmowę dla niewłaściwej osoby, przyjęcie, odmowę finansów, usunięcie i odmowę odczytu. Próba anulowania przez drugą firmę nie ujawnia jej adresata. Historia jest ulotna. Decyzja o uprawnieniu nie dowodzi wykonania operacji. Nierozpoznanej sesji katalog nie przypisuje do firmy na podstawie danych klienta.
+- [Wylogowanie](../tests/c1-company.test.ts#L190) unieważnia wyłącznie wskazaną sesję. Powtórzenie nie tworzy drugiego wpisu. Usunięcie członkostwa unieważnia wszystkie jego sesje. Ponowne zaproszenie z niższą rolą ani odtworzenie [roli PP](../tests/c1-company.test.ts#L226) nie wskrzesza starego dostępu. C1 nie ma automatycznego limitu czasu sesji ani synchronizacji między procesami.
 - [Test zasobów](../tests/c1-resources.test.ts#L159) odmawia dostępu do pamięci podręcznej i kolejki po wylogowaniu. Stary link nie działa po ponownym logowaniu. Obie firmy używają tego samego ID pliku, a zadanie drugiej firmy nadal zwraca jej własne dane.
 - [Test OIDC](okta-local.md) sprawdza podpis, role, syntetyczny sygnał MFA i jednorazowe logowanie. Zweryfikowany podmiot przyjmuje zaproszenie C1 tylko do odczytu mimo grupy `author`. Po wylogowaniu sesja nie działa. Po usunięciu członkostwa nie da się powtórzyć zużytego logowania ani zaproszenia. To nie sprawdza nowego tokenu od dostawcy dla usuniętego konta.
 - [Federacja Ads](federation.md) ma osobne role autora i recenzenta oraz odrębne mechanizmy sesji. Dla CAS i SAML [sesja aplikacji](../apps/api/ads/federation.ts#L119) jest sprawdzana w bazie. Dokumentacja wcześniejszej próby domyślnego OIDC wskazuje, że stary JWT działał po cofnięciu roli w Keycloak. Wyniku C1 nie można przenieść na już wydane JWT.
@@ -54,7 +64,7 @@ To techniczna ocena możliwych skutków. Właściciele są proponowanymi rolami 
 | --- | --- | --- |
 | Były użytkownik odczytuje dane lub składa zamówienie ze starą sesją | C1 ponownie sprawdza członkostwo. Dla OIDC trzeba wdrożyć sprawdzanie odwołania, ustalić granicę czasu i wykazać odmowę dla starego tokenu na każdej replice. | Architekt tożsamości |
 | Pracownik podmienia firmę, ID pliku lub link, żeby otrzymać cudze dane | Serwer wywodzi firmę z członkostwa i sprawdza sesję przy pobraniu oraz obsłudze zadania. Powtórzyć próbę przez docelowy interfejs, magazyn i bazę przy zmianie uprawnień w trakcie zapisu. | Backend |
-| Nieuprawniona osoba zatwierdza materiał, zmienia cenę albo uzyskuje obsługę zwrotów | Oddzielne role PP i odmowy bez sygnału MFA. Wymagany rzeczywisty test dodatkowego składnika i odwołania konta oraz ocena zakresu wspólnego odczytu. | Platforma i QA |
+| Nieuprawniona osoba zatwierdza materiał, zmienia cenę albo uzyskuje obsługę zwrotów | Oddzielne role PP i weryfikacja dwóch składników lokalnie. Wymagana próba z urządzeniem i odwołaniem konta u docelowego dostawcy oraz ocena zakresu wspólnego odczytu. | Platforma i QA |
 | Po awarii nie można odtworzyć odmów ani potwierdzić cofnięcia dostępu | Zapisy C1 są w pamięci. Potrzebny trwały, chroniony audyt także nierozpoznanych prób, bez zapisu tokenów i z potwierdzeniem odtworzenia. | SRE |
 | Konto techniczne lub dostęp awaryjny pozwala ominąć ograniczenia aplikacji | Rozdzielić role CI, API, pracownika mediów i administratora. Wymagane próby odmowy IAM oraz ślad czasowego nadania i cofnięcia dostępu. Nie wykonywano ich w tej próbie. | Architekt i SRE |
 

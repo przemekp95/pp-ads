@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Moderation, sampleCreative } from "../apps/api/c1/moderation.js";
@@ -8,20 +9,28 @@ const scope = {
   period: "day",
   targeting: "all",
 } as const;
+const sample = Buffer.from("synthetic unit test spot");
+const pin = createHash("sha256").update(sample).digest("hex");
 function fixture() {
+  const files = { read: () => sample };
   const company = companyFixture();
   let calls = 0;
-  const gate = new Moderation(company.directory, {
-    consume: (tenant, order, actual) => {
-      calls++;
-      return (
-        tenant === company.tenant &&
-        order === "order1" &&
-        JSON.stringify(actual) === JSON.stringify(scope)
-      );
+  const gate = new Moderation(
+    company.directory,
+    {
+      consume: (tenant, order, actual) => {
+        calls++;
+        return (
+          tenant === company.tenant &&
+          order === "order1" &&
+          JSON.stringify(actual) === JSON.stringify(scope)
+        );
+      },
     },
-  });
-  const creative = sampleCreative(scope);
+    files,
+    pin,
+  );
+  const creative = { ...sampleCreative(scope), spot: pin };
   const version = gate.submit(company.campaign, creative);
   const input = {
     id: creative.id,
@@ -31,7 +40,15 @@ function fixture() {
     requestId: "request1",
     orderId: "order1",
   };
-  return { ...company, gate, creative, version, input, calls: () => calls };
+  return {
+    ...company,
+    files,
+    gate,
+    creative,
+    version,
+    input,
+    calls: () => calls,
+  };
 }
 test("Only reviewed exact scope can consume synthetic coverage once", () => {
   const {
@@ -164,14 +181,14 @@ test("Accepted order needs separate simulated coverage and active company status
     companyFixture();
   let now = Date.UTC(2026, 0);
   const quotes = new Quotes(directory, () => now, 2300);
-  const gate = new Moderation(directory, quotes);
+  const gate = new Moderation(directory, quotes, { read: () => sample }, pin);
   const quote = quotes.quote(campaign, { ...scope, net: 10000 });
   const order = quotes.accept(finance, {
     quoteId: quote.id,
     version: quote.version,
     key: "first",
   });
-  const creative = sampleCreative(scope);
+  const creative = { ...sampleCreative(scope), spot: pin };
   const version = gate.submit(campaign, creative);
   gate.review(moderator, creative.id, version, true, "ok");
   const decide = (requestId: string) =>
@@ -219,3 +236,57 @@ for (const house of [false, true])
     );
     assert.equal(calls(), house ? 0 : 1);
   });
+
+for (const house of [false, true])
+  test(`Missing and substituted bytes cannot consume ${house ? "house" : "order"} quota`, () => {
+    const { files, gate, campaign, moderator, operator, input, calls } =
+      fixture();
+    const version = house
+      ? gate.house(operator, input.id, input.version, 1)
+      : input.version;
+    gate.review(moderator, input.id, version, true, "ok");
+    for (const [index, bytes] of [undefined, Buffer.from("other")].entries()) {
+      files.read = () => {
+        if (!bytes) throw Error("missing");
+        return bytes;
+      };
+      const result = gate.decide(campaign, {
+        ...input,
+        version,
+        orderId: house ? undefined : input.orderId,
+        requestId: `invalid${index}`,
+      });
+      assert.equal(result.fill, false);
+      assert.equal("media" in result, false);
+    }
+    assert.equal(calls(), 0);
+    assert.equal(gate.report(campaign, input.id).impressions, 0);
+  });
+
+test("House playback evidence is single-use, bound to the approved version and detached from storage", async () => {
+  const { files, gate, campaign, moderator, operator, input, creative } =
+    fixture();
+  const bytes = Buffer.from(sample);
+  files.read = () => bytes;
+  const version = gate.house(operator, input.id, input.version, 2);
+  gate.review(moderator, input.id, version, true, "ok");
+  const ask = (requestId: string) =>
+    gate.decide(campaign, { ...input, version, orderId: undefined, requestId });
+  const first = ask("one");
+  const stale = ask("two");
+  assert.ok(first.media && stale.media);
+  bytes.fill(0);
+  assert.deepEqual(Buffer.from(await first.media.arrayBuffer()), sample);
+  assert.equal(first.firstFrame(), true);
+  assert.equal(first.firstFrame(), false);
+  gate.submit(campaign, creative);
+  const oldFrame = stale.firstFrame;
+  assert.throws(() => oldFrame());
+  assert.deepEqual(
+    gate
+      .audit(campaign)
+      .filter((e) => e.action === "firstFrame")
+      .map((e) => e.requestId),
+    ["one"],
+  );
+});

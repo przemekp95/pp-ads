@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type db from "oracledb";
-import { oracleMillis } from "./clock.js";
+import { lockedTime, oracleMillis } from "./clock.js";
 import { readDaily, closeAfter } from "./daily-audit.js";
 
 export function requireClose(day: string, now: number, reconciled: boolean) {
@@ -59,6 +59,8 @@ export async function closeDay(
   campaign: string,
   day: string,
 ) {
+  const { ownerId } = await lockedTime(c, campaign, 2);
+  if (ownerId !== "pp-solutions") throw Error("Missing campaign");
   const report = await readDaily(c, campaign, "pp-solutions", day);
   const now = (await c.execute<[number]>(`select ${oracleMillis} from dual`))
     .rows?.[0][0];

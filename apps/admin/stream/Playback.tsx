@@ -29,10 +29,19 @@ export function emit(
     }),
   );
 }
-export async function post(path: string, body: unknown, signal: AbortSignal) {
+export async function post(
+  path: string,
+  body: unknown,
+  signal: AbortSignal,
+  options: { keepalive?: boolean; resume?: boolean } = {},
+) {
   const response = await fetch(`/api/v1/${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    keepalive: options.keepalive,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.resume ? { "x-pp-resume": "1" } : {}),
+    },
     body: JSON.stringify(body),
     signal,
   });
@@ -52,6 +61,7 @@ export async function settle(
         seen ? "decisions/confirm" : "decisions/release",
         signed,
         AbortSignal.timeout(2000),
+        { keepalive: seen && signed.context?.evidence === "ssai" && i === 0 },
       );
       const result = await response.json();
       if (drop && seen && !i) continue;

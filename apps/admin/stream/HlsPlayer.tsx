@@ -1,3 +1,4 @@
+import { checkpoint, saveOnHide } from "./SsaiResume.js";
 import { frameEvents } from "./FrameEvents.js";
 import { useEffect, useRef, useState } from "react";
 import { MonitorPlay } from "lucide-react";
@@ -20,7 +21,7 @@ type Slot = {
   end: number;
   signed: Signed;
 };
-type Session = { playlist: string; breaks: Slot[] };
+type Session = { session: string; playlist: string; breaks: Slot[] };
 type Action = "complete" | "confirm" | "release";
 
 export function frameTracker<T extends { start: number; end: number }>(
@@ -129,6 +130,7 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
     let finish = () => {};
     cleanup.current = () => {
       active = false;
+      cancelPending();
       click.current = undefined;
       v.onended = null;
       v.onerror = null;
@@ -138,12 +140,27 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
     lock(true);
     v.focus({ preventScroll: true });
     status(lab ? "Przygotowanie HLS…" : "Ładowanie…");
+    const prior = lab ? undefined : checkpoint();
+    // A second reload while restore is pending must not allocate another timeline.
+    const cancelPending = prior
+      ? saveOnHide(() => ({ ...prior, nonce: null }))
+      : () => {};
     let slots: Slot[] = [];
     let lastFrame = 0;
-    const fallback = (offset = 0) => {
+    const fallback = (offset = prior?.programme ?? 0) => {
       if (!active) return;
       cleanup.current();
+      const forgetClean = lab
+        ? () => {}
+        : saveOnHide(() => ({
+            session: prior?.session ?? crypto.randomUUID(),
+            nonce: null,
+            time: 0,
+            programme: Math.min(12, v.currentTime || offset),
+            floor: 0,
+          }));
       const ended = () => {
+        forgetClean();
         v.pause();
         v.ontimeupdate = v.onseeking = null;
         status("Koniec");
@@ -170,6 +187,7 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
       };
       cleanup.current = () => {
         live = false;
+        forgetClean();
         v.ontimeupdate = v.onseeking = v.onended = v.onerror = null;
         destroy();
       };
@@ -187,7 +205,10 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
         .then(({ default: Hls }) => {
           if (!live) return;
           if (!Hls.isSupported()) return direct();
-          const clean = new Hls({ manifestLoadingMaxRetry: 0 });
+          const clean = new Hls({
+            startPosition: offset,
+            manifestLoadingMaxRetry: 0,
+          });
           destroy = () => clean.destroy();
           clean.on(Hls.Events.ERROR, (_, error) => {
             if (error.fatal) direct();
@@ -202,8 +223,24 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
       const { default: Hls } = await import("hls.js");
       if (!active) return;
       if (!Hls.isSupported() || !v.requestVideoFrameCallback) return fallback();
-      const response = await post("stream/hls", {}, AbortSignal.timeout(20000));
-      const session: Session = await response.json();
+      if (prior && !prior.nonce) return fallback();
+      const response = prior
+        ? await post(
+            "stream/restore",
+            { session: prior.session, nonce: prior.nonce },
+            AbortSignal.timeout(2000),
+          )
+        : await post("stream/hls", {}, AbortSignal.timeout(20000), {
+            resume: !lab,
+          });
+      const data = await response.json();
+      const session: Session = prior ? data.timeline : data;
+      const nonce = prior ? data.nonce : response.headers.get("x-pp-resume");
+      if (
+        prior &&
+        (session.session !== prior.session || !Number.isFinite(data.floor))
+      )
+        throw Error("Wrong restore session");
       const checked = await post(
         "stream/verify",
         session,
@@ -212,34 +249,50 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
       if ((await checked.json()).valid !== true)
         throw Error("Invalid timeline");
       slots = session.breaks;
+      const floor = prior ? Math.max(prior.floor, data.floor) : 0;
+      const start = prior ? Math.max(prior.time, floor) : 0;
+      let consumed = floor;
+      lastFrame = start;
+      if (
+        prior &&
+        (Date.now() >=
+          Math.min(...slots.map((s) => s.signed.context.expires)) ||
+          start >= 12 + 10 * slots.length)
+      )
+        return fallback();
+
       const events = new Map<Slot, ReturnType<typeof frameEvents>>();
       let current: VideoFrameCallbackMetadata;
       const completions = new Map<Slot, () => Promise<void>>();
-      const tracker = frameTracker(session.breaks, (slot, action) => {
-        const kind = `${slot.position}-roll` as const;
-        if (lab && active && action === "confirm")
-          emit(kind, "Pierwsza klatka");
-        const report = () => lab && active;
-        if (action === "confirm" && slot.signed.context.evidence === "ssai") {
-          const observer = frameEvents(
-            slot.signed,
-            "ssai",
-            slot.start,
-            slot.end,
-            loss,
-            kind,
-            report,
-          );
-          observer.frame(current, v.played);
-          events.set(slot, observer);
-          completions.set(slot, async () => {
-            await observer.finish();
-          });
-        } else if (action === "confirm")
-          completions.set(slot, confirmSpot(slot.signed, loss, kind, report));
-        else if (action === "complete") void completions.get(slot)?.();
-        else void settle(slot.signed, false, false, kind, report);
-      });
+      const tracker = frameTracker(
+        slots.filter((slot) => slot.end > floor),
+        (slot, action) => {
+          if (action === "confirm") consumed = Math.max(consumed, slot.end);
+          const kind = `${slot.position}-roll` as const;
+          if (lab && active && action === "confirm")
+            emit(kind, "Pierwsza klatka");
+          const report = () => lab && active;
+          if (action === "confirm" && slot.signed.context.evidence === "ssai") {
+            const observer = frameEvents(
+              slot.signed,
+              "ssai",
+              slot.start,
+              slot.end,
+              loss,
+              kind,
+              report,
+            );
+            observer.frame(current, v.played);
+            events.set(slot, observer);
+            completions.set(slot, async () => {
+              await observer.finish();
+            });
+          } else if (action === "confirm")
+            completions.set(slot, confirmSpot(slot.signed, loss, kind, report));
+          else if (action === "complete") void completions.get(slot)?.();
+          else void settle(slot.signed, false, false, kind, report);
+        },
+      );
       finish = tracker.finish;
       if (!active) return finish();
       const text = localPlaylist(session.playlist, location.origin);
@@ -250,7 +303,21 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
       const url = URL.createObjectURL(
         new Blob([text], { type: "application/vnd.apple.mpegurl" }),
       );
-      const hls = new Hls();
+      let hls: InstanceType<typeof Hls>;
+      let clean = false;
+      const programme = () =>
+        clean ? lastFrame : programTime(lastFrame, slots);
+      const postRoll = slots.find((slot) => slot.position === "post");
+      cancelPending();
+      const forget = lab
+        ? () => {}
+        : saveOnHide(() => ({
+            session: session.session,
+            nonce,
+            time: lastFrame,
+            programme: programme(),
+            floor: consumed,
+          }));
       // Immutable VOD playlist. Once any decision expires, continue on the
       // original film timeline, excluding the ad seconds already played.
       const expires = Math.min(
@@ -258,8 +325,7 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
       );
       const expired = () => {
         if (Date.now() < expires) return false;
-        const time = v.currentTime;
-        fallback(programTime(time, slots));
+        fallback(clean ? v.currentTime : programTime(v.currentTime, slots));
         return true;
       };
       v.onpause =
@@ -269,6 +335,22 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
             click.current = undefined;
             show(false);
           };
+      const hideCTA = v.onseeking;
+      v.onseeking = (e) => {
+        hideCTA?.call(v, e);
+        if (!active || clean || v.currentTime >= consumed) return;
+        // A native seek into paid media must not re-present an old opportunity.
+        // Going back across a mid-roll needs the clean film, even on continuous
+        // playback back through the same cue. Keep a pending post-roll intact.
+        const position = programTime(v.currentTime, slots);
+        const crossed = slots.some(
+          (slot) => slot.end <= consumed && slot.start > v.currentTime,
+        );
+        if (crossed) {
+          if (!postRoll || postRoll.end <= consumed) return fallback(position);
+          open(position, true, !v.paused);
+        } else v.currentTime = consumed;
+      };
       v.onplay = expired;
       let callback: number;
       const frame: VideoFrameRequestCallback = (_, meta) => {
@@ -277,7 +359,9 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
           if (expired()) return;
           lastFrame = meta.mediaTime;
           current = meta;
-          const slot = tracker.frame(meta.mediaTime, v.played);
+          const slot = clean
+            ? undefined
+            : tracker.frame(meta.mediaTime, v.played);
           const observer = slot && events.get(slot);
           observer?.frame(meta, v.played);
           click.current = observer?.click;
@@ -295,18 +379,30 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
       stop = () => {
         v.onpause = v.onwaiting = v.onseeking = v.onplay = null;
         show(false);
+        forget();
         v.cancelVideoFrameCallback(callback);
-        hls.destroy();
+        hls?.destroy();
         URL.revokeObjectURL(url);
       };
       v.onended = () => {
-        tracker.finish(v.played);
+        if (
+          clean &&
+          postRoll &&
+          postRoll.end > consumed &&
+          Date.now() < expires
+        ) {
+          open(postRoll.start, false, true);
+          return;
+        }
+        forget();
+        tracker.finish(clean ? undefined : v.played);
         status("Koniec");
         lock(false);
       };
       const mediaFailure = () => {
         if (!active) return;
         const time = v.currentTime || lastFrame;
+        if (clean) return fallback(time);
         const failing = slots.find(
           (slot) => slot.start <= time && time < slot.end,
         );
@@ -326,19 +422,35 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
         }
         fallback(programTime(time, slots));
       };
-      v.onerror = mediaFailure;
-      hls.on(Hls.Events.ERROR, (_, error) => {
-        if (error.fatal) mediaFailure();
-      });
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (!active) return;
-        void v.play().catch(() => {
-          if (active) status("Uruchom film w odtwarzaczu");
+      const open = (position: number, useClean: boolean, autoplay: boolean) => {
+        if (hls) {
+          v.cancelVideoFrameCallback(callback);
+          v.onerror = null;
+          hls.destroy();
+        }
+        clean = useClean;
+        lastFrame = position;
+        const source = new Hls({ startPosition: position });
+        hls = source;
+        v.onerror = mediaFailure;
+        source.on(Hls.Events.ERROR, (_, error) => {
+          if (source === hls && error.fatal) mediaFailure();
         });
-      });
-      callback = v.requestVideoFrameCallback(frame);
-      hls.loadSource(url);
-      hls.attachMedia(v);
+        source.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (!active || source !== hls) return;
+          if (Date.now() >= expires) return fallback(programme());
+          if (!autoplay) return;
+          void v.play().catch(() => {
+            if (active && source === hls) status("Uruchom film w odtwarzaczu");
+          });
+        });
+        callback = v.requestVideoFrameCallback(frame);
+        source.loadSource(clean ? "/api/v1/stream/film.m3u8" : url);
+        source.attachMedia(v);
+      };
+      if (prior && prior.programme < programTime(floor, slots))
+        open(prior.programme, true, true);
+      else open(start, false, true);
     } catch {
       fallback();
     }
