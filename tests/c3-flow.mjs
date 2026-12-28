@@ -30,7 +30,10 @@ import {
   provisionSettlement,
 } from "../dist/apps/api/c1/settlement.js";
 import { Documents } from "../dist/apps/api/c1/documents.js";
-import { Claims } from "../dist/apps/api/c1/claims.js";
+import {
+  EvidenceClaims as Claims,
+  openDispute,
+} from "../dist/apps/api/c1/dispute.js";
 import { reconcilePayouts } from "../dist/apps/api/c1/payouts.js";
 import { inBrowser, firstFrames } from "./c3-browser.mjs";
 const scope = {
@@ -168,6 +171,7 @@ async function exercise(
   const creative = sampleCreative(scope);
   const spot = readFileSync(".local/media/spot.webm");
   assert.equal(sha(spot), creative.spot);
+  let claims;
   let c = await db.getConnection();
   try {
     await provisionPayments(c);
@@ -234,7 +238,11 @@ async function exercise(
       "settled",
     );
     assert.equal(await q.confirm(a.campaign, order.id), true);
-    const claims = new Claims(directory, provider.lookup(order.id));
+    const options = { dir: root, key: randomBytes(32) };
+    const payment = provider.lookup(order.id);
+    const reopen = () => new Claims(directory, payment, Date.now, options);
+    claims = reopen();
+    let evidence;
     guarded = claims.guard(q);
     const key = { tenant: a.tenant, orderId: order.id };
     const s = new Settlement(c, key);
@@ -260,13 +268,23 @@ async function exercise(
       async (id, event) => {
         await s.charge(id, event);
         if (id === "spot-0") {
-          claims.dispute(a.finance, {
+          const request = {
             id: "case1",
             deadline: Date.now() + 60000,
             amount: 12300,
-            acceptanceId: order.id,
             deliveryIds: [event],
-          });
+          };
+          const submit = (data) => openDispute(claims, q, s, a.finance, data);
+          await assert.rejects(
+            submit({ ...request, deliveryIds: ["unknown-event"] }),
+          );
+          assert.equal(claims.snapshot(a.finance).disputes.length, 0);
+          evidence = await submit(request);
+          assert.equal(evidence.order.id, order.id);
+          assert.equal(evidence.deliveries[0].eventId, event);
+          assert.equal(evidence.deliveries[0].occurrence, id);
+          assert.deepEqual(await submit(request), evidence);
+          assert.equal(claims.snapshot(a.finance).disputes.length, 1);
           assert.equal(
             mod.decide(a.campaign, {
               id: creative.id,
@@ -286,10 +304,15 @@ async function exercise(
     await s.close();
     const before = await s.history();
     assert.equal(before.filter((x) => x.kind === "charge").length, frames);
+    assert.ok(evidence);
+    const snapshot = claims.snapshot(a.finance);
+    claims.close();
     await c.close();
     c = undefined;
     const stamps = await restart();
     c = await db.getConnection();
+    claims = reopen();
+    assert.deepEqual(claims.snapshot(a.finance), snapshot);
     const restored = new Settlement(c, key);
     assert.deepEqual(await restored.history(), before);
     const result = await account(
@@ -308,11 +331,13 @@ async function exercise(
       actions,
       frames,
       stamps,
+      caseEvidenceHash: sha(JSON.stringify(evidence)),
       history: before,
       historyHash: sha(JSON.stringify(before)),
       ...result,
     };
   } finally {
+    claims?.close();
     await c?.close();
   }
 }
