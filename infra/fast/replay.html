@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pl">
+  <meta charset="utf-8" />
+  <title>PP TV • odbiór lokalny</title>
+  <link rel="stylesheet" href="/tv.css" />
+  <script src="/hls.js"></script>
+  <script type="module" src="/replay.js"></script>
+  <main>
+    <header>PP TV / PRÓBA LOKALNA</header>
+    <h1>Odtwarzanie kanału</h1>
+    <label
+      >Źródło
+      <select>
+        <option>r1</option>
+        <option>r2</option>
+      </select></label
+    >
+    <button id="live">Na żywo</button>
+    <button id="start">Od początku</button>
+    <button id="rewind">−90 min</button>
+    <button id="catchup">−6 dni</button>
+    <p><output></output></p>
+    <video muted playsinline crossorigin="anonymous"></video>
+    <p>
+      <button id="outside">Poza oknem</button>
+      <button id="blocked">Blokada</button>
+      <button id="expired">Po terminie</button>
+    </p>
+  </main>
+</html>
