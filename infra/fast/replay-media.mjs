@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 export function makeReplayMedia(dir) {
-  const badges = ["LIVE", "START", "-90 min", "-6 dni"].map(
+  const badges = ["LIVE", "START", "-90 min", "-6 d"].map(
     (title, i) =>
       "drawtext=text='" +
       title +

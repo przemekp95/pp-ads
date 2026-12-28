@@ -1,3 +1,4 @@
+import { t } from "./language.js";
 import { useEffect, useState, useRef } from "react";
 import { useViewerHistory } from "./history.js";
 
@@ -28,7 +29,7 @@ type Audio = {
 function Playback({ movie }: { movie: Movie }) {
   const [video, attach] = useState<HTMLVideoElement | null>(null);
   const [failed, fail] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<[string, string]>();
   const [audio, setAudio] = useState<Audio[]>([]);
   const change = useRef<(id: string) => void>(() => {});
   const { remove, withdraw } = useViewerHistory(video, movie.title);
@@ -102,7 +103,10 @@ function Playback({ movie }: { movie: Movie }) {
   if (failed)
     return (
       <p role="alert">
-        Nie można odtworzyć chronionego filmu. Sprawdź dostęp i obsługę EME.
+        {t(
+          "Nie można odtworzyć chronionego filmu. Sprawdź dostęp i obsługę EME.",
+          "Cannot play this protected video. Check your access and browser support for EME.",
+        )}
       </p>
     );
   return (
@@ -114,7 +118,12 @@ function Playback({ movie }: { movie: Movie }) {
         playsInline
         style={{ width: "100%" }}
       >
-        <track kind="captions" srcLang="pl" label="Polski" src="/vod-pl.vtt" />
+        <track
+          kind="captions"
+          srcLang="pl"
+          label={t("Polski", "Polish")}
+          src="/vod-pl.vtt"
+        />
         <track kind="captions" srcLang="en" label="English" src="/vod-en.vtt" />
       </video>
       <div className="media-actions">
@@ -125,40 +134,62 @@ function Playback({ movie }: { movie: Movie }) {
             aria-pressed={a.active}
             onClick={() => change.current(a.id)}
           >
-            {a.language === "en" || a.language === "eng" ? "English" : "Polski"}
-            {a.audioDescription ? " · Audiodeskrypcja" : ""}
+            {a.language === "en" || a.language === "eng"
+              ? "English"
+              : t("Polski", "Polish")}
+            {a.audioDescription
+              ? t(" · Audiodeskrypcja", " · Audio description")
+              : ""}
           </button>
         ))}
       </div>
       <p>
-        Ścieżki testowe zawierają sygnały dźwiękowe. Napisy wybierzesz w
-        odtwarzaczu.
+        {t(
+          "Ścieżki testowe zawierają sygnały dźwiękowe. Napisy wybierzesz w odtwarzaczu.",
+          "The test tracks contain audio tones. Choose captions in the player.",
+        )}
       </p>
       <button
         type="button"
         onClick={() =>
           void remove().then(
-            () => setMessage("Historia usunięta."),
-            () => setMessage("Usunięcie historii nie powiodło się."),
+            () =>
+              setMessage(["Historia usunięta.", "Viewing history deleted."]),
+            () =>
+              setMessage([
+                "Usunięcie historii nie powiodło się.",
+                "Could not delete viewing history.",
+              ]),
           )
         }
       >
-        Usuń historię filmu
+        {t("Usuń historię filmu", "Delete viewing history for this video")}
       </button>
       {withdraw && (
         <button
           type="button"
           onClick={() =>
             void withdraw().then(
-              () => setMessage("Historia wyłączona i usunięta."),
-              () => setMessage("Brak potwierdzenia. Ponów wycofanie zgody."),
+              () =>
+                setMessage([
+                  "Historia wyłączona i usunięta.",
+                  "Viewing history disabled and deleted.",
+                ]),
+              () =>
+                setMessage([
+                  "Brak potwierdzenia. Ponów wycofanie zgody.",
+                  "Could not confirm consent withdrawal. Try again.",
+                ]),
             )
           }
         >
-          Wycofaj zgodę i usuń całą historię
+          {t(
+            "Wycofaj zgodę i usuń całą historię",
+            "Withdraw consent and delete all viewing history",
+          )}
         </button>
       )}
-      <p role="status">{message}</p>
+      <p role="status">{message && t(...message)}</p>
     </>
   );
 }
@@ -167,10 +198,10 @@ export function Vod() {
   const [items, setItems] = useState<Movie[]>([]);
   const [next, setNext] = useState("");
   const [selected, select] = useState<Movie>();
-  const [state, status] = useState("");
+  const [state, status] = useState<[string, string]>();
   useEffect(() => {
     let active = true;
-    status("Pobieranie…");
+    status(["Pobieranie…", "Loading…"]);
     setNext("");
     void request("catalog", query)
       .then((r) => r.json())
@@ -179,11 +210,16 @@ export function Vod() {
         setItems((previous) =>
           query.after ? [...previous, ...page.items] : page.items,
         );
-        status(page.items.length ? "" : "Brak dostępnych filmów.");
+        status(
+          page.items.length
+            ? undefined
+            : ["Brak dostępnych filmów.", "No videos available."],
+        );
         setNext(page.next);
       })
       .catch(() => {
-        if (active) status("Katalog jest niedostępny.");
+        if (active)
+          status(["Katalog jest niedostępny.", "The catalog is unavailable."]);
       });
     return () => {
       active = false;
@@ -191,12 +227,12 @@ export function Vod() {
   }, [query]);
   return (
     <section className="media-panel">
-      <h1>{selected?.name ?? "Katalog VOD"}</h1>
+      <h1>{selected?.name ?? t("Katalog VOD", "VOD catalog")}</h1>
       {selected ? (
         <>
           <div className="media-actions">
             <button type="button" onClick={() => select(undefined)}>
-              Wróć do katalogu
+              {t("Wróć do katalogu", "Back to catalog")}
             </button>
           </div>
           <Playback movie={selected} />
@@ -204,7 +240,7 @@ export function Vod() {
       ) : (
         <>
           <label>
-            Film lub seria
+            {t("Film lub seria", "Video or series")}
             <input
               value={query.q}
               maxLength={200}
@@ -214,7 +250,7 @@ export function Vod() {
               }}
             />
           </label>
-          <p role="status">{state}</p>
+          <p role="status">{state && t(...state)}</p>
           <div className="media-actions">
             {items.map((movie) => (
               <button
@@ -224,7 +260,10 @@ export function Vod() {
               >
                 {movie.name}
                 {movie.series &&
-                  " · " + movie.series.slice(3) + " · odc. " + movie.episode}
+                  " · " +
+                    movie.series.slice(3) +
+                    t(" · odc. ", " · ep. ") +
+                    movie.episode}
               </button>
             ))}
           </div>
@@ -233,7 +272,7 @@ export function Vod() {
               type="button"
               onClick={() => search({ ...query, after: next })}
             >
-              Więcej filmów
+              {t("Więcej filmów", "More videos")}
             </button>
           )}
         </>

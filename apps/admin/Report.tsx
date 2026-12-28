@@ -1,3 +1,4 @@
+import { t, locale } from "./language.js";
 import { Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NumberTicker } from "./NumberTicker.js";
@@ -20,6 +21,27 @@ export function Report({ budget }: { budget: number }) {
 }
 
 const delays = [2000, 8000];
+type Failure = "denied" | "unavailable" | "invalid" | number;
+function message(failure: Failure) {
+  switch (failure) {
+    case "denied":
+      return t(
+        "Brak dostępu do raportu.",
+        "You don’t have access to this report.",
+      );
+    case "unavailable":
+      return t("Raport niedostępny.", "Report unavailable.");
+    case "invalid":
+      return t("Nieprawidłowe dane raportu.", "Invalid report data.");
+    default: {
+      const delay = delays[failure - 1];
+      return t(
+        `Nie udało się pobrać raportu. Próba ${failure} z 3. ${delay ? `Ponowienie za ${delay / 1000} s.` : "Odświeżanie wstrzymane."}`,
+        `Could not load the report. Attempt ${failure} of 3. ${delay ? `Retrying in ${delay / 1000} s.` : "Refresh paused."}`,
+      );
+    }
+  }
+}
 function ScopedReport({
   budget,
   retry,
@@ -28,7 +50,7 @@ function ScopedReport({
   retry: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<{ totals: Totals; at: Date }>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Failure>();
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -48,9 +70,7 @@ function ScopedReport({
           if (response.status >= 500) throw Error();
           setSnapshot(undefined);
           setError(
-            [401, 403].includes(response.status)
-              ? "Brak dostępu do raportu."
-              : "Raport niedostępny.",
+            [401, 403].includes(response.status) ? "denied" : "unavailable",
           );
           return;
         }
@@ -63,19 +83,17 @@ function ScopedReport({
           )
         ) {
           setSnapshot(undefined);
-          setError("Nieprawidłowe dane raportu.");
+          setError("invalid");
           return;
         }
         setSnapshot({ totals, at: new Date() });
-        setError("");
+        setError(undefined);
         failures = 0;
         timer = window.setTimeout(poll, 1500);
       } catch {
         if (lifetime.signal.aborted) return;
         const delay = delays[failures++];
-        setError(
-          `Nie udało się pobrać raportu. Próba ${failures} z 3. ${delay ? `Ponowienie za ${delay / 1000} s.` : "Odświeżanie wstrzymane."}`,
-        );
+        setError(failures);
         if (delay) timer = window.setTimeout(poll, delay);
       } finally {
         clearTimeout(timeout);
@@ -91,25 +109,27 @@ function ScopedReport({
   const notice = error ? (
     <div>
       <p role="alert">
-        {snapshot && "Dane nieaktualne. "}
-        {error}
+        {snapshot && t("Dane nieaktualne. ", "Data is out of date. ")}
+        {message(error)}
       </p>
       <button type="button" onClick={retry}>
-        Ponów
+        {t("Ponów", "Retry")}
       </button>
     </div>
   ) : null;
   if (!snapshot || !report)
     return (
       <section className="report">
-        {notice ?? <p role="status">Pobieranie raportu…</p>}
+        {notice ?? (
+          <p role="status">{t("Pobieranie raportu…", "Loading report…")}</p>
+        )}
       </section>
     );
   const money = (n: number) =>
-    `${(n / 1e6).toLocaleString("pl-PL", {
+    `${(n / 1e6).toLocaleString(locale(), {
       minimumFractionDigits: 2,
       maximumFractionDigits: 5,
-    })} zł`;
+    })} ${t("zł", "PLN")}`;
   return (
     <section
       className="report"
@@ -118,18 +138,20 @@ function ScopedReport({
     >
       <h2>
         <Wallet />
-        Wykorzystanie budżetu
+        {t("Wykorzystanie budżetu", "Budget usage")}
       </h2>
       {notice}
       <small>
-        Aktualizacja{" "}
+        {t("Aktualizacja", "Updated")}{" "}
         <time dateTime={snapshot.at.toISOString()}>
-          {snapshot.at.toLocaleTimeString("pl-PL")}
+          {snapshot.at.toLocaleTimeString(locale())}
         </time>
-        {!report.count && !report.reserved && " · Brak emisji i rezerwacji"}
+        {!report.count &&
+          !report.reserved &&
+          t(" · Brak emisji i rezerwacji", " · No impressions or reservations")}
       </small>
       <div className="amount">
-        <b>{money(report.spent)}</b> z {money(budget)}
+        <b>{money(report.spent)}</b> {t("z", "of")} {money(budget)}
       </div>
       <div aria-hidden="true" className="meter">
         <div style={{ width: `${(report.spent / budget) * 100}%` }} />
@@ -137,20 +159,21 @@ function ScopedReport({
       </div>
       <div className="figures">
         <div>
-          Rezerwacje <strong>{money(report.reserved)}</strong>
+          {t("Rezerwacje", "Reserved")}{" "}
+          <strong>{money(report.reserved)}</strong>
         </div>
         <div>
-          Dostępne{" "}
+          {t("Dostępne", "Available")}{" "}
           <strong>{money(budget - report.spent - report.reserved)}</strong>
         </div>
         <div>
-          Emisje{" "}
+          {t("Emisje", "Impressions")}{" "}
           <strong>
             <NumberTicker value={report.count} />
           </strong>
         </div>
         <div>
-          Duplikaty{" "}
+          {t("Duplikaty", "Duplicates")}{" "}
           <strong>
             <NumberTicker value={report.retries} />
           </strong>

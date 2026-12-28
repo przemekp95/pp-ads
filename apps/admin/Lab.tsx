@@ -6,7 +6,7 @@ import {
   previewHls,
   previewXml,
 } from "./labLocale.js";
-import { useEffect, useCallback, useRef, useState } from "react";
+import { useEffect, useCallback, useMemo, useRef, useState } from "react";
 import { Ima, Rolls, HlsPlayer } from "./stream/index.js";
 import "./lab.css";
 
@@ -30,7 +30,7 @@ function trace(id: unknown) {
 }
 type Entry = {
   id: number;
-  time: string;
+  time: Date;
   kind: string;
   message: keyof typeof receipts;
   trace?: string;
@@ -49,6 +49,10 @@ function Session({
   lang: Language;
 }) {
   const en = lang === "en";
+  const clock = useMemo(
+    () => new Intl.DateTimeFormat(lang, { timeStyle: "medium" }),
+    [lang],
+  );
   const log = useRef<Entry[]>([]);
   const [events, setEvents] = useState<Entry[]>([]);
   const [oracle, setOracle] = useState<Total>();
@@ -77,7 +81,7 @@ function Session({
         setPlaylist(previewHls(d.playlist));
       const entry: Entry = {
         id: log.current.length + 1,
-        time: new Date().toLocaleTimeString("pl-PL"),
+        time: new Date(),
         kind: d.kind,
         message: d.message,
         trace: trace(d.traceId),
@@ -197,7 +201,9 @@ function Session({
         <ol aria-live="polite">
           {events.map((event) => (
             <li data-kind={receipts[event.message][1]} key={event.id}>
-              <time>{event.time}</time>
+              <time dateTime={event.time.toISOString()}>
+                {clock.format(event.time)}
+              </time>
               <span>
                 {event.kind} · {en ? receipts[event.message][0] : event.message}
               </span>

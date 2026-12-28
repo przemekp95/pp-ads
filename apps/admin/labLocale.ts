@@ -18,6 +18,7 @@ export const receipts = {
   Zaksięgowano: ["Charge posted", "charge"],
   "Sprawdź stan w raporcie": ["Check the report", "error"],
   "Bez opłaty": ["No charge", "empty"],
+  "Zakończenie do weryfikacji": ["Completion under review", "error"],
   "Do uzgodnienia": ["Pending reconciliation", "error"],
   "Brak potwierdzenia": ["No confirmation", "error"],
 };

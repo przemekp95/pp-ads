@@ -1,3 +1,4 @@
+import { pagePath } from "./page-path.mjs";
 import { sanitize, verifyReplay } from "./replay-report.mjs";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -23,7 +24,7 @@ const sources = Array.from({ length: 12 }, (_, i) =>
 let outage = false;
 for (const region of ["r1", "r2"]) {
   const server = createServer(async (req, res) => {
-    const path = req.url;
+    const path = pagePath(req);
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Access-Control-Allow-Origin", origins[0]);
     if (
@@ -33,6 +34,7 @@ for (const region of ["r1", "r2"]) {
       return res.writeHead(403).end();
     const files = {
       "/": "replay.html",
+      "/tv-locale.js": "tv-locale.js",
       "/replay.js": "replay.js",
       "/tv.css": "tv.css",
     };

@@ -1,3 +1,4 @@
+import { locale } from "./language.js";
 import { frameEvents } from "./FrameEvents.js";
 import { progress } from "./CsaiResume.js";
 import { creative, schedule, attach, attachDash } from "./Csai.js";
@@ -5,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Signed, isFill } from "../../../packages/contracts/break.js";
 
 import {
+  useDemoCaptions,
   type PlayerState,
   type PlayerProps,
   PlaybackBar,
@@ -123,7 +125,7 @@ function playSpot(
 
 export function Rolls({
   lab = false,
-  lang = "pl",
+  lang = locale() === "en-US" ? "en" : "pl",
   hls = false,
   dash = false,
 }: PlayerProps & { hls?: boolean; dash?: boolean }) {
@@ -134,6 +136,8 @@ export function Rolls({
   );
   const movie = useRef<HTMLVideoElement>(null),
     ad = useRef<HTMLVideoElement>(null);
+  useDemoCaptions(ad, lang);
+  useDemoCaptions(movie, lang);
   const [busy, lock] = useState(false),
     [loss, simulate] = useState(false);
   const [state, status] = useState<PlayerState>("Gotowy");
@@ -361,7 +365,7 @@ export function Rolls({
         />
         {ready && (
           <PosterStart
-            label={lang === "en" ? "Start watching" : undefined}
+            label={lang === "en" ? "Start watching" : "Rozpocznij seans"}
             start={() => {
               session.current?.abort();
               start();
@@ -371,7 +375,7 @@ export function Rolls({
       </div>
       {showing && adaptive && visible && (
         <a
-          href="/#stream"
+          href={lang === "en" ? "/?lang=en#stream" : "/#stream"}
           target="_blank"
           rel="noreferrer"
           onClickCapture={(e) => {
@@ -383,7 +387,10 @@ export function Rolls({
       )}
       {dash && state === "Błąd filmu" && (
         <p role="alert">
-          Nie można odtworzyć MPEG-DASH. <a href="#hls">Wybierz HLS</a>
+          {lang === "en"
+            ? "MPEG-DASH playback failed."
+            : "Nie można odtworzyć MPEG-DASH."}{" "}
+          <a href="#hls">{lang === "en" ? "Switch to HLS" : "Wybierz HLS"}</a>
         </p>
       )}
       <PlaybackBar

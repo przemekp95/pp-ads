@@ -1,3 +1,4 @@
+import { t, locale } from "./language.js";
 import { nextPage, pageQuery, type PageCursor } from "./page-cursor.js";
 import { EventPanel } from "./EventPanel.js";
 import { CampaignAudit, money } from "./CampaignAudit.js";
@@ -6,24 +7,63 @@ import { useEffectEvent, useEffect, useState } from "react";
 import type { Fields, House } from "../../packages/contracts/house.js";
 import "./house.css";
 
-const labels = {
-  draft: "Szkic",
-  approved: "Zatwierdzona",
-  running: "Uruchomiona",
-  paused: "Wstrzymana",
-  ended: "Zakończona",
-};
+const campaignLabels = () => ({
+  draft: t("Szkic", "Draft"),
+  approved: t("Zatwierdzona", "Approved"),
+  running: t("Uruchomiona", "Running"),
+  paused: t("Wstrzymana", "Paused"),
+  ended: t("Zakończona", "Ended"),
+});
 const limit = 20;
 const date = (time: number) => new Date(time).toISOString();
-const messages: Record<number, string> = {
-  400: "Sprawdź dane, daty i format spotu.",
-  401: "Token nieważny. Rozłącz sesję i podaj poprawny token.",
-  403: "Brak uprawnień. Zatwierdzenia dokonuje inny recenzent.",
-  404: "Nie znaleziono kampanii lub spotu.",
-  409: "Konflikt wersji lub stanu. Otwórz kampanię ponownie.",
-  413: "Plik przekracza 10 MiB.",
-  415: "Wybierz WebM z obrazem VP9.",
-};
+class CampaignError extends Error {
+  constructor(readonly status: number) {
+    super();
+  }
+}
+type Issue = number | "saved" | "dates" | "daily" | "file" | "unknown";
+const messages = (): Record<Issue, string> => ({
+  unknown: t(
+    "Operacja niepotwierdzona. Sprawdź stan kampanii przed ponowną próbą.",
+    "Unable to confirm the operation. Check the campaign status before trying again.",
+  ),
+  saved: t(
+    "Szkic zapisany. Odśwież listę kampanii.",
+    "Draft saved. Refresh the campaign list.",
+  ),
+  file: t(
+    "Wybierz niepusty plik do 10 MiB.",
+    "Choose a non-empty file up to 10 MiB.",
+  ),
+  dates: t(
+    "Koniec musi przypadać po początku emisji.",
+    "Delivery must end after it starts.",
+  ),
+  daily: t(
+    "Limit dzienny musi pokryć jedną emisję i mieścić się w budżecie.",
+    "The daily limit must cover one impression and stay within the budget.",
+  ),
+
+  400: t(
+    "Sprawdź dane, daty i format spotu.",
+    "Check the campaign details, dates and ad format.",
+  ),
+  401: t(
+    "Token nieważny. Rozłącz sesję i podaj poprawny token.",
+    "Invalid token. Disconnect and enter a valid token.",
+  ),
+  403: t(
+    "Brak uprawnień. Zatwierdzenia dokonuje inny recenzent.",
+    "Access denied. A different reviewer must approve this campaign.",
+  ),
+  404: t("Nie znaleziono kampanii lub spotu.", "Campaign or ad not found."),
+  409: t(
+    "Konflikt wersji lub stanu. Otwórz kampanię ponownie.",
+    "Version or status conflict. Reopen the campaign.",
+  ),
+  413: t("Plik przekracza 10 MiB.", "The file exceeds 10 MiB."),
+  415: t("Wybierz WebM z obrazem VP9.", "Choose a WebM file with VP9 video."),
+});
 async function request(
   token: string,
   path: string,
@@ -37,10 +77,7 @@ async function request(
     ...init,
     headers: { Authorization: `Bearer ${bearer}`, ...init?.headers },
   });
-  if (!response.ok)
-    throw new Error(
-      messages[response.status] ?? "Sprawdź stan kampanii przed ponowną próbą.",
-    );
+  if (!response.ok) throw new CampaignError(response.status);
   return response;
 }
 function Preview({ token, id }: { token: string; id: string }) {
@@ -67,18 +104,23 @@ function Preview({ token, id }: { token: string; id: string }) {
   }, [id, token]);
   if (failed)
     return (
-      <p role="alert">Nie można odtworzyć spotu. Otwórz kampanię ponownie.</p>
+      <p role="alert">
+        {t(
+          "Nie można odtworzyć spotu. Otwórz kampanię ponownie.",
+          "Unable to play the ad. Reopen the campaign.",
+        )}
+      </p>
     );
   return src ? (
     <video
       controls
       muted
-      aria-label="Podgląd spotu"
+      aria-label={t("Podgląd spotu", "Ad preview")}
       src={src}
       onError={() => setFailed(true)}
     />
   ) : (
-    <p>Pobieranie spotu…</p>
+    <p>{t("Pobieranie spotu…", "Loading ad…")}</p>
   );
 }
 function Settings({
@@ -152,15 +194,20 @@ function Settings({
       }}
     >
       <fieldset disabled={locked}>
-        {text("name", "Nazwa kampanii", "")}
-        {text("url", "Adres docelowy", "https://pp.example/spot")}
-        {text("publisher", "Wydawca", "PP Stream")}
-        {text("placement", "Miejsce emisji", "pre-roll")}
-        {text("category", "Kategoria", "science")}
-        {text("content", "Treść", "orbita")}
+        {text("name", t("Nazwa kampanii", "Campaign name"), "")}
+        {text(
+          "url",
+          t("Adres docelowy", "Destination URL"),
+          "https://pp.example/spot",
+        )}
+        {text("publisher", t("Wydawca", "Publisher"), "PP Stream")}
+        {text("placement", t("Miejsce emisji", "Placement"), "pre-roll")}
+        {text("category", t("Kategoria", "Category"), "science")}
+        {text("content", t("Treść", "Content"), "orbita")}
         {(["start", "end"] as const).map((key) => (
           <label key={key}>
-            {key === "start" ? "Początek" : "Koniec"} (UTC)
+            {key === "start" ? t("Początek", "Start") : t("Koniec", "End")}{" "}
+            (UTC)
             <input
               name={key}
               type="datetime-local"
@@ -174,22 +221,26 @@ function Settings({
             />
           </label>
         ))}
-        {number("budget", "Budżet (zł)", 100, 1e6)}
-        {number("daily", "Limit dzienny (zł)", 50, 1e6)}
-        {number("cpm", "CPM (zł)", 20, 100)}
-        {number("cap", "Limit kontaktów", 2)}
-        {number("priority", "Priorytet", 50)}
+        {number("budget", t("Budżet (zł)", "Budget (PLN)"), 100, 1e6)}
+        {number("daily", t("Limit dzienny (zł)", "Daily limit (PLN)"), 50, 1e6)}
+        {number("cpm", t("CPM (zł)", "CPM (PLN)"), 20, 100)}
+        {number("cap", t("Limit kontaktów", "Frequency cap"), 2)}
+        {number("priority", t("Priorytet", "Priority"), 50)}
         <label>
-          Tempo emisji
+          {t("Tempo emisji", "Delivery pace")}
           <select name="pace" defaultValue={item?.pace ?? "even"}>
-            <option value="even">Równomierne</option>
-            <option value="fast">Jak najszybciej</option>
+            <option value="even">{t("Równomierne", "Even")}</option>
+            <option value="fast">
+              {t("Jak najszybciej", "As fast as possible")}
+            </option>
           </select>
         </label>
       </fieldset>
       {!locked && (
         <button type="submit" className="primary" disabled={!!item && !dirty}>
-          {item ? "Zapisz zmiany" : "Utwórz szkic"}
+          {item
+            ? t("Zapisz zmiany", "Save changes")
+            : t("Utwórz szkic", "Create draft")}
         </button>
       )}
     </form>
@@ -197,6 +248,7 @@ function Settings({
 }
 
 export function HousePanel() {
+  const labels = campaignLabels();
   const [token, setToken] = useState("");
   const [pageRows, setRows] = useState<House[]>([]);
   const rows = pageRows.slice(0, limit);
@@ -206,31 +258,28 @@ export function HousePanel() {
     setQuery("");
     setStatus("");
   }
-  const needle = query.trim().toLocaleLowerCase("pl");
+  const needle = query.trim().toLocaleLowerCase(locale());
   const visible = rows.filter(
     (row) =>
       (!status || row.status === status) &&
-      row.name.toLocaleLowerCase("pl").includes(needle),
+      row.name.toLocaleLowerCase(locale()).includes(needle),
   );
   const [cursor, setCursor] = useState<PageCursor>();
   const [selected, select] = useState<House | "new">();
   const [history, setHistory] = useState<House[]>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Issue>();
+  const alerts = messages();
   const [dirty, setDirty] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const item = selected === "new" ? undefined : selected;
   async function run(action: () => Promise<void>) {
     setBusy(true);
-    setError("");
+    setError(undefined);
     try {
       await action();
     } catch (e) {
-      setError(
-        e instanceof Error && Object.values(messages).includes(e.message)
-          ? e.message
-          : "Operacja niepotwierdzona. Sprawdź stan kampanii przed ponowną próbą.",
-      );
+      setError(e instanceof CampaignError ? e.status : "unknown");
     } finally {
       setBusy(false);
     }
@@ -242,7 +291,7 @@ export function HousePanel() {
     setDirty(false);
     setConfirm(false);
     setHistory(undefined);
-    setError("");
+    setError(undefined);
   }
   function list(start?: PageCursor, key = token) {
     return run(async () => {
@@ -282,7 +331,7 @@ export function HousePanel() {
           const first = await request(token, `?limit=${limit + 1}&offset=0`);
           setRows(await first.json());
         } catch {
-          setError("Szkic zapisany. Odśwież listę kampanii.");
+          setError("saved");
         }
         return;
       }
@@ -306,8 +355,13 @@ export function HousePanel() {
     <div className="house">
       <div className="top">
         <div>
-          <h1>Kampanie własne</h1>
-          <p>PP Solutions · Środowisko lokalne</p>
+          <h1>{t("Kampanie własne", "House campaigns")}</h1>
+          <p>
+            {t(
+              "PP Solutions · Środowisko lokalne",
+              "PP Solutions · Local environment",
+            )}
+          </p>
         </div>
         {token && (
           <button
@@ -324,11 +378,15 @@ export function HousePanel() {
               open();
             }}
           >
-            {active() ? "Wyloguj SSO" : "Rozłącz"}
+            {active()
+              ? t("Wyloguj SSO", "Sign out of SSO")
+              : t("Rozłącz", "Disconnect")}
           </button>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error !== undefined && (
+        <p role="alert">{alerts[error] ?? alerts.unknown}</p>
+      )}
       <fieldset disabled={busy} aria-busy={busy}>
         {token && (
           <EventPanel
@@ -338,16 +396,23 @@ export function HousePanel() {
         )}
         {!token ? (
           <section className="house-login">
-            <h2>Dostęp do kampanii</h2>
+            <h2>{t("Dostęp do kampanii", "Campaign access")}</h2>
             <button
               type="button"
               onClick={() => void run(active() ? logout : login)}
             >
-              {active() ? "Wyloguj SSO" : `Zaloguj przez ${loginProvider}`}
+              {active()
+                ? t("Wyloguj SSO", "Sign out of SSO")
+                : t(
+                    `Zaloguj przez ${loginProvider}`,
+                    `Sign in with ${loginProvider}`,
+                  )}
             </button>
             <p>
-              Użyj tokenu autora lub recenzenta. Po odświeżeniu strony podaj go
-              ponownie.
+              {t(
+                "Użyj tokenu autora lub recenzenta. Po odświeżeniu strony podaj go ponownie.",
+                "Use an author or reviewer token. Enter it again after refreshing the page.",
+              )}
             </p>
             <form
               autoComplete="off"
@@ -361,11 +426,11 @@ export function HousePanel() {
               }}
             >
               <label>
-                Token lokalny
+                {t("Token lokalny", "Local token")}
                 <input type="password" autoComplete="off" required />
               </label>
               <button type="submit" className="primary">
-                Połącz
+                {t("Połącz", "Connect")}
               </button>
             </form>
           </section>
@@ -378,16 +443,19 @@ export function HousePanel() {
                   className="primary"
                   onClick={() => open("new")}
                 >
-                  Nowa kampania
+                  {t("Nowa kampania", "New campaign")}
                 </button>
                 <button type="button" onClick={() => list()}>
-                  Odśwież
+                  {t("Odśwież", "Refresh")}
                 </button>
               </div>
               <fieldset className="house-filter">
-                <legend>Filtry na stronie {cursor?.number ?? 1}</legend>
+                <legend>
+                  {t("Filtry na stronie", "Filters for page")}{" "}
+                  {cursor?.number ?? 1}
+                </legend>
                 <label>
-                  Szukaj po nazwie
+                  {t("Szukaj po nazwie", "Search by name")}
                   <input
                     type="search"
                     value={query}
@@ -395,12 +463,12 @@ export function HousePanel() {
                   />
                 </label>
                 <label>
-                  Stan kampanii
+                  {t("Stan kampanii", "Campaign status")}
                   <select
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
                   >
-                    <option value="">Wszystkie</option>
+                    <option value="">{t("Wszystkie", "All")}</option>
                     {Object.entries(labels).map(([key, label]) => (
                       <option key={key} value={key}>
                         {label}
@@ -411,18 +479,30 @@ export function HousePanel() {
               </fieldset>
               <div className="house-row">
                 <small role="status">
-                  {visible.length} z {rows.length}
+                  {visible.length} {t("z", "of")} {rows.length}
                 </small>
                 {(query || status) && (
                   <button type="button" onClick={resetFilters}>
-                    Wyczyść filtry
+                    {t("Wyczyść filtry", "Clear filters")}
                   </button>
                 )}
               </div>
               {rows.length > 0 && visible.length === 0 && (
-                <p>Brak dopasowań na tej stronie.</p>
+                <p>
+                  {t(
+                    "Brak dopasowań na tej stronie.",
+                    "No matches on this page.",
+                  )}
+                </p>
               )}
-              {rows.length === 0 && <p>Brak kampanii na tej stronie.</p>}
+              {rows.length === 0 && (
+                <p>
+                  {t(
+                    "Brak kampanii na tej stronie.",
+                    "No campaigns on this page.",
+                  )}
+                </p>
+              )}
               {visible.map((row) => (
                 <button
                   type="button"
@@ -440,15 +520,17 @@ export function HousePanel() {
                     {labels[row.status]} · v{row.version}
                   </small>
                   <small>
-                    Budżet {money(row.budget)} ·{" "}
-                    {row.spot ? "Spot WebM" : "Brak spotu"}
+                    {t("Budżet", "Budget")} {money(row.budget)} ·{" "}
+                    {row.spot
+                      ? t("Spot WebM", "WebM ad")
+                      : t("Brak spotu", "No ad")}
                   </small>
                 </button>
               ))}
               <div className="house-row">
                 {cursor && (
                   <button type="button" onClick={() => list(cursor.previous)}>
-                    Poprzednia
+                    {t("Poprzednia", "Previous")}
                   </button>
                 )}
                 {pageRows.length > limit && (
@@ -456,24 +538,35 @@ export function HousePanel() {
                     type="button"
                     onClick={() => list(nextPage(rows[limit - 1].id, cursor))}
                   >
-                    Następna
+                    {t("Następna", "Next")}
                   </button>
                 )}
               </div>
             </section>
             {!selected ? (
               <section>
-                <h2>Wybierz kampanię lub utwórz szkic</h2>
+                <h2>
+                  {t(
+                    "Wybierz kampanię lub utwórz szkic",
+                    "Select a campaign or create a draft",
+                  )}
+                </h2>
                 <p>
-                  Autor ustala warunki emisji i przesyła spot. Po akceptacji
-                  przez recenzenta autor może uruchomić kampanię.
+                  {t(
+                    "Autor ustala warunki emisji i przesyła spot. Po akceptacji przez recenzenta autor może uruchomić kampanię.",
+                    "The author sets delivery options and uploads the ad. Once a reviewer approves it, the author can start the campaign.",
+                  )}
                 </p>
               </section>
             ) : (
               <section key={generation}>
                 <h2>
-                  {item ? labels[item.status] : "Nowy szkic"}
-                  {item && <span>Wersja {item.version}</span>}
+                  {item ? labels[item.status] : t("Nowy szkic", "New draft")}
+                  {item && (
+                    <span>
+                      {t("Wersja", "Version")} {item.version}
+                    </span>
+                  )}
                 </h2>
                 {item && (
                   <>
@@ -493,8 +586,8 @@ export function HousePanel() {
                         })
                       }
                     />
-                    <h3>Kreacja</h3>
-                    {!item.spot && <p>Brak spotu</p>}
+                    <h3>{t("Kreacja", "Creative")}</h3>
+                    {!item.spot && <p>{t("Brak spotu", "No ad")}</p>}
                     {item.spot && <Preview token={token} id={item.id} />}
                     {item.status === "draft" && (
                       <form
@@ -509,11 +602,14 @@ export function HousePanel() {
                             file.size <= 10485760
                           )
                             write("spot", file);
-                          else setError("Wybierz niepusty plik do 10 MiB.");
+                          else setError("file");
                         }}
                       >
                         <label>
-                          Plik WebM · VP9, 10 s, do 10 MiB
+                          {t(
+                            "Plik WebM · VP9, 10 s, do 10 MiB",
+                            "WebM file · VP9, 10 s, up to 10 MiB",
+                          )}
                           <input
                             name="spot"
                             required
@@ -522,7 +618,7 @@ export function HousePanel() {
                           />
                         </label>
                         <button type="submit" disabled={dirty}>
-                          Prześlij spot
+                          {t("Prześlij spot", "Upload ad")}
                         </button>
                       </form>
                     )}
@@ -533,7 +629,7 @@ export function HousePanel() {
                           disabled={dirty}
                           onClick={() => write("approve")}
                         >
-                          Zatwierdź
+                          {t("Zatwierdź", "Approve")}
                         </button>
                       )}
                       {(item.status === "approved" ||
@@ -543,12 +639,14 @@ export function HousePanel() {
                           className="primary"
                           onClick={() => write("start")}
                         >
-                          {item.status === "paused" ? "Wznów" : "Uruchom"}
+                          {item.status === "paused"
+                            ? t("Wznów", "Resume")
+                            : t("Uruchom", "Start")}
                         </button>
                       )}
                       {item.status === "running" && (
                         <button type="button" onClick={() => write("pause")}>
-                          Wstrzymaj
+                          {t("Wstrzymaj", "Pause")}
                         </button>
                       )}
                       {item.status !== "draft" &&
@@ -556,13 +654,13 @@ export function HousePanel() {
                         (confirm ? (
                           <>
                             <button type="button" onClick={() => write("end")}>
-                              Potwierdź zakończenie
+                              {t("Potwierdź zakończenie", "Confirm end")}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirm(false)}
                             >
-                              Anuluj
+                              {t("Anuluj", "Cancel")}
                             </button>
                           </>
                         ) : (
@@ -570,7 +668,7 @@ export function HousePanel() {
                             type="button"
                             onClick={() => setConfirm(true)}
                           >
-                            Zakończ
+                            {t("Zakończ", "End campaign")}
                           </button>
                         ))}
                       <button
@@ -579,7 +677,9 @@ export function HousePanel() {
                           history ? setHistory(undefined) : loadHistory()
                         }
                       >
-                        {history ? "Ukryj historię" : "Historia zmian"}
+                        {history
+                          ? t("Ukryj historię", "Hide history")
+                          : t("Historia zmian", "Change history")}
                       </button>
                     </div>
                     {history && (
@@ -589,7 +689,7 @@ export function HousePanel() {
                             <li key={row.version}>
                               v{row.version} · {labels[row.status]} ·{" "}
                               {row.actor} ·{" "}
-                              {new Date(row.updated).toLocaleString("pl-PL")}
+                              {new Date(row.updated).toLocaleString(locale())}
                             </li>
                           ))}
                         </ol>
@@ -600,7 +700,7 @@ export function HousePanel() {
                               type="button"
                               onClick={() => loadHistory(history)}
                             >
-                              Starsze zmiany
+                              {t("Starsze zmiany", "Older changes")}
                             </button>
                           )}
                       </>
@@ -610,15 +710,12 @@ export function HousePanel() {
                 <Settings
                   item={item}
                   save={(fields) => {
-                    if (fields.start >= fields.end)
-                      setError("Koniec musi przypadać po początku emisji.");
+                    if (fields.start >= fields.end) setError("dates");
                     else if (
                       fields.daily > fields.budget ||
                       fields.daily < fields.cpm * 10
                     )
-                      setError(
-                        "Limit dzienny musi pokryć jedną emisję i mieścić się w budżecie.",
-                      );
+                      setError("daily");
                     else write("edit", fields);
                   }}
                   dirty={dirty}

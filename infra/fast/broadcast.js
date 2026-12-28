@@ -25,7 +25,10 @@ function preview(events) {
     player = new window.Hls({ liveSyncDurationCount: 3 });
     player.on(window.Hls.Events.ERROR, (_, data) => {
       if (!data.fatal) return;
-      byId("hint").textContent = "Utrata podglądu. Ponawiam połączenie.";
+      byId("hint").textContent = window.tvText(
+        "Utrata podglądu. Ponawiam połączenie.",
+        "Preview lost. Reconnecting.",
+      );
       detach();
     });
     player.loadSource(path);
@@ -33,12 +36,18 @@ function preview(events) {
   } else if (video.canPlayType("application/vnd.apple.mpegurl"))
     video.src = path;
   else {
-    byId("hint").textContent = "Przeglądarka nie obsługuje HLS.";
+    byId("hint").textContent = window.tvText(
+      "Przeglądarka nie obsługuje HLS.",
+      "This browser does not support HLS.",
+    );
     return;
   }
   video.play().catch(() => {
     if (activeTrack === selected)
-      byId("hint").textContent = "Uruchom odtwarzanie w podglądzie.";
+      byId("hint").textContent = window.tvText(
+        "Uruchom odtwarzanie w podglądzie.",
+        "Press play in the preview.",
+      );
   });
 }
 video.onplaying = () => {
@@ -68,14 +77,20 @@ async function refresh() {
     });
     if (!response.ok) throw Error();
     const { state, events, runId } = await response.json();
-    byId("state").textContent = statusLabel(state);
+    byId("state").textContent = statusLabel(
+      state,
+      document.documentElement.lang,
+    );
     start.disabled = submitting || !["idle", "ended", "failed"].includes(state);
     render(events);
     if (activeTrack && resetPreview(previousRun, runId, state)) detach();
     previousRun = runId;
     if (state === "running") preview(events);
   } catch {
-    byId("state").textContent = statusLabel(null);
+    byId("state").textContent = statusLabel(
+      null,
+      document.documentElement.lang,
+    );
     start.disabled = true;
     render([]);
   }
@@ -92,8 +107,10 @@ start.onclick = async () => {
     });
     if (r.status !== 202) throw Error();
   } catch {
-    byId("notice").textContent =
-      "Brak potwierdzenia startu. Sprawdź stan emisji i zatwierdzenie planu.";
+    byId("notice").textContent = window.tvText(
+      "Brak potwierdzenia startu. Sprawdź stan emisji i zatwierdzenie planu.",
+      "Start not confirmed. Check the broadcast status and schedule approval.",
+    );
   } finally {
     submitting = false;
   }

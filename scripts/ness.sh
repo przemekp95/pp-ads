@@ -155,6 +155,8 @@ if [[ ${PP_MEASURE:-0} == 1 ]]; then
 fi
 if [[ ${PP_SHOWCASE:-0} == 1 ]]; then
   node tests/demo-ui.mjs
+  clean_node tests/showcase-english.mjs
+  node infra/fast/language-browser.mjs
   clean_node tests/demo-campaign.mjs "$dir"
   node scripts/showcase-monitor.mjs --once
   echo 'Showcase checks passed'

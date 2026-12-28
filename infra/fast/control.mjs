@@ -1,3 +1,4 @@
+import { pagePath } from "./page-path.mjs";
 import { appendFileSync, mkdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -268,12 +269,13 @@ export function createControl({ log, clock = Date.now } = {}) {
 export const control = createControl({ log: ".local/pp-tv/control.jsonl" });
 const files = new Map([
   ["/control", "text/html; charset=utf-8"],
+  ["/tv-locale.js", "text/javascript"],
   ["/control.js", "text/javascript"],
   ["/control.css", "text/css"],
 ]);
 export async function controlRoute(req, res, c = control) {
-  const path = req.url;
-  if (!path.startsWith("/control")) return false;
+  const path = pagePath(req);
+  if (!path.startsWith("/control") && path !== "/tv-locale.js") return false;
   function send(code, body, type = "application/json") {
     res.writeHead(code, {
       "Content-Type": type,

@@ -44,6 +44,8 @@ bash -n infra/ffplayout/test.sh
 bash -n scripts/ness.sh
 bash -n scripts/showcase.sh
 node --check tests/demo-ui.mjs
+node --check tests/showcase-english.mjs
+node --test infra/fast/language.test.mjs
 node --test tests/showcase.test.mjs tests/showcase-monitor.test.mjs tests/demo-campaign.test.mjs tests/presented.test.mjs
 npm --prefix infra/fast ci --ignore-scripts --no-audit --no-fund
 npm --prefix infra/fast audit --audit-level=low
