@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { ForbiddenException } from "@nestjs/common";
 type Grant = {
+  rightsId: string;
   release: string;
   digest: string;
   from: number;
@@ -34,10 +35,14 @@ export class VodEdge {
     ) => Promise<{ kid: string; key: string }>,
     private readonly now = Date.now,
   ) {}
-  private valid(grant: Grant | undefined): asserts grant is Grant {
+  private valid(
+    title: string,
+    grant: Grant | undefined,
+  ): asserts grant is Grant {
     const now = this.now();
     requireAccess(
       grant &&
+        grant.rightsId === `pp/${title}/eme` &&
         grant.origin === "synthetic" &&
         grant.device === "web" &&
         grant.mode === "vod" &&
@@ -69,7 +74,7 @@ export class VodEdge {
       typeof title === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(title),
     );
     const grant = await this.release(title);
-    this.valid(grant);
+    this.valid(title, grant);
     for (const [id, s] of this.sessions)
       if (this.now() >= s.expires) this.sessions.delete(id);
     // Single development household shared by both local devices.
@@ -89,7 +94,7 @@ export class VodEdge {
   private async check(id: string, token: string) {
     const s = this.authenticate(id, token);
     const grant = await this.release(s.title);
-    this.valid(grant);
+    this.valid(s.title, grant);
     requireAccess(
       this.authenticate(id, token) === s &&
         grant.release === s.release &&
@@ -115,18 +120,19 @@ export class VodEdge {
     const cacheKey = digest + "/" + file;
     let data = this.cache.get(cacheKey);
     if (!data) {
+      await this.check(id, token);
       data = await this.read(digest, file);
+      await this.check(id, token);
       if (data.length <= 2 * 1024 * 1024) {
         if (this.cache.size >= 32)
           this.cache.delete(this.cache.keys().next().value as string);
         this.cache.set(cacheKey, data);
       }
-    }
-    await this.check(id, token);
+    } else await this.check(id, token);
     return data;
   }
   async license(id: string, token: string, kids: unknown) {
-    const { digest } = this.authenticate(id, token);
+    const { digest } = await this.check(id, token);
     const { kid, key } = await this.key(digest);
     const encoded = Buffer.from(kid, "hex").toString("base64url");
     requireAccess(
