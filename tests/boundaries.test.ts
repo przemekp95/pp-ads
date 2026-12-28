@@ -27,6 +27,7 @@ function allowed(file: string, target: string): boolean {
       target === "apps/api/stream/index.js"
     );
   for (const module of [
+    "apps/api/c1/",
     "apps/api/ads/",
     "apps/api/media/",
     "apps/api/stream/",
@@ -45,6 +46,8 @@ function allowed(file: string, target: string): boolean {
 
 test("cross-module imports cannot bypass public entry points", () => {
   for (const [file, source, target] of [
+    ["apps/api/main.ts", 'import "./c1/company.js"', "./c1/company.js"],
+    ["apps/api/c1/order.ts", 'import "../ads/db.js"', "../ads/db.js"],
     ["apps/api/media/exchange.ts", 'import "../ads/db.js"', "../ads/db.js"],
     ["apps/api/main.ts", 'import "./ads/db.js"', "./ads/db.js"],
     ["apps/admin/main.tsx", 'import "./stream"', "./stream"],
@@ -82,6 +85,7 @@ test("modules may use their own files, public composition imports and shared con
   for (const [file, source] of [
     ["apps/api/media/exchange.ts", 'import "./index.js"'],
     ["apps/api/main.ts", 'import "./ads/index.js"; import "./stream/index.js"'],
+    ["apps/api/c1/quotes.ts", 'import "./company.js"'],
     ["apps/api/ads/a.ts", 'import "./db.js"; import "node:path"'],
     ["apps/api/stream/a.ts", 'import "../../../packages/contracts/data.js"'],
     ["apps/admin/main.tsx", 'import "./stream/index.js"; import "./style.css"'],
