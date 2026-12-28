@@ -1,5 +1,6 @@
 import { frameEvents } from "./FrameEvents.js";
-import { creative, schedule, attach } from "./Csai.js";
+import { progress } from "./CsaiResume.js";
+import { creative, schedule, attach, attachDash } from "./Csai.js";
 import { useEffect, useRef, useState } from "react";
 import { type Signed, isFill } from "../../../packages/contracts/break.js";
 
@@ -20,6 +21,8 @@ function playSpot(
   blob: Blob,
   signal: AbortSignal,
   onFrame: () => () => Promise<void>,
+  active: (visible: boolean) => void,
+  expires: number,
   observer?: ReturnType<typeof frameEvents>,
 ) {
   if (!video.requestVideoFrameCallback || !video.cancelVideoFrameCallback) {
@@ -27,6 +30,7 @@ function playSpot(
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {
+    const hls = blob.type === "application/vnd.apple.mpegurl";
     const url = URL.createObjectURL(blob);
     const source = new AbortController();
     let timer: number;
@@ -35,9 +39,13 @@ function playSpot(
     function finish() {
       if (done) return;
       done = true;
+      active(false);
+      clearTimeout(expiry);
       clearTimeout(timer);
       signal.removeEventListener("abort", finish);
-      video.onended =
+      video.onseeking =
+        video.onwaiting =
+        video.onended =
         video.onerror =
         video.ontimeupdate =
         video.onplay =
@@ -59,16 +67,22 @@ function playSpot(
       clearTimeout(timer);
       timer = window.setTimeout(failure, 3500);
     }
+    const expiry = window.setTimeout(
+      failure,
+      Math.max(0, expires - Date.now()),
+    );
     let frame: number;
     function observe(_: number, meta: VideoFrameCallbackMetadata) {
       if (done || signal.aborted) return;
       if (
         !video.paused &&
         !video.seeking &&
-        (observer || video.currentSrc === url)
+        (hls || video.currentSrc === url)
       ) {
+        if (Date.now() >= expires) return failure();
         observer?.frame(meta, video.played);
         complete ??= onFrame();
+        active(true);
       }
       if (observer) frame = video.requestVideoFrameCallback(observe);
     }
@@ -82,19 +96,23 @@ function playSpot(
     video.onended = () => {
       if (
         !signal.aborted &&
-        (observer || video.currentSrc === url) &&
+        (hls || video.currentSrc === url) &&
         playedThrough(video.played, 0, video.duration)
       )
         void complete?.();
       finish();
     };
-    video.onpause = () => clearTimeout(timer);
+    video.onseeking = video.onwaiting = () => active(false);
+    video.onpause = () => {
+      active(false);
+      clearTimeout(timer);
+    };
     video.onplay = arm;
     video.ontimeupdate = () => {
       if (!video.paused) arm();
     };
     arm();
-    if (observer)
+    if (hls)
       void attach(video, url, source.signal, failure).then(play, failure);
     else {
       video.src = url;
@@ -107,8 +125,13 @@ export function Rolls({
   lab = false,
   lang = "pl",
   hls = false,
-}: PlayerProps & { hls?: boolean }) {
-  const click = useRef<(() => void) | undefined>(undefined);
+  dash = false,
+}: PlayerProps & { hls?: boolean; dash?: boolean }) {
+  const adaptive = hls || dash;
+  const [visible, show] = useState(false);
+  const click = useRef<ReturnType<typeof frameEvents>["click"] | undefined>(
+    undefined,
+  );
   const movie = useRef<HTMLVideoElement>(null),
     ad = useRef<HTMLVideoElement>(null);
   const [busy, lock] = useState(false),
@@ -124,12 +147,13 @@ export function Rolls({
     const controller = new AbortController();
     if (lab) window.dispatchEvent(new Event("pp:session-start"));
     session.current = controller;
-    const playback = crypto.randomUUID();
+    const resume = adaptive && !lab ? progress(dash) : undefined;
+    const playback = resume?.session ?? crypto.randomUUID();
     const signal = controller.signal;
     lock(true);
     status("Ładowanie…");
     const report = () => lab && !signal.aborted;
-    let mid = false,
+    let mid = resume?.saved?.mid ?? false,
       midSeconds = 45,
       enabled = true;
     function end(message: PlayerState) {
@@ -139,6 +163,8 @@ export function Rolls({
     }
     const run = async (placement: Placement) => {
       film.pause();
+      if (placement === "post-roll") resume?.clear();
+      else resume?.save(film.currentTime, mid);
       status(lab ? `Decyzja · ${placement}` : "Ładowanie…");
       function note(value: string) {
         if (report()) emit(placement, value);
@@ -154,7 +180,7 @@ export function Rolls({
               vp9: Boolean(spot.canPlayType('video/webm; codecs="vp9"')),
               placement,
               session: playback,
-              ...(hls ? { evidence: "csai" } : {}),
+              ...(adaptive ? { evidence: "csai" } : {}),
             },
             timeout,
           )
@@ -164,13 +190,22 @@ export function Rolls({
         if (isFill(decision)) {
           reservation = signed;
           if (report()) emit(placement, "Rezerwacja", response);
-          const observer = hls
+          const observer = adaptive
             ? frameEvents(signed, "csai", 0, 10, loss, placement, report)
             : undefined;
-          const blob = hls
-            ? await creative(signed, decision, timeout)
+          const blob = adaptive
+            ? await creative(signed, decision, timeout, dash)
             : await (await post("decisions/media", signed, timeout)).blob();
           if (signal.aborted) return;
+          if (
+            adaptive &&
+            (!Number.isSafeInteger(signed.context.expires) ||
+              signed.context.expires <= Date.now() ||
+              signed.context.session !== playback ||
+              signed.context.placement !== placement ||
+              signed.context.maxSeconds !== 10)
+          )
+            throw Error();
           click.current = observer?.click;
           status(lab ? `Reklama · ${placement}` : "Reklama");
           await playSpot(
@@ -186,6 +221,8 @@ export function Rolls({
                   }
                 : confirmSpot(signed, loss, placement, report);
             },
+            show,
+            adaptive ? signed.context.expires : Date.now() + 60000,
             observer,
           );
           click.current = undefined;
@@ -202,6 +239,9 @@ export function Rolls({
         lock(false);
         return;
       }
+      await playFilm();
+    };
+    const playFilm = async () => {
       status("Film · Orbita");
       try {
         await film.play();
@@ -209,10 +249,21 @@ export function Rolls({
         if (!signal.aborted) end("Błąd filmu");
       }
     };
+    if (resume) {
+      window.addEventListener(
+        "pagehide",
+        () => {
+          if (!film.ended && film.readyState >= 2 && !film.seeking)
+            resume.save(film.currentTime, mid);
+        },
+        { signal },
+      );
+    }
     film.onseeking = () => {
       if (film.currentTime >= midSeconds) mid = true;
     };
     film.ontimeupdate = () => {
+      if (!film.paused && !film.seeking) resume?.save(film.currentTime, mid);
       if (
         !mid &&
         !film.paused &&
@@ -228,7 +279,7 @@ export function Rolls({
     signal.addEventListener("abort", () => {
       film.ontimeupdate = film.onseeking = film.onended = film.onerror = null;
     });
-    if (!hls) {
+    if (!adaptive) {
       film.src = "/media/film.webm";
       void run("pre-roll");
       return;
@@ -237,20 +288,32 @@ export function Rolls({
       try {
         midSeconds = await schedule(
           AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+          dash,
         );
       } catch {
         enabled = false;
       }
       if (signal.aborted) return;
       try {
-        await attach(film, "/api/v1/stream/film.m3u8", signal, () =>
-          end("Błąd filmu"),
-        );
+        const fail = () => end("Błąd filmu");
+        const position = resume?.saved?.position ?? 0;
+        if (dash) await attachDash(film, signal, fail, position);
+        else
+          await attach(
+            film,
+            "/api/v1/stream/film.m3u8",
+            signal,
+            fail,
+            position,
+          );
       } catch {
         if (!signal.aborted) end("Błąd filmu");
         return;
       }
-      if (!signal.aborted) await run("pre-roll");
+      if (!signal.aborted) {
+        if (resume?.saved) await playFilm();
+        else await run("pre-roll");
+      }
     })();
   }
   const showing = state.startsWith("Reklama");
@@ -280,7 +343,7 @@ export function Rolls({
         <video
           ref={movie}
           tabIndex={busy ? 0 : -1}
-          aria-label="Orbita"
+          aria-label={dash ? "Orbita · MPEG-DASH" : "Orbita"}
           playsInline
           muted
           controls={state === "Film · Orbita"}
@@ -306,15 +369,22 @@ export function Rolls({
           />
         )}
       </div>
-      {showing && hls && (
+      {showing && adaptive && visible && (
         <a
           href="/#stream"
           target="_blank"
           rel="noreferrer"
-          onClickCapture={() => click.current?.()}
+          onClickCapture={(e) => {
+            if (!click.current?.(ad.current, e.nativeEvent)) e.preventDefault();
+          }}
         >
-          Otwórz reklamę
+          {lang === "en" ? "Open ad" : "Otwórz reklamę"}
         </a>
+      )}
+      {dash && state === "Błąd filmu" && (
+        <p role="alert">
+          Nie można odtworzyć MPEG-DASH. <a href="#hls">Wybierz HLS</a>
+        </p>
       )}
       <PlaybackBar
         lang={lang}

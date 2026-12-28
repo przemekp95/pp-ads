@@ -18,10 +18,43 @@ function directory(digest: string) {
   if (!/^[a-f0-9]{64}$/.test(digest)) throw Error("VOD_DIGEST");
   return join(root, digest);
 }
+// Pinned Shaka profile: one fragment, track and sample run per segment.
+// Look only at box headers. Encoded media may contain arbitrary text.
+function singleBox(bytes: Buffer, type: string) {
+  let found: Buffer | undefined;
+  for (let offset = 0; offset < bytes.length;) {
+    if (bytes.length - offset < 8) throw Error("VOD_CLEAR");
+    const size = bytes.readUInt32BE(offset);
+    if (size < 8 || size > bytes.length - offset) throw Error("VOD_CLEAR");
+    if (bytes.toString("latin1", offset + 4, offset + 8) === type) {
+      if (found) throw Error("VOD_CLEAR");
+      found = bytes.subarray(offset + 8, offset + size);
+    }
+    offset += size;
+  }
+  if (!found) throw Error("VOD_CLEAR");
+  return found;
+}
+function requireEncryptionInfo(bytes: Buffer) {
+  const track = singleBox(singleBox(bytes, "moof"), "traf");
+  const run = singleBox(track, "trun");
+  const encryption = singleBox(track, "senc");
+  if (run.length < 8 || encryption.length < 8) throw Error("VOD_CLEAR");
+  const samples = run.readUInt32BE(4);
+  if (
+    !samples ||
+    encryption.readUInt32BE(4) !== samples ||
+    encryption.length < 8 + samples * 8
+  )
+    throw Error("VOD_CLEAR");
+}
 export async function readEncrypted(digest: string, file: string) {
   if (!/^(manifest\.mpd|init-\d+\.mp4|seg-\d+-\d+\.m4s)$/.test(file))
     throw Error("VOD_FILE");
-  return readFile(join(directory(digest), file));
+  const bytes = await readFile(join(directory(digest), file));
+  if (file === "manifest.mpd") requireStatic(bytes.toString("utf8"));
+  if (file.startsWith("seg-")) requireEncryptionInfo(bytes);
+  return bytes;
 }
 export async function readKey(
   digest: string,
@@ -70,6 +103,10 @@ async function tracks(source: string, tmp: string) {
   return inputs;
 }
 
+function requireStatic(mpd: string) {
+  if (!/<MPD\b[^>]*\stype="static"/.test(mpd)) throw Error("VOD_STATIC");
+}
+
 export async function encryptAbr(digest: string, source: string) {
   const dest = directory(digest);
   const binary = process.env.SHAKA_PACKAGER;
@@ -91,8 +128,10 @@ export async function encryptAbr(digest: string, source: string) {
         ...inputs,
         "--flagfile=flags",
         "--enable_raw_key_encryption",
+        "--clear_lead=0",
         "--protection_systems=CommonSystem",
         "--segment_duration=2",
+        "--generate_static_live_mpd",
         "--mpd_output=manifest.mpd",
       ],
       { cwd: tmp, timeout: 120000, env: { LANG: "C" } },
@@ -100,6 +139,7 @@ export async function encryptAbr(digest: string, source: string) {
       throw Error("VOD_PACKAGING");
     });
     const mpd = await readFile(join(tmp, "manifest.mpd"), "utf8");
+    requireStatic(mpd);
     if (!mpd.includes("cenc:default_KID") || !mpd.includes("cenc:pssh"))
       throw Error("VOD_CENC");
     for (const f of await readdir(tmp)) {
@@ -124,24 +164,32 @@ export async function encryptAbr(digest: string, source: string) {
     await rm(tmp, { recursive: true, force: true });
   }
 }
-async function checksums(dir: string) {
+async function checksums(dir: string, expected?: string) {
+  let invalidSegment = false;
   const hashes: Record<string, string> = {};
   for (const name of (await readdir(dir)).sort()) {
-    if (name !== "checksums.json")
-      hashes[name] = createHash("sha256")
-        .update(await readFile(join(dir, name)))
-        .digest("hex");
+    if (name === "checksums.json") continue;
+    const bytes = await readFile(join(dir, name));
+    hashes[name] = createHash("sha256").update(bytes).digest("hex");
+    if (name.startsWith("seg-")) {
+      try {
+        requireEncryptionInfo(bytes);
+      } catch {
+        invalidSegment = true;
+      }
+    }
   }
   if (!hashes["manifest.mpd"] || !hashes["key.json"] || !hashes["seg-0-1.m4s"])
     throw Error("VOD_INTEGRITY");
-  return JSON.stringify(hashes);
+  const actual = JSON.stringify(hashes);
+  if (expected !== undefined && actual !== expected)
+    throw Error("VOD_INTEGRITY");
+  requireStatic(await readFile(join(dir, "manifest.mpd"), "utf8"));
+  if (invalidSegment) throw Error("VOD_CLEAR");
+  return actual;
 }
 export async function verifyEncrypted(digest: string) {
   const dir = directory(digest);
-  if (
-    (await checksums(dir)) !==
-    (await readFile(join(dir, "checksums.json"), "utf8"))
-  )
-    throw Error("VOD_INTEGRITY");
+  await checksums(dir, await readFile(join(dir, "checksums.json"), "utf8"));
   await readKey(digest);
 }

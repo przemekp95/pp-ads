@@ -22,6 +22,7 @@ test("VOD guards warm ciphertext, renewal, exact expiry and key exchange", async
   let now = 1;
   let reads = 0;
   const grant = {
+    rightsId: "pp/film/eme",
     release: "v1",
     digest: "one",
     from: 0,
@@ -85,4 +86,45 @@ test("VOD guards warm ciphertext, renewal, exact expiry and key exchange", async
   await assert.rejects(edge.get(id, renewed.token, "seg-1-2.m4s"));
   await assert.rejects(edge.renew(id, renewed.token));
   await assert.rejects(edge.start("film"));
+});
+test("VOD rejects release profile changes and license outages without reading another asset", async () => {
+  const grant = {
+    release: "v1",
+    digest: "one",
+    from: 0,
+    until: 5000,
+    territory: "PL",
+    device: "web",
+    mode: "vod",
+    avod: true,
+    origin: "synthetic",
+    rightsId: "pp/film/eme",
+  };
+  let read = 0;
+  let keys = 0;
+  const edge = new VodEdge(
+    async () => grant,
+    async () => Buffer.from(String(++read)),
+    async () => {
+      keys++;
+      throw Error("unavailable");
+    },
+    () => 1,
+  );
+  const { id, token } = await edge.start("film");
+  await assert.rejects(edge.license(id, token, ["key"]));
+  assert.equal(read, 0);
+  for (const rightsId of [
+    "pp/other/eme",
+    "pp/film/license",
+    "pp/film/unknown",
+    "",
+  ]) {
+    grant.rightsId = rightsId;
+    await assert.rejects(edge.start("film"));
+    await assert.rejects(edge.renew(id, token));
+    await assert.rejects(edge.get(id, token, "manifest.mpd"));
+    await assert.rejects(edge.license(id, token, ["key"]));
+  }
+  assert.deepEqual({ read, keys }, { read: 0, keys: 1 });
 });
