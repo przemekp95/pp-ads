@@ -10,7 +10,18 @@ permissions:
   pull-requests: read
 jobs:
   report:
-    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.id == github.event.repository.id
+    if: >-
+      github.event.repository.id == 1508699508 &&
+      github.event.repository.owner.id == 33417144 &&
+      github.event.repository.private == true &&
+      github.actor_id == '33417144' &&
+      github.triggering_actor == github.actor &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.actor.id == 33417144 &&
+      github.event.workflow_run.triggering_actor.id == 33417144
     runs-on: [self-hosted, linux, x64, pp-ads-ness]
     timeout-minutes: 5
     steps:
