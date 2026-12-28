@@ -3,38 +3,53 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Emisja próbna • PP TV</title>
+    <title data-en="Broadcast rehearsal • PP TV">Emisja próbna • PP TV</title>
     <link rel="stylesheet" href="/tv.css" />
   </head>
   <body>
     <main>
-      <header>PP TV &nbsp; / &nbsp; STUDIO LOKALNE</header>
+      <header data-en="PP TV / LOCAL STUDIO">
+        PP TV &nbsp; / &nbsp; STUDIO LOKALNE
+      </header>
       <nav>
-        <a href="/">PP TV</a><a href="/schedule">Ramówka</a
-        ><a href="/control">Realizacja</a>
+        <a href="/">PP TV</a><a href="/schedule" data-en="Schedule">Ramówka</a
+        ><a href="/control" data-en="Control room">Realizacja</a>
       </nav>
-      <h1>Emisja próbna</h1>
-      <p>
+      <h1 data-en="Broadcast rehearsal">Emisja próbna</h1>
+      <p
+        data-en="Both regions and all four outputs run on one computer. Approve the schedule before starting."
+      >
         Oba regiony i cztery tory działają na tym samym komputerze. Przed
         startem zatwierdź ramówkę.
       </p>
       <div class="tools">
-        <button id="start" disabled>Rozpocznij próbę</button>
-        <strong id="state" role="status">Sprawdzam dostępność…</strong>
+        <button id="start" disabled data-en="Start rehearsal">
+          Rozpocznij próbę
+        </button>
+        <strong id="state" role="status" data-en="Checking availability…"
+          >Sprawdzam dostępność…</strong
+        >
       </div>
       <p role="alert" id="notice"></p>
-      <label for="track">Podgląd sygnału</label>
+      <label for="track" data-en="Signal preview">Podgląd sygnału</label>
       <select id="track">
         <option value="r1a">Region 1 · A</option>
         <option value="r1b">Region 1 · B</option>
         <option value="r2a">Region 2 · A</option>
         <option value="r2b">Region 2 · B</option>
       </select>
-      <video muted playsinline controls aria-label="Wybrany tor emisji"></video>
+      <video
+        muted
+        playsinline
+        controls
+        aria-label="Wybrany tor emisji"
+        data-en-label="Selected broadcast output"
+      ></video>
       <p id="hint"></p>
-      <h2>Ostatnie segmenty</h2>
+      <h2 data-en="Latest segments">Ostatnie segmenty</h2>
       <div class="tracks" id="outputs"></div>
     </main>
+    <script src="/tv-locale.js"></script>
     <script src="/hls.js"></script>
     <script type="module" src="/broadcast.js"></script>
   </body>

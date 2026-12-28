@@ -8,7 +8,7 @@ async function watch(mode) {
   video.removeAttribute("src");
   video.load();
   const started = performance.now();
-  const result = (window.result = {
+  const result = {
     mode,
     sessions: [],
     frames: 0,
@@ -16,7 +16,8 @@ async function watch(mode) {
     hashes: [],
     captions: "",
     stallMs: 0,
-  });
+  };
+  window.result = result;
   let current = document.querySelector("select").selectedIndex;
   const controls = document.querySelectorAll("button,select");
   for (const button of controls) button.disabled = true;
@@ -24,7 +25,8 @@ async function watch(mode) {
     if (result.done) return;
     result.error = error?.message;
     result.done = true;
-    if (error) label.textContent = "Błąd • " + error.message;
+    if (error)
+      label.textContent = window.tvText("Błąd • ", "Error • ") + error.message;
     for (const button of controls) button.disabled = false;
   }
   async function session() {
@@ -33,11 +35,12 @@ async function watch(mode) {
     const response = await fetch(host + "/archive/" + region + "/" + mode);
     if (response.status === 403 && !result.sessions.length) {
       result.denied = true;
-      label.textContent = "Odmowa • " + mode;
+      label.textContent = window.tvText("Odmowa • ", "Access denied • ") + mode;
       finish();
       return;
     }
-    if (!response.ok) throw Error("Sesja " + response.status);
+    if (!response.ok)
+      throw Error(window.tvText("Sesja ", "Session ") + response.status);
     const item = await response.json();
     const first = result.sessions[0];
     if (
@@ -47,7 +50,7 @@ async function watch(mode) {
         JSON.stringify(first.segmentStartMs) !==
           JSON.stringify(item.segmentStartMs))
     )
-      throw Error("Niezgodność UTC");
+      throw Error(window.tvText("Niezgodność UTC", "UTC mismatch"));
     result.sessions.push(item);
     label.textContent =
       region + " • " + mode + " • " + new Date(item.startMs).toISOString();
@@ -78,13 +81,18 @@ async function watch(mode) {
             current = 1 - current;
             const index = await session();
             const manifest = await fetch(index);
-            if (!manifest.ok) throw Error("Brak manifestu");
+            if (!manifest.ok)
+              throw Error(
+                window.tvText("Brak manifestu", "Manifest unavailable"),
+              );
             urls = (await manifest.text())
               .split(/\r?\n/)
               .filter((s) => s.endsWith(".ts"))
               .map((s) => new URL(s, index).href);
             if (urls.length !== 3 || !urls[n].endsWith("/" + n + ".ts"))
-              throw Error("Brak segmentu");
+              throw Error(
+                window.tvText("Brak segmentu", "Segment unavailable"),
+              );
             url = urls[n];
             response = await fetch(url);
             result.switches.push({

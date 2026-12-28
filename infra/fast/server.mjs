@@ -1,3 +1,4 @@
+import { pagePath } from "./page-path.mjs";
 import { scheduleRoute } from "./schedule.mjs";
 import { controlRoute } from "./control.mjs";
 import { playoutRoute, playoutRunning } from "./playout-route.mjs";
@@ -93,7 +94,7 @@ const server = createServer(async (req, res) => {
   };
   const hls = (data) => send("application/vnd.apple.mpegurl", data);
   const json = (data) => send("application/json", JSON.stringify(data));
-  const path = req.url;
+  const path = pagePath(req);
   try {
     if (
       req.headers.host !== host ||

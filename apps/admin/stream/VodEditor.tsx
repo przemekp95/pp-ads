@@ -1,3 +1,4 @@
+import { t } from "./language.js";
 import { useState } from "react";
 
 type Props = { token: string; sourceId?: string; digest?: string };
@@ -9,7 +10,7 @@ export function VodEditor({ token, sourceId, digest }: Props) {
   const [base, setBase] = useState(0);
   const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
   const [until, setUntil] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<[string, string]>();
   const [busy, setBusy] = useState(false);
   const ref = { title, version: base + 1 };
   const scope = { territory: "PL", device: "web", mode: "vod", avod: true };
@@ -29,7 +30,7 @@ export function VodEditor({ token, sourceId, digest }: Props) {
   }
   async function run(action: string) {
     setBusy(true);
-    setMessage("");
+    setMessage(undefined);
     try {
       if (action === "draft") {
         const root = "pp/" + title + "/";
@@ -63,37 +64,56 @@ export function VodEditor({ token, sourceId, digest }: Props) {
             },
           },
         });
-        setMessage("Zapisano szkic wersji " + ref.version + ".");
+        setMessage([
+          `Zapisano szkic wersji ${ref.version}.`,
+          `Saved draft version ${ref.version}.`,
+        ]);
       } else if (action === "review") {
         await send("media/review", { ...ref, approve: true });
-        setMessage("Zatwierdzono wersję " + ref.version + ".");
+        setMessage([
+          `Zatwierdzono wersję ${ref.version}.`,
+          `Approved version ${ref.version}.`,
+        ]);
       } else if (action === "publish") {
         await send("media/publish", { ...ref, ...scope });
-        setMessage("Opublikowano wersję " + ref.version + ".");
+        setMessage([
+          `Opublikowano wersję ${ref.version}.`,
+          `Published version ${ref.version}.`,
+        ]);
       } else {
         const { key, version } = await send("media/current", { title });
         if (version !== ref.version) throw Error();
         await send("media/withdraw", { ...ref, key });
-        setMessage("Wycofano wersję " + ref.version + ".");
+        setMessage([
+          `Wycofano wersję ${ref.version}.`,
+          `Withdrew version ${ref.version}.`,
+        ]);
       }
     } catch {
-      setMessage(
+      setMessage([
         "Nie potwierdzono operacji. Sprawdź rolę, wersję, prawa i stan kodowania.",
-      );
+        "Could not confirm the action. Check your role, version, rights and encoding status.",
+      ]);
     } finally {
       setBusy(false);
     }
   }
   return (
     <fieldset disabled={busy}>
-      <legend>Publikacja VOD · DASH Clear Key</legend>
+      <legend>
+        {t(
+          "Publikacja VOD · DASH Clear Key",
+          "VOD publishing · DASH Clear Key",
+        )}
+      </legend>
       <p>
-        Tylko syntetyczne filmy testowe, Polska, przeglądarka, AVOD. Po
-        kodowaniu użyj kolejno tokenów redaktora, technika, osoby sprawdzającej
-        prawa i administratora.
+        {t(
+          "Tylko syntetyczne filmy testowe, Polska, przeglądarka, AVOD. Po kodowaniu użyj kolejno tokenów redaktora, technika, osoby sprawdzającej prawa i administratora.",
+          "Synthetic test videos only. Browser AVOD in Poland. After encoding, use the editor, technical reviewer, rights reviewer and administrator tokens in that order.",
+        )}
       </p>
       <label>
-        Identyfikator filmu
+        {t("Identyfikator filmu", "Video ID")}
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -101,7 +121,10 @@ export function VodEditor({ token, sourceId, digest }: Props) {
         />
       </label>
       <label>
-        Wersja bazowa (0 dla nowego filmu)
+        {t(
+          "Wersja bazowa (0 dla nowego filmu)",
+          "Base version (0 for a new video)",
+        )}
         <input
           type="number"
           min={0}
@@ -110,7 +133,7 @@ export function VodEditor({ token, sourceId, digest }: Props) {
         />
       </label>
       <label>
-        Nazwa filmu
+        {t("Nazwa filmu", "Video title")}
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -118,7 +141,7 @@ export function VodEditor({ token, sourceId, digest }: Props) {
         />
       </label>
       <label>
-        Identyfikator serii (opcjonalnie)
+        {t("Identyfikator serii (opcjonalnie)", "Series ID (optional)")}
         <input
           value={series}
           onChange={(e) => setSeries(e.target.value)}
@@ -127,7 +150,7 @@ export function VodEditor({ token, sourceId, digest }: Props) {
       </label>
       {series && (
         <label>
-          Numer odcinka
+          {t("Numer odcinka", "Episode number")}
           <input
             type="number"
             min={1}
@@ -137,7 +160,7 @@ export function VodEditor({ token, sourceId, digest }: Props) {
         </label>
       )}
       <label>
-        Prawa od (UTC)
+        {t("Prawa od (UTC)", "Rights start (UTC)")}
         <input
           type="date"
           value={from}
@@ -145,7 +168,7 @@ export function VodEditor({ token, sourceId, digest }: Props) {
         />
       </label>
       <label>
-        Prawa do (UTC, bez tego dnia)
+        {t("Prawa do (UTC, bez tego dnia)", "Rights end (UTC, exclusive)")}
         <input
           type="date"
           value={until}
@@ -153,9 +176,10 @@ export function VodEditor({ token, sourceId, digest }: Props) {
         />
       </label>
       <p>
-        Zapisz szkic jako redaktor. Zatwierdź wersję {ref.version} osobno każdą
-        z trzech ról. Administrator może opublikować lub wycofać wskazaną
-        wersję.
+        {t(
+          `Zapisz szkic jako redaktor. Zatwierdź wersję ${ref.version} osobno każdą z trzech ról. Administrator może opublikować lub wycofać wskazaną wersję.`,
+          `Save the draft as an editor. Approve version ${ref.version} separately in each of the three roles. An administrator can publish or withdraw this version.`,
+        )}
       </p>
       <div className="media-actions">
         <button
@@ -163,19 +187,19 @@ export function VodEditor({ token, sourceId, digest }: Props) {
           disabled={!sourceId || !digest || !name || !title || !until}
           onClick={() => run("draft")}
         >
-          Zapisz szkic VOD
+          {t("Zapisz szkic VOD", "Save VOD draft")}
         </button>
         <button type="button" onClick={() => run("review")}>
-          Zatwierdź wersję
+          {t("Zatwierdź wersję", "Approve version")}
         </button>
         <button type="button" onClick={() => run("publish")}>
-          Opublikuj VOD
+          {t("Opublikuj VOD", "Publish VOD")}
         </button>
         <button type="button" onClick={() => run("withdraw")}>
-          Wycofaj VOD
+          {t("Wycofaj VOD", "Withdraw VOD")}
         </button>
       </div>
-      <p role="status">{message}</p>
+      <p role="status">{message && t(...message)}</p>
     </fieldset>
   );
 }

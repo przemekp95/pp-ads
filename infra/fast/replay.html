@@ -1,30 +1,36 @@
 <!doctype html>
 <html lang="pl">
   <meta charset="utf-8" />
-  <title>PP TV • odbiór lokalny</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" /><title
+    data-en="PP TV • local playback"
+  >
+    PP TV • odbiór lokalny
+  </title>
   <link rel="stylesheet" href="/tv.css" />
   <script src="/hls.js"></script>
   <script type="module" src="/replay.js"></script>
   <main>
-    <header>PP TV / PRÓBA LOKALNA</header>
-    <h1>Odtwarzanie kanału</h1>
+    <nav></nav>
+    <header data-en="PP TV / LOCAL TEST">PP TV / PRÓBA LOKALNA</header>
+    <h1 data-en="Channel playback">Odtwarzanie kanału</h1>
     <label
-      >Źródło
-      <select>
+      ><span data-en="Source">Źródło</span
+      ><select>
         <option>r1</option>
         <option>r2</option>
       </select></label
     >
-    <button id="live">Na żywo</button>
-    <button id="start">Od początku</button>
+    <button id="live" data-en="Live">Na żywo</button>
+    <button id="start" data-en="From the start">Od początku</button>
     <button id="rewind">−90 min</button>
-    <button id="catchup">−6 dni</button>
+    <button id="catchup" data-en="−6 days">−6 dni</button>
     <p><output></output></p>
     <video muted playsinline crossorigin="anonymous"></video>
     <p>
-      <button id="outside">Poza oknem</button>
-      <button id="blocked">Blokada</button>
-      <button id="expired">Po terminie</button>
+      <button id="outside" data-en="Outside the window">Poza oknem</button>
+      <button id="blocked" data-en="Blocked">Blokada</button>
+      <button id="expired" data-en="Expired">Po terminie</button>
     </p>
   </main>
+  <script src="/tv-locale.js"></script>
 </html>

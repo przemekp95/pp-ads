@@ -1,28 +1,35 @@
 const byId = (id) => document.getElementById(id);
-const source = (id) => (id === "slate" ? "Plansza zastępcza" : "Wejście " + id);
+const source = (id) =>
+  id === "slate"
+    ? window.tvText("Plansza zastępcza", "Fallback slate")
+    : window.tvText("Wejście ", "Input ") + id;
 const description = {
-  silence: "Cisza",
-  freeze: "Zamrożenie obrazu",
-  drift: "Dryf A/V",
-  missing: "Brak sygnału",
-  stale: "Brak aktualizacji",
-  encoder: "Błąd kodowania",
-  failed: "Przerwana emisja",
+  silence: window.tvText("Cisza", "Silence"),
+  freeze: window.tvText("Zamrożenie obrazu", "Frozen video"),
+  drift: window.tvText("Dryf A/V", "A/V drift"),
+  missing: window.tvText("Brak sygnału", "No signal"),
+  stale: window.tvText("Brak aktualizacji", "No updates"),
+  encoder: window.tvText("Błąd kodowania", "Encoding error"),
+  failed: window.tvText("Przerwana emisja", "Broadcast interrupted"),
 };
 const alarm = (code) => {
   const [id, kind] = code.split(":");
   return (
-    (id === "encoder" ? "Emisja" : id.toUpperCase()) + " · " + description[kind]
+    (id === "encoder"
+      ? window.tvText("Emisja", "Broadcast")
+      : id.toUpperCase()) +
+    " · " +
+    description[kind]
   );
 };
 const events = {
   alarm: "Alarm",
-  clear: "Ustąpienie",
+  clear: window.tvText("Ustąpienie", "Cleared"),
   operator: "Operator",
-  automatic: "Automat",
-  begin: "Rozpoczęto próbę",
-  ended: "Koniec próby",
-  failed: "Błąd emisji",
+  automatic: window.tvText("Automat", "Automatic"),
+  begin: window.tvText("Rozpoczęto próbę", "Rehearsal started"),
+  ended: window.tvText("Koniec próby", "Rehearsal ended"),
+  failed: window.tvText("Błąd emisji", "Broadcast error"),
 };
 let version,
   busy = false,
@@ -30,11 +37,11 @@ let version,
 const monitors = ["A", "B"].map((id) => {
   const section = byId("monitor").content.firstElementChild.cloneNode(true);
   const video = section.querySelector("video");
-  video.setAttribute("aria-label", "Podgląd " + id);
+  video.setAttribute("aria-label", window.tvText("Podgląd ", "Preview ") + id);
   section.querySelector("h2").textContent = source(id);
   const button = section.querySelector("button");
   button.id = id;
-  button.textContent = "Wybierz " + id;
+  button.textContent = window.tvText("Wybierz ", "Select ") + id;
   byId("inputs").append(section);
   return { id, section, button, video };
 });
@@ -50,16 +57,19 @@ function display(state) {
     (code) => !code.startsWith("A:") && !code.startsWith("B:"),
   );
   byId("status").textContent = ready
-    ? "Wybrano · " + source(active)
+    ? window.tvText("Wybrano · ", "Selected · ") + source(active)
     : status === "failed"
-      ? "Emisja przerwana"
+      ? window.tvText("Emisja przerwana", "Broadcast interrupted")
       : status === "ended"
-        ? "Próba zakończona"
-        : "Oczekiwanie na emisję";
+        ? window.tvText("Próba zakończona", "Rehearsal finished")
+        : window.tvText("Oczekiwanie na emisję", "Waiting for broadcast");
   byId("alert").textContent = alarms.length
     ? alarms.map(alarm).join(" / ")
     : ready && active === "slate"
-      ? "Po kontroli podglądu wybierz wejście, aby wrócić do programu."
+      ? window.tvText(
+          "Po kontroli podglądu wybierz wejście, aby wrócić do programu.",
+          "Check the preview, then select an input to return to the programme.",
+        )
       : "";
   for (const { id, section, button, video } of monitors) {
     const data = inputs[id];
@@ -67,20 +77,23 @@ function display(state) {
     section.dataset.alarm = String(issues.length > 0);
     const fields = issues.length
       ? issues.map((key) => description[key])
-      : ["Dźwięk i obraz prawidłowe"];
-    if (data?.driftMs != null) fields.push("Dryf A/V " + data.driftMs + " ms");
+      : [window.tvText("Dźwięk i obraz prawidłowe", "Audio and video OK")];
+    if (data?.driftMs != null)
+      fields.push(
+        window.tvText("Dryf A/V ", "A/V drift ") + data.driftMs + " ms",
+      );
     section.querySelector(".health").textContent =
       ready && !alarms.includes("encoder:stale")
         ? fields.join(" · ")
-        : "Brak bieżącej próbki";
+        : window.tvText("Brak bieżącej próbki", "No current sample");
     button.disabled = !ready || blocked || !!issues.length || active === id;
     button.setAttribute("aria-pressed", String(ready && active === id));
     button.textContent =
       ready && active === id
-        ? "Wybrano " + id
+        ? window.tvText("Wybrano ", "Selected ") + id
         : ready && active === "slate"
-          ? "Potwierdź powrót na " + id
-          : "Wybierz " + id;
+          ? window.tvText("Potwierdź powrót na ", "Confirm return to ") + id
+          : window.tvText("Wybierz ", "Select ") + id;
     if (
       !ready ||
       issues.includes("missing") ||
@@ -106,12 +119,13 @@ function display(state) {
       const row = document.createElement("div");
       const age = manifests[id];
       row.append(
-        element("dt", "Tor " + id.toUpperCase()),
+        element("dt", window.tvText("Tor ", "Output ") + id.toUpperCase()),
         element(
           "dd",
           !ready || age == null
             ? "—"
-            : (age / 1000).toFixed(1).replace(".", ",") + " s",
+            : (age / 1000).toFixed(1).replace(".", window.tvText(",", ".")) +
+                " s",
         ),
       );
       return row;
@@ -160,8 +174,11 @@ async function refresh(id) {
   } catch {
     if (token.signal.aborted) return;
     byId("status").textContent = id
-      ? "Nie potwierdzono zmiany. Sprawdź dziennik."
-      : "Brak łączności z reżyserką";
+      ? window.tvText(
+          "Nie potwierdzono zmiany. Sprawdź dziennik.",
+          "Change not confirmed. Check the operator log.",
+        )
+      : window.tvText("Brak łączności z reżyserką", "Control room unavailable");
     document.querySelectorAll("button").forEach((button) => {
       button.disabled = true;
     });

@@ -1,3 +1,4 @@
+import { locale } from "./language.js";
 import { checkpoint, saveOnHide } from "./SsaiResume.js";
 import { frameEvents } from "./FrameEvents.js";
 import { useEffect, useRef, useState } from "react";
@@ -5,6 +6,7 @@ import { MonitorPlay } from "lucide-react";
 import type { Signed } from "../../../packages/contracts/break.js";
 
 import {
+  useDemoCaptions,
   type PlayerState,
   type PlayerProps,
   PlaybackBar,
@@ -109,11 +111,15 @@ export function programTime(
   );
 }
 
-export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
+export function HlsPlayer({
+  lab = false,
+  lang = locale() === "en-US" ? "en" : "pl",
+}: PlayerProps) {
   const click = useRef<ReturnType<typeof frameEvents>["click"] | undefined>(
     undefined,
   );
   const video = useRef<HTMLVideoElement>(null);
+  useDemoCaptions(video, lang);
   const cleanup = useRef(() => {});
   useEffect(() => () => cleanup.current(), []);
   const [state, status] = useState<PlayerState>("Gotowy");
@@ -481,7 +487,7 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
       </div>
       {state.startsWith("Reklama") && visible && (
         <a
-          href="/#stream"
+          href={lang === "en" ? "/?lang=en#stream" : "/#stream"}
           target="_blank"
           rel="noreferrer"
           onClickCapture={(e) => {

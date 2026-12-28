@@ -3,38 +3,43 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Reżyserka · PP TV</title>
+    <title data-en="Control room · PP TV">Reżyserka · PP TV</title>
     <link rel="stylesheet" href="/control.css" />
     <script src="/control.js" defer></script>
   </head>
   <body>
     <main>
-      <nav aria-label="Kanał">
-        <a href="/">PP TV</a><a href="/schedule">Ramówka</a
-        ><a href="/broadcast">Emisja próbna</a>
+      <nav aria-label="Kanał" data-en-label="Channel">
+        <a href="/">PP TV</a><a href="/schedule" data-en="Schedule">Ramówka</a
+        ><a href="/broadcast" data-en="Broadcast rehearsal">Emisja próbna</a>
       </nav>
       <header>
-        <h1>Reżyserka</h1>
-        <p id="status" role="status">Łączenie…</p>
+        <h1 data-en="Control room">Reżyserka</h1>
+        <p id="status" role="status" data-en="Connecting…">Łączenie…</p>
       </header>
       <p id="alert" role="alert"></p>
       <div id="inputs"></div>
       <section class="bar">
         <div>
-          <h2>Plansza zastępcza</h2>
-          <p>Materiał testowy z dźwiękiem, zapętlony do ręcznego powrotu.</p>
+          <h2 data-en="Fallback slate">Plansza zastępcza</h2>
+          <p
+            data-en="Test footage with audio loops until you switch back manually."
+          >
+            Materiał testowy z dźwiękiem, zapętlony do ręcznego powrotu.
+          </p>
         </div>
-        <button id="slate" disabled>Włącz planszę</button>
+        <button id="slate" disabled data-en="Show slate">Włącz planszę</button>
       </section>
       <section>
-        <h2>Wiek manifestów</h2>
+        <h2 data-en="Manifest age">Wiek manifestów</h2>
         <dl id="tracks"></dl>
       </section>
       <section>
-        <h2>Dziennik operatora</h2>
+        <h2 data-en="Operator log">Dziennik operatora</h2>
         <ol id="history"></ol>
       </section>
     </main>
+    <script src="/tv-locale.js"></script>
     <template id="monitor">
       <section>
         <h2></h2>

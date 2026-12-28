@@ -1,9 +1,10 @@
+import { t } from "./language.js";
 import { decision, impressionUrl } from "../../../packages/contracts/index.js";
 import { Play, MonitorPlay, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { isFill, type Signed } from "../../../packages/contracts/break.js";
 
-import { PosterStart } from "./Playback.js";
+import { PosterStart, englishState, type PlayerState } from "./Playback.js";
 async function avodSpot(video: HTMLVideoElement) {
   const signal = AbortSignal.timeout(3000);
   async function post(path: string, body: unknown) {
@@ -38,9 +39,9 @@ export function Player({
   const video = useRef<HTMLVideoElement>(null);
   const [viewer, choose] = useState("A");
   const [xml, show] = useState("");
-  const [state, status] = useState("Gotowy");
+  const [state, status] = useState<PlayerState>("Gotowy");
   const [busy, lock] = useState(false);
-  const [reason, why] = useState("");
+  const [reason, why] = useState<[string, string]>();
   const [last, remember] = useState("");
   const [loss, simulate] = useState(false);
   async function confirm(url: string, drop = false) {
@@ -51,15 +52,19 @@ export function Player({
           signal: AbortSignal.timeout(2000),
         });
         if (!response.ok) {
-          why("Odrzucone potwierdzenie");
+          why(["Odrzucone potwierdzenie", "Confirmation rejected"]);
           return;
         }
         if (drop && attempt === 0) continue;
         const result = await response.json();
-        why(result.duplicate ? "Duplikat · bez dopłaty" : "Zaksięgowano");
+        why(
+          result.duplicate
+            ? ["Duplikat · bez dopłaty", "Duplicate · no extra charge"]
+            : ["Zaksięgowano", "Charge posted"],
+        );
         return;
       } catch {
-        if (attempt === 1) why("Brak potwierdzenia");
+        if (attempt === 1) why(["Brak potwierdzenia", "No confirmation"]);
       }
     }
   }
@@ -93,7 +98,7 @@ export function Player({
     lock(true);
     show("");
     status(stream ? "Ładowanie…" : "Decyzja…");
-    why("");
+    why(undefined);
     try {
       let media: string;
       let url: string | undefined;
@@ -112,7 +117,12 @@ export function Player({
         if (!r.ok || v !== video.current) throw Error();
         const data = decision(await r.json());
         if (data.reason !== undefined) {
-          why(data.reason);
+          const reasons = new Map([
+            ["Limit sesji", "Session limit reached"],
+            ["Brak budżetu", "Insufficient budget"],
+            ["Limit dzienny", "Daily limit reached"],
+          ]);
+          why([data.reason, reasons.get(data.reason) ?? "No ad available"]);
           return film();
         }
         const doc = new DOMParser().parseFromString(
@@ -122,14 +132,14 @@ export function Player({
         const file = doc.querySelector("MediaFile")?.textContent;
         if (file !== `${location.origin}/media/spot.webm`) throw Error();
 
-        why("Rezerwacja");
+        why(["Rezerwacja", "Reservation"]);
         media = file;
         url = impressionUrl(
           doc.querySelector("Impression")?.textContent,
           location.origin,
         );
         for (const tag of doc.querySelectorAll("Impression, AdServingId"))
-          tag.textContent = "[ukryto]";
+          tag.textContent = "[redacted]";
         show(new XMLSerializer().serializeToString(doc));
       }
       status(avod ? "Reklama" : "Reklama · 10 s");
@@ -139,7 +149,7 @@ export function Player({
       const arm = () => {
         clearTimeout(timer);
         timer = window.setTimeout(() => {
-          why("Przekroczono czas oczekiwania na spot");
+          why(["Przekroczono czas oczekiwania na spot", "Ad timed out"]);
           film();
         }, 3000);
       };
@@ -182,7 +192,7 @@ export function Player({
         if (active) film();
       }
     } catch {
-      why("Brak odpowiedzi");
+      why(["Brak odpowiedzi", "No response"]);
       film();
     }
   }
@@ -190,7 +200,7 @@ export function Player({
     <section className="player">
       <h2>
         <MonitorPlay />
-        Podgląd emisji{" "}
+        {t("Podgląd emisji", "Playback preview")}{" "}
         <span>{avod ? "AVOD · Pre-roll" : "CSAI · Pre-roll 10 s"}</span>
       </h2>
       <div className="screen">
@@ -216,14 +226,14 @@ export function Player({
       <div className="bar">
         {!stream && !avod && (
           <select
-            aria-label="Sesja"
+            aria-label={t("Sesja", "Session")}
             disabled={busy}
             value={viewer}
             onChange={(e) => choose(e.target.value)}
           >
             {["A", "B", "C"].map((s) => (
               <option key={s} value={s}>
-                Sesja {s}
+                {t("Sesja", "Session")} {s}
               </option>
             ))}
           </select>
@@ -236,12 +246,12 @@ export function Player({
             onClick={start}
           >
             <Play fill="currentColor" />
-            Odtwórz
+            {t("Odtwórz", "Play")}
           </button>
         )}
         <span aria-live="polite">
-          {state}
-          {!stream && reason ? ` · ${reason}` : ""}
+          {t(state, englishState(state))}
+          {!stream && reason ? ` · ${t(...reason)}` : ""}
         </span>
       </div>
       {!stream && !avod && (
@@ -253,7 +263,7 @@ export function Player({
               disabled={busy}
               onChange={(e) => simulate(e.target.checked)}
             />{" "}
-            Symuluj utratę odpowiedzi
+            {t("Symuluj utratę odpowiedzi", "Simulate response loss")}
           </label>
           <button
             type="button"
@@ -262,20 +272,23 @@ export function Player({
             onClick={() => confirm(last)}
           >
             <RefreshCw />
-            Ponów potwierdzenie
+            {t("Ponów potwierdzenie", "Retry confirmation")}
           </button>
         </div>
       )}
       {stream && (
         <div className="info">
-          <strong>O filmie</strong>Trzy planety krążą wokół wspólnej gwiazdy.
-          Krótka animacja PP Solutions o rytmie ruchu orbitalnego.
+          <strong>{t("O filmie", "About the film")}</strong>
+          {t(
+            "Trzy planety krążą wokół wspólnej gwiazdy. Krótka animacja PP Solutions o rytmie ruchu orbitalnego.",
+            "Three planets orbit a single star. A short animation by PP Solutions about the rhythm of orbital motion.",
+          )}
         </div>
       )}
       {!stream && xml && (
         <details className="xml">
           <summary>VAST 4.3</summary>
-          <pre>{xml}</pre>
+          <pre>{xml.replaceAll("[redacted]", t("[ukryto]", "[redacted]"))}</pre>
         </details>
       )}
     </section>

@@ -1,23 +1,24 @@
+import { t, locale } from "./language.js";
 import { nextPage, pageQuery, type PageCursor } from "./page-cursor.js";
 import { useState } from "react";
-const states = {
-  pending: "W kolejce",
-  processing: "W toku",
-  retry: "Oczekuje na ponowienie",
-  done: "Zakończone",
-  dead: "Wyczerpane próby",
-};
-const actions: Record<string, string> = {
-  claimed: "Pobranie",
-  reclaimed: "Przejęcie",
-  done: "Zakończenie",
-  retry: "Kolejna próba",
-  dead: "Wyczerpane próby",
-  replay: "Ręczne ponowienie",
-};
+const eventStates = () => ({
+  pending: t("W kolejce", "Queued"),
+  processing: t("W toku", "Processing"),
+  retry: t("Oczekuje na ponowienie", "Waiting to retry"),
+  done: t("Zakończone", "Completed"),
+  dead: t("Wyczerpane próby", "Retries exhausted"),
+});
+const eventActions = (): Record<string, string> => ({
+  claimed: t("Pobranie", "Claimed"),
+  reclaimed: t("Przejęcie", "Reclaimed"),
+  done: t("Zakończenie", "Completed"),
+  retry: t("Kolejna próba", "Retry"),
+  dead: t("Wyczerpane próby", "Retries exhausted"),
+  replay: t("Ręczne ponowienie", "Manual replay"),
+});
 type Item = {
   id: string;
-  status: keyof typeof states;
+  status: keyof ReturnType<typeof eventStates>;
   attempts: number;
   created: number;
   type: string;
@@ -32,7 +33,7 @@ type Entry = {
   reason: string | null;
 };
 type Page<T> = { items: T[]; more: boolean; cursor?: PageCursor };
-const date = (ms: number) => new Date(ms).toLocaleString("pl-PL");
+const date = (ms: number) => new Date(ms).toLocaleString(locale());
 function Pages({
   page,
   load,
@@ -45,7 +46,7 @@ function Pages({
     <div className="house-row">
       {page.cursor && (
         <button type="button" onClick={() => load(page.cursor?.previous)}>
-          Nowsze
+          {t("Nowsze", "Newer")}
         </button>
       )}
       {page.more && last && (
@@ -60,7 +61,7 @@ function Pages({
             )
           }
         >
-          Starsze
+          {t("Starsze", "Older")}
         </button>
       )}
     </div>
@@ -71,6 +72,8 @@ export function EventPanel({
 }: {
   request: (path: string, init?: RequestInit) => Promise<Response>;
 }) {
+  const states = eventStates();
+  const actions = eventActions();
   const [events, setEvents] = useState<Page<Item> & { canReplay: boolean }>();
   const [history, setHistory] = useState<Page<Entry> & { event: Item }>();
   const [filter, setFilter] = useState("");
@@ -121,23 +124,29 @@ export function EventPanel({
             } else void run(() => list());
           }}
         >
-          Przetwarzanie zdarzeń
+          {t("Przetwarzanie zdarzeń", "Event processing")}
         </button>
-        {busy && <span role="status">Łączenie…</span>}
-        {sent && <span role="status">Zlecono ponowienie.</span>}
+        {busy && <span role="status">{t("Łączenie…", "Connecting…")}</span>}
+        {sent && (
+          <span role="status">
+            {t("Zlecono ponowienie.", "Replay requested.")}
+          </span>
+        )}
         {error && (
           <span role="alert">
-            Nie udało się potwierdzić stanu. Sprawdź dostęp i odśwież listę
-            przed kolejną próbą.
+            {t(
+              "Nie udało się potwierdzić stanu. Sprawdź dostęp i odśwież listę przed kolejną próbą.",
+              "Unable to confirm the status. Check your access and refresh the list before trying again.",
+            )}
           </span>
         )}
       </div>
       {events && (
         <section style={{ marginBottom: 20, overflowWrap: "anywhere" }}>
-          <h2>Przetwarzanie zdarzeń</h2>
+          <h2>{t("Przetwarzanie zdarzeń", "Event processing")}</h2>
           <div className="house-row">
             <label>
-              Stan zdarzenia
+              {t("Stan zdarzenia", "Event status")}
               <select
                 value={filter}
                 onChange={(e) => {
@@ -146,7 +155,7 @@ export function EventPanel({
                   void run(() => list(undefined, value));
                 }}
               >
-                <option value="">Wszystkie</option>
+                <option value="">{t("Wszystkie", "All")}</option>
                 {Object.entries(states).map(([key, label]) => (
                   <option key={key} value={key}>
                     {label}
@@ -155,12 +164,14 @@ export function EventPanel({
               </select>
             </label>
             <button type="button" onClick={() => void run(() => list())}>
-              Odśwież zdarzenia
+              {t("Odśwież zdarzenia", "Refresh events")}
             </button>
           </div>
           <div className="house-grid">
             <div>
-              {!events.items.length && <p>Brak zdarzeń.</p>}
+              {!events.items.length && (
+                <p>{t("Brak zdarzeń.", "No events.")}</p>
+              )}
               {events.items.map((event) => (
                 <button
                   type="button"
@@ -171,7 +182,8 @@ export function EventPanel({
                 >
                   {event.type} · {states[event.status]}
                   <small>
-                    {date(event.created)} · Próby {event.attempts}
+                    {date(event.created)} {t("· Próby", "· Attempts")}{" "}
+                    {event.attempts}
                   </small>
                   <small>{event.id}</small>
                 </button>
@@ -183,8 +195,10 @@ export function EventPanel({
             </div>
             {history ? (
               <div key={history.event.id}>
-                <h3>Historia zdarzenia</h3>
-                <p>Kampania {history.event.campaign}</p>
+                <h3>{t("Historia zdarzenia", "Event history")}</h3>
+                <p>
+                  {t("Kampania", "Campaign")} {history.event.campaign}
+                </p>
                 {events.canReplay &&
                   history.event.status === "dead" &&
                   !history.cursor &&
@@ -215,7 +229,7 @@ export function EventPanel({
                       }}
                     >
                       <label>
-                        Uzasadnienie ponowienia
+                        {t("Uzasadnienie ponowienia", "Reason for replay")}
                         <input
                           name="reason"
                           required
@@ -225,16 +239,22 @@ export function EventPanel({
                         />
                       </label>
                       <button type="submit" className="primary">
-                        Ponów przetwarzanie
+                        {t("Ponów przetwarzanie", "Replay event")}
                       </button>
                     </form>
                   )}
-                {!history.items.length && <p>Brak wpisów.</p>}
+                {!history.items.length && (
+                  <p>{t("Brak wpisów.", "No entries.")}</p>
+                )}
                 {history.items.map((entry) => (
                   <p key={entry.seq}>
                     <strong>{actions[entry.action] ?? entry.action}</strong> ·{" "}
                     {date(entry.at)}
-                    {entry.attempt > 0 && ` · Próba ${entry.attempt}`}
+                    {entry.attempt > 0 &&
+                      t(
+                        ` · Próba ${entry.attempt}`,
+                        ` · Attempt ${entry.attempt}`,
+                      )}
                     {entry.actor && (
                       <>
                         <br />
@@ -249,7 +269,12 @@ export function EventPanel({
                 />
               </div>
             ) : (
-              <p>Wybierz zdarzenie, by sprawdzić historię prób.</p>
+              <p>
+                {t(
+                  "Wybierz zdarzenie, by sprawdzić historię prób.",
+                  "Select an event to see its attempt history.",
+                )}
+              </p>
             )}
           </div>
         </section>

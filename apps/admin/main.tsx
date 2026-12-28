@@ -1,3 +1,4 @@
+import { t, languageFor, localLink } from "./language.js";
 import { Lab } from "./Lab.js";
 import { destination } from "./routes.js";
 import { finish } from "./sso.js";
@@ -32,14 +33,8 @@ export async function api(path: string, data?: unknown) {
           body: JSON.stringify(data),
         },
   );
-  if (r.status === 400)
-    throw Error(
-      "Sprawdź kwoty. Po rozpoczęciu emisji zmiana warunków wymaga resetu demo.",
-    );
-  if (!r.ok)
-    throw Error(
-      "Nie udało się wykonać operacji. Sprawdź ustawienia i połączenie.",
-    );
+  if (r.status === 400) throw Error("INVALID");
+  if (!r.ok) throw Error("REQUEST");
   return r.json();
 }
 const service = document.querySelector<HTMLMetaElement>(
@@ -50,42 +45,61 @@ const enableLab =
   document.querySelector<HTMLMetaElement>('meta[name="pp-lab"]')?.content ===
   "true";
 const operatorAvailable = profile !== "stream" || enableLab;
+const languageKey = "pp-lab-language";
+function initialLanguage() {
+  let stored = null;
+  try {
+    stored = sessionStorage.getItem(languageKey);
+  } catch {
+    /* Storage is optional. */
+  }
+  return languageFor(location.search, stored);
+}
+function applyLanguage(next: "pl" | "en") {
+  document.documentElement.lang = next;
+  try {
+    sessionStorage.setItem(languageKey, next);
+  } catch {
+    /* The current page still uses the selected language. */
+  }
+}
+const initial = initialLanguage();
+applyLanguage(initial);
+let switched = false;
+function destinationFor(hash: string) {
+  const target = destination(profile, hash);
+  return !switched &&
+    initial === "pl" &&
+    document.documentElement.lang === "pl" &&
+    !location.search.includes("lang=")
+    ? target
+    : localLink(target, document.documentElement.lang === "en" ? "en" : "pl");
+}
 function current() {
-  const next = destination(profile, location.hash);
+  const next = destinationFor(location.hash);
   if (next.startsWith("#")) return next;
   if (!operatorAvailable) return "#unavailable";
   location.replace(next);
   return "";
 }
 function navigate(hash: string) {
-  location.assign(destination(profile, hash));
-}
-const labLanguageKey = "pp-lab-language";
-function labLanguage() {
-  try {
-    return enableLab && sessionStorage.getItem(labLanguageKey) === "en"
-      ? "en"
-      : "pl";
-  } catch {
-    return "pl";
-  }
+  location.assign(destinationFor(hash));
 }
 function App() {
   const [hash, view] = useState(current);
   const lab = hash === "#lab" || hash === "#lab-hls" || hash === "#lab-ima";
-  const [language, setLanguage] = useState<"pl" | "en">(labLanguage);
+  const [language, setLanguage] = useState(initial);
   function changeLanguage(next: "pl" | "en") {
-    setLanguage(next);
-    try {
-      sessionStorage.setItem(labLanguageKey, next);
-    } catch {
-      // Language switching still works when browser storage is disabled.
+    switched = true;
+    applyLanguage(next);
+    const url = new URL(location.href);
+    if (url.searchParams.has("lang")) {
+      url.searchParams.set("lang", next);
+      history.replaceState(history.state, "", url);
     }
+    setLanguage(next);
   }
-  const en = lab && language === "en";
-  useEffect(() => {
-    document.documentElement.lang = en ? "en" : "pl";
-  }, [en]);
+  const en = language === "en";
   const avod = hash === "#avod";
   const multi =
     hash === "#dash" ||
@@ -102,15 +116,21 @@ function App() {
     document.title = lab
       ? "PP Ads Lab"
       : vod
-        ? "Katalog VOD · PP Stream"
+        ? en
+          ? "VOD catalog · PP Stream"
+          : "Katalog VOD · PP Stream"
         : media
           ? "Media · PP Stream"
           : campaigns
-            ? "Kampanie · PP Ads"
+            ? en
+              ? "Campaigns · PP Ads"
+              : "Kampanie · PP Ads"
             : stream
               ? "Orbita · PP Stream"
-              : "Studio kampanii · PP Ads";
-  }, [stream, campaigns, media, lab, vod]);
+              : en
+                ? "Campaign studio · PP Ads"
+                : "Studio kampanii · PP Ads";
+  }, [stream, campaigns, media, lab, vod, en]);
   const [title, setTitle] = useState("Orbita");
   useEffect(() => {
     if (!stream) return;
@@ -127,18 +147,33 @@ function App() {
   }, []);
 
   const [settings, set] = useState<Settings>();
-  const [message, msg] = useState("");
+  const [status, msg] = useState<
+    "saved" | "reset" | "invalid" | "error" | "idle"
+  >("idle");
+  const message = {
+    idle: "",
+    saved: t("Zapisano w Oracle", "Saved in Oracle"),
+    reset: t("Przywrócono ustawienia", "Settings restored"),
+    invalid: t(
+      "Sprawdź kwoty. Po rozpoczęciu emisji zmiana warunków wymaga resetu demo.",
+      "Check the amounts. Reset the demo to change settings once delivery starts.",
+    ),
+    error: t(
+      "Nie udało się wykonać operacji. Sprawdź ustawienia i połączenie.",
+      "Operation failed. Check your settings and connection.",
+    ),
+  }[status];
   const [confirm, ask] = useState(false);
   const [revision, bump] = useState(0);
-  const load = useCallback(async (path: string, data?: unknown, label = "") => {
+  const load = useCallback(async (path: string, data?: unknown) => {
     save(true);
     try {
       set(campaign(await api(path, data)));
       if (path === "reset") bump((n) => n + 1);
-      msg(label);
+      msg(path === "reset" ? "reset" : data === undefined ? "idle" : "saved");
       ask(false);
     } catch (e) {
-      msg(String(e));
+      msg(e instanceof Error && e.message === "INVALID" ? "invalid" : "error");
     } finally {
       save(false);
     }
@@ -219,12 +254,27 @@ function App() {
               PP Ads Lab
             </button>
           )}
+          {(!lab || !enableLab) && (
+            <button
+              className="locale-toggle"
+              type="button"
+              aria-label={en ? "Polski" : "English"}
+              onClick={() => changeLanguage(en ? "pl" : "en")}
+            >
+              {en ? "PL" : "EN"}
+            </button>
+          )}
           <span className="local">{en ? "Local demo" : "Demo lokalne"}</span>
         </nav>
       </header>
       <main>
         {hash === "#unavailable" ? (
-          <p role="status">Ten profil nie udostępnia panelu PP Ads.</p>
+          <p role="status">
+            {t(
+              "Ten profil nie udostępnia panelu PP Ads.",
+              "PP Ads is unavailable in this profile.",
+            )}
+          </p>
         ) : lab ? (
           enableLab ? (
             <Lab
@@ -251,13 +301,18 @@ function App() {
           <>
             <div className="top">
               <div>
-                <h1>{stream ? title : "Studio kampanii"}</h1>
+                <h1>
+                  {stream ? title : t("Studio kampanii", "Campaign studio")}
+                </h1>
                 <p>
                   {stream ? (
                     <>
                       {hash === "#hls" || hash === "#csai"
-                        ? "Fragment filmu · 12 s"
-                        : "Animacja · 1 min 30 s"}{" "}
+                        ? t("Fragment filmu · 12 s", "Film excerpt · 12 s")
+                        : t(
+                            "Animacja · 1 min 30 s",
+                            "Animation · 1 min 30 s",
+                          )}{" "}
                       {profile === "stream" && (
                         <>
                           <a href="#csai" style={{ color: "inherit" }}>
@@ -283,19 +338,26 @@ function App() {
                           style={{ color: "inherit" }}
                           href={hash === "#hls" ? "#rolls" : "#hls"}
                         >
-                          {hash === "#hls" ? "Cały film" : "Obejrzyj fragment"}
+                          {hash === "#hls"
+                            ? t("Cały film", "Full film")
+                            : t("Obejrzyj fragment", "Watch excerpt")}
                         </a>
                       ) : (
                         <a
                           style={{ color: "inherit" }}
                           href={avod ? "#stream" : "#avod"}
                         >
-                          {avod ? "Wróć do demo" : "Oglądaj z kampaniami"}
+                          {avod
+                            ? t("Wróć do demo", "Back to demo")
+                            : t("Oglądaj z kampaniami", "Watch with ads")}
                         </a>
                       )}
                     </>
                   ) : (
-                    "Orbita / PP Solutions · Reklama przed filmem"
+                    t(
+                      "Orbita / PP Solutions · Reklama przed filmem",
+                      "Orbita / PP Solutions · Pre-roll ad",
+                    )
                   )}
                 </p>
               </div>
@@ -304,15 +366,10 @@ function App() {
                   {confirm ? (
                     <div>
                       <button type="button" onClick={() => ask(false)}>
-                        Anuluj
+                        {t("Anuluj", "Cancel")}
                       </button>{" "}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          load("reset", {}, "Przywrócono ustawienia")
-                        }
-                      >
-                        Wyczyść dane
+                      <button type="button" onClick={() => load("reset", {})}>
+                        {t("Wyczyść dane", "Clear data")}
                       </button>
                     </div>
                   ) : (
@@ -343,28 +400,23 @@ function App() {
                     <section className="editor">
                       <h2>
                         <SlidersHorizontal />
-                        Warunki emisji
+                        {t("Warunki emisji", "Delivery settings")}
                       </h2>
                       <form
                         key={revision}
                         onSubmit={(e) => {
                           e.preventDefault();
                           const f = new FormData(e.currentTarget);
-                          void load(
-                            "campaign",
-                            {
-                              budget:
-                                Math.round(Number(f.get("budget")) * 100) *
-                                10000,
-                              cpm: Math.round(Number(f.get("cpm")) * 100),
-                              cap: Number(f.get("cap")),
-                            },
-                            "Zapisano w Oracle",
-                          );
+                          void load("campaign", {
+                            budget:
+                              Math.round(Number(f.get("budget")) * 100) * 10000,
+                            cpm: Math.round(Number(f.get("cpm")) * 100),
+                            cap: Number(f.get("cap")),
+                          });
                         }}
                       >
                         <label>
-                          Budżet (zł)
+                          {t("Budżet (zł)", "Budget (PLN)")}
                           <input
                             required
                             type="number"
@@ -375,7 +427,7 @@ function App() {
                           />
                         </label>
                         <label>
-                          CPM (zł)
+                          {t("CPM (zł)", "CPM (PLN)")}
                           <input
                             required
                             type="number"
@@ -386,7 +438,7 @@ function App() {
                           />
                         </label>
                         <label className="capField">
-                          Limit na sesję
+                          {t("Limit na sesję", "Session cap")}
                           <input
                             required
                             type="number"
@@ -402,7 +454,7 @@ function App() {
                           disabled={saving}
                         >
                           <Save />
-                          Zapisz kampanię
+                          {t("Zapisz kampanię", "Save campaign")}
                         </button>
                       </form>
                     </section>

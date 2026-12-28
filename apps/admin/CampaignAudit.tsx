@@ -1,10 +1,14 @@
+import { t, locale } from "./language.js";
 import { useState } from "react";
-const currency = new Intl.NumberFormat("pl-PL", {
-  style: "currency",
-  currency: "PLN",
-  maximumFractionDigits: 6,
-});
-export const money = (micros: number) => currency.format(micros / 1e6);
+const currency = (language: string) =>
+  new Intl.NumberFormat(language, {
+    style: "currency",
+    currency: "PLN",
+    maximumFractionDigits: 6,
+  });
+const currencies = { "pl-PL": currency("pl-PL"), "en-US": currency("en-US") };
+export const money = (micros: number) =>
+  currencies[locale()].format(micros / 1e6);
 type Audit = {
   campaign: string;
   generatedAt: string | null;
@@ -73,13 +77,16 @@ export function CampaignAudit({
     }
   }
   return (
-    <section aria-label="Raport rozliczeń">
-      <p>Budżet {money(budget)} · Wyniki dla recenzenta</p>
+    <section aria-label={t("Raport rozliczeń", "Settlement report")}>
+      <p>
+        {t("Budżet", "Budget")} {money(budget)}{" "}
+        {t("· Wyniki dla recenzenta", "· Reviewer results")}
+      </p>
       <button type="button" disabled={busy} onClick={refresh}>
-        Raport rozliczeń
+        {t("Raport rozliczeń", "Settlement report")}
       </button>
       <label>
-        Dzień rozliczenia (Warszawa)
+        {t("Dzień rozliczenia (Warszawa)", "Settlement date (Warsaw)")}
         <input
           type="date"
           disabled={busy}
@@ -91,16 +98,19 @@ export function CampaignAudit({
         />
       </label>
       <button type="button" disabled={busy || !day} onClick={exportDaily}>
-        Przygotuj CSV
+        {t("Przygotuj CSV", "Prepare CSV")}
       </button>
       {file && (
         <p>
-          {file.reconciled ? "Dzień uzgodniony" : "Wymaga sprawdzenia"} ·{" "}
+          {file.reconciled
+            ? t("Dzień uzgodniony", "Day reconciled")
+            : t("Wymaga sprawdzenia", "Needs review")}{" "}
+          ·{" "}
           <a
             download={id + "-" + day + ".csv"}
             href={"data:text/csv;charset=utf-8," + encodeURIComponent(file.csv)}
           >
-            Pobierz CSV
+            {t("Pobierz CSV", "Download CSV")}
           </a>{" "}
           ·{" "}
           <a
@@ -115,54 +125,74 @@ export function CampaignAudit({
               )
             }
           >
-            Suma i podpis
+            {t("Suma i podpis", "Checksum and signature")}
           </a>
         </p>
       )}
       {failed && (
-        <p role="alert">Nie można pobrać raportu. Sprawdź dostęp recenzenta.</p>
+        <p role="alert">
+          {t(
+            "Nie można pobrać raportu. Sprawdź dostęp recenzenta.",
+            "Unable to load the report. Check your reviewer access.",
+          )}
+        </p>
       )}
-      {busy && <p role="status">Pobieranie raportu…</p>}
+      {busy && (
+        <p role="status">{t("Pobieranie raportu…", "Loading report…")}</p>
+      )}
       {audit &&
         (audit.freshness === "pending" ? (
-          <p role="status">Oczekiwanie na pierwszy raport</p>
+          <p role="status">
+            {t(
+              "Oczekiwanie na pierwszy raport",
+              "Waiting for the first report",
+            )}
+          </p>
         ) : (
           <>
             {" "}
             <p role="status">
-              {audit.freshness === "stale" ? "Nieaktualne dane · " : ""}Płatne
-              emisje · {audit.count} <br />
-              Wydano{" "}
+              {audit.freshness === "stale"
+                ? t("Nieaktualne dane · ", "Outdated data · ")
+                : ""}
+              {t("Płatne emisje ·", "Paid impressions ·")} {audit.count} <br />
+              {t("Wydano", "Spent")}{" "}
               <strong>
-                {money(audit.spentMicros)} z {money(budget)}
+                {money(audit.spentMicros)} {t("z", "of")} {money(budget)}
               </strong>
             </p>
             <dl className="campaign-audit">
-              <dt>Kampania</dt>
+              <dt>{t("Kampania", "Campaign")}</dt>
               <dd>{id}</dd>
-              <dt>Czas raportu UTC</dt>
+              <dt>{t("Czas raportu UTC", "Report time (UTC)")}</dt>
               <dd>{audit.generatedAt}</dd>
-              <dt>Stan przy pobraniu</dt>
+              <dt>{t("Stan przy pobraniu", "Status when retrieved")}</dt>
               <dd>
-                {audit.freshness === "fresh" ? "Aktualny" : "Nieaktualny"}
+                {audit.freshness === "fresh"
+                  ? t("Aktualny", "Current")
+                  : t("Nieaktualny", "Outdated")}
               </dd>
-              <dt>Wynik</dt>
-              <dd>{audit.reconciled ? "Uzgodniono" : "Nie uzgodniono"}</dd>
-              <dt>Rezerwacje</dt>
+              <dt>{t("Wynik", "Result")}</dt>
+              <dd>
+                {audit.reconciled
+                  ? t("Uzgodniono", "Reconciled")
+                  : t("Nie uzgodniono", "Unreconciled")}
+              </dd>
+              <dt>{t("Rezerwacje", "Reservations")}</dt>
               <dd>{audit.holds}</dd>
-              <dt>Zakończone</dt>
+              <dt>{t("Zakończone", "Finalized")}</dt>
               <dd>{audit.finalized}</dd>
-              <dt>Rozliczenia</dt>
+              <dt>{t("Rozliczenia", "Settlements")}</dt>
               <dd>{audit.settlements}</dd>
-              <dt>Zgodne</dt>
+              <dt>{t("Zgodne", "Matched")}</dt>
               <dd>{audit.matched}</dd>
-              <dt>Płatne emisje</dt>
+              <dt>{t("Płatne emisje", "Paid impressions")}</dt>
               <dd>{audit.count}</dd>
-              <dt>Obciążenie (µPLN)</dt>
+              <dt>{t("Obciążenie (µPLN)", "Charged (µPLN)")}</dt>
               <dd>{audit.spentMicros}</dd>
-              <dt>Oczekiwano (µPLN)</dt>
+              <dt>{t("Oczekiwano (µPLN)", "Expected (µPLN)")}</dt>
               <dd>{audit.expectedMicros}</dd>
-              <dt>Rozbieżności</dt>
+              <dt>{t("Rozbieżności", "Discrepancies")}</dt>
               <dd>{audit.mismatches}</dd>
             </dl>
           </>

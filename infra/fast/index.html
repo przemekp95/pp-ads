@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="pl">
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width,initial-scale=1"
@@ -7,15 +7,18 @@
   <link rel="stylesheet" href="/tv.css" />
   <main>
     <header>PP STREAM &nbsp; / &nbsp; PP TV &nbsp; • &nbsp; LIVE</header>
-    <nav lang="pl">
-      <a href="/schedule">Ramówka</a><a href="/broadcast">Emisja próbna</a
-      ><a href="/control">Realizacja</a>
+    <nav>
+      <a href="/schedule" data-en="Schedule">Ramówka</a
+      ><a href="/broadcast" data-en="Broadcast rehearsal">Emisja próbna</a
+      ><a href="/control" data-en="Control room">Realizacja</a>
     </nav>
     <h1>Orbita</h1>
     <video muted playsinline controls aria-label="PP TV live"></video>
     <p id="guide"></p>
-    <button>Watch live</button> <output>Ready</output>
+    <button data-en="Watch live">Oglądaj na żywo</button>
+    <output data-en="Ready">Gotowe</output>
   </main>
+  <script src="/tv-locale.js"></script>
   <script src="/hls.js"></script>
   <script src="/player.js"></script>
 </html>

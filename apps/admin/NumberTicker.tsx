@@ -1,4 +1,5 @@
 // Adapted from Dillion Verma / Magic UI via 21st.dev. MIT, see public/MagicUI-LICENSE.txt.
+import { locale } from "./language.js";
 import { useEffect, useRef } from "react";
 import { useMotionValue, useReducedMotion, useSpring } from "motion/react";
 export function NumberTicker({ value }: { value: number }) {
@@ -13,14 +14,14 @@ export function NumberTicker({ value }: { value: number }) {
     () =>
       spring.on("change", (latest) => {
         if (ref.current && !reduce)
-          ref.current.textContent = Math.round(latest).toLocaleString("pl-PL");
+          ref.current.textContent = Math.round(latest).toLocaleString(locale());
       }),
     [spring, reduce],
   );
   return (
     <>
       <span aria-hidden="true" ref={ref}>
-        {value.toLocaleString("pl-PL")}
+        {value.toLocaleString(locale())}
       </span>
       <span className="sr">{value}</span>
     </>

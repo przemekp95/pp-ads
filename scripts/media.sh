@@ -34,9 +34,9 @@ render film 90 Orbita 0x091427 "$film"
 
 spot="drawtext=font='DejaVu Sans':text='●':fontsize=860:fontcolor=0x5740d3:x=465+72*cos(t):y=-150+48*sin(t)"
 spot+=",drawtext=font='DejaVu Sans':text='○':fontsize=500:fontcolor=0xc4ff72:x=562+92*sin(t):y=22"
-spot+=",drawtext=font='DejaVu Sans':text='REKLAMA   /   01':fontsize=18:fontcolor=0xc4ff72:x=66:y=80"
+spot+=",drawtext=font='DejaVu Sans':text='AD   /   01':fontsize=18:fontcolor=0xc4ff72:x=66:y=80"
 spot+=",drawtext=font='DejaVu Sans':text='PP Solutions':fontsize=76:fontcolor=white:x=62:y=214"
-spot+=",drawtext=font='DejaVu Sans':text='Technologia dla wideo':fontsize=29:fontcolor=white:x=66:y=314"
+spot+=",drawtext=font='DejaVu Sans':text='Video technology':fontsize=29:fontcolor=white:x=66:y=314"
 spot+=",drawtext=font='DejaVu Sans':text='●':fontsize=22:fontcolor=0xc4ff72:x=60+82*t:y=450"
 render spot 10 'PP Solutions' 0x241858 "$spot"
 

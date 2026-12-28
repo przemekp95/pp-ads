@@ -1,3 +1,4 @@
+import { t } from "./language.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Progress = {
@@ -67,7 +68,7 @@ export function trackHistory(
     return true;
   }
   async function request(body?: object): Promise<Progress> {
-    if (blocked()) throw Error("Historia wyłączona");
+    if (blocked()) throw Error(t("Historia wyłączona", "History disabled"));
     const response = await fetch(url, {
       signal: AbortSignal.timeout(5000),
       ...(body
@@ -85,8 +86,9 @@ export function trackHistory(
       withdrawn = true;
       blocked();
     }
-    if (!response.ok) throw Error("Historia niedostępna");
-    if (blocked()) throw Error("Historia wyłączona");
+    if (!response.ok)
+      throw Error(t("Historia niedostępna", "History unavailable"));
+    if (blocked()) throw Error(t("Historia wyłączona", "History disabled"));
     return response.json();
   }
   let pending = Promise.resolve();

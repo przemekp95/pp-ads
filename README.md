@@ -16,10 +16,12 @@ npm run showcase
 
 Przy pierwszym uruchomieniu skrypt może pobrać zależności i Chromium. Przygotowuje syntetyczne media, buduje aplikacje i uruchamia testy na osobnej, tymczasowej instancji Oracle Free. Poczekaj kilka minut na komunikat **Open**. Wszystkie kwoty są symulowane. Pokaz nie wymaga konta AWS.
 
+Wersja angielska działa pod adresami [PP Ads](http://127.0.0.1:4321/?lang=en#ads), [PP Stream](http://127.0.0.1:4322/?lang=en#lab) i [PP TV](http://127.0.0.1:18921/?lang=en). Język możesz też zmienić w każdej aplikacji.
+
 | Co sprawdzić | Gdzie |
 | --- | --- |
 | Porównaj przełączenie odtwarzacza na reklamę z wstawieniem spotu do playlisty przez serwer. | [PP Stream · CSAI](http://127.0.0.1:4322/#lab) i [HLS · SSAI](http://127.0.0.1:4322/#lab-hls) |
-| Otwórz kanał w dwóch kartach. W obu wybierz **Watch live** i porównaj program oraz przerwę reklamową. | [PP TV](http://127.0.0.1:18921/) |
+| Otwórz kanał w dwóch kartach. W obu wybierz **Oglądaj na żywo** i porównaj program oraz przerwę reklamową. | [PP TV](http://127.0.0.1:18921/) |
 | Porównaj raport kampanii z wynikiem automatycznej kontroli **Panel = REST = Oracle** w terminalu. Panel wymaga roli recenzenta. | [PP Ads](http://127.0.0.1:4321/#campaigns) · [Instrukcja raportu](docs/ness-report.md) |
 
 ![PP TV — kanał na żywo z przewodnikiem po programie](docs/images/tv.png)

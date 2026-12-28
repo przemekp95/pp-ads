@@ -1,3 +1,4 @@
+import { pagePath } from "./page-path.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -178,10 +179,11 @@ export async function scheduleRoute(
   dir = ".local/pp-tv",
   running = () => false,
 ) {
-  const path = req.url;
+  const path = pagePath(req);
   if (
     ![
       "/schedule",
+      "/tv-locale.js",
       "/schedule.js",
       "/schedule.css",
       "/schedule/state",
@@ -225,10 +227,10 @@ export async function scheduleRoute(
         "text/html",
         readFileSync(new URL("./schedule.html", import.meta.url)),
       );
-    if (path === "/schedule.js")
+    if (path === "/schedule.js" || path === "/tv-locale.js")
       return send(
         "text/javascript",
-        readFileSync(new URL("./schedule.js", import.meta.url)),
+        readFileSync(new URL("." + path, import.meta.url)),
       );
     if (path === "/schedule.css")
       return send(

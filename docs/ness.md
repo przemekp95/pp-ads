@@ -45,7 +45,7 @@ Wybierz EN w PP Ads Lab. Język nawigacji, przycisków, komunikatów i osi zdarz
 
 ## Rozszerzenie lokalne PP TV
 
-Po instalacji zależności wykonaj `npm --prefix infra/fast ci --ignore-scripts` oraz `./.codex/verify`. Port 18921 musi być wolny. Uruchom `PP_FAST=1 bash scripts/ness.sh --show` i poczekaj na komunikat Open. Otwórz [PP TV](http://127.0.0.1:18921/) w dwóch kartach. Kliknij Watch live w obu i porównaj program, EPG oraz przerwę. W PP Stream wybierz MPEG-DASH, a następnie wróć do HLS. Nagranie 627dba3 dokumentuje wyłącznie bazowe wydanie.
+Po instalacji zależności wykonaj `npm --prefix infra/fast ci --ignore-scripts` oraz `./.codex/verify`. Port 18921 musi być wolny. Uruchom `PP_FAST=1 bash scripts/ness.sh --show` i poczekaj na komunikat Open. Otwórz [PP TV](http://127.0.0.1:18921/) w dwóch kartach. Kliknij Oglądaj na żywo w obu i porównaj program, EPG oraz przerwę. W PP Stream wybierz MPEG-DASH, a następnie wróć do HLS. Nagranie 627dba3 dokumentuje wyłącznie bazowe wydanie.
 
 ## Diagnoza potwierdzeń HLS pod obciążeniem CI
 
