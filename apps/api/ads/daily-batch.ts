@@ -4,22 +4,75 @@ import { businessDay } from "./reservations.js";
 import { readDaily } from "./daily-audit.js";
 import { rollupWindow } from "./rollups.js";
 
+type Progress = {
+  start(yesterday: string): Promise<string>;
+  advance(day: string, next: string): Promise<void>;
+};
+
+function nextDay(day: string) {
+  return new Date(rollupWindow(day).endMs).toISOString().slice(0, 10);
+}
+
+// Dedicated connection. The first checkpoint precedes even the first emission.
+// Output is at least once. A competing watcher cannot skip the failed day.
+export function dailyProgress(c: db.Connection, first?: string): Progress {
+  return {
+    async start(yesterday) {
+      const saved = (
+        await c.execute<[string]>(
+          "select next_day_key from ad_audit_progress where tenant_id='pp-solutions'",
+        )
+      ).rows?.[0];
+      if (saved) return saved[0];
+      const day = first === undefined ? yesterday : first;
+      rollupWindow(day);
+      if (day > yesterday) throw Error("Expected completed initial day");
+      await c.execute(
+        "insert into ad_audit_progress(tenant_id,next_day_key) values('pp-solutions',:dayKey)",
+        { dayKey: day },
+        { autoCommit: true },
+      );
+      return day;
+    },
+    async advance(day, next) {
+      if (next !== nextDay(day)) throw Error("Invalid progress jump");
+      const result = await c.execute(
+        "update ad_audit_progress set next_day_key=:following where tenant_id='pp-solutions' and next_day_key=:dayKey",
+        { following: next, dayKey: day },
+        { autoCommit: true },
+      );
+      if (result.rowsAffected !== 1)
+        throw Error("Concurrent audit progress change");
+    },
+  };
+}
+
 export async function watchDays(
   signal: AbortSignal,
   run: (day: string) => Promise<void>,
-  now = Date.now,
-  wait = () => delay(60000, undefined, { signal }),
+  now: () => number | Promise<number> = Date.now,
+  wait: () => Promise<void> = () => delay(60000, undefined, { signal }),
+  progress?: Progress,
 ) {
-  let previous = "";
+  let day: string | undefined;
   while (!signal.aborted) {
-    const today = businessDay(now());
-    const day = new Date(rollupWindow(today).startMs - 86400000)
-      .toISOString()
-      .slice(0, 10);
-    if (day !== previous) {
-      await run(day);
-      previous = day;
+    const today = businessDay(await now());
+    if (day === undefined) {
+      const yesterday = new Date(rollupWindow(today).startMs - 86400000)
+        .toISOString()
+        .slice(0, 10);
+      day = progress ? await progress.start(yesterday) : yesterday;
+      rollupWindow(day);
     }
+    if (day > today) throw Error("Audit cursor ahead of calendar");
+    while (day < today && !signal.aborted) {
+      await run(day);
+      if (signal.aborted) return;
+      const next = nextDay(day);
+      await progress?.advance(day, next);
+      day = next;
+    }
+    if (signal.aborted) return;
     try {
       await wait();
     } catch (error) {
@@ -32,14 +85,14 @@ export async function watchDays(
 export async function auditDay(
   c: db.Connection,
   day: string,
-  emit: (report: Awaited<ReturnType<typeof readDaily>>) => void,
+  emit: (report: Awaited<ReturnType<typeof readDaily>>) => unknown,
 ) {
   rollupWindow(day);
   let emitted = false;
   try {
-    await snapshot(c, day, (report) => {
+    await snapshot(c, day, async (report) => {
       emitted = true;
-      emit(report);
+      await emit(report);
     });
   } catch (error) {
     // Fresh Oracle DDL can invalidate the first consistent read. A new
@@ -73,8 +126,10 @@ async function snapshot(
       for (;;) {
         const rows = await resultSet.getRows(50);
         if (!rows.length) return;
-        for (const [id] of rows)
-          emit(await readDaily(c, id, "pp-solutions", day));
+        for (const [id] of rows) {
+          const report = await readDaily(c, id, "pp-solutions", day);
+          await emit(report);
+        }
       }
     } finally {
       await resultSet.close();

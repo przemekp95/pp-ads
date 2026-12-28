@@ -37,6 +37,8 @@ export function approvedReversal(
 }
 
 export async function provisionPeriods(c: db.Connection) {
+  await c.execute(`create table if not exists ad_audit_progress(
+ tenant_id varchar2(64) primary key, next_day_key varchar2(10) not null)`);
   await c.execute(`create table if not exists ad_closed_day(
  campaign_id varchar2(36) references house_campaign(id),day_key varchar2(10),closed_ms number(16) not null,
  debit_micros number(15) not null, snapshot_csv varchar2(4000) not null,checksum_hex varchar2(64) not null,signature_hex varchar2(64) not null,

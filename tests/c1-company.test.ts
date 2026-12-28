@@ -180,3 +180,148 @@ test("no access by forged approval or stale terms after rollback", () => {
   d.acceptTerms(owner, "local-v1");
   assert.equal(d.authorize(campaign, "campaign").role, "campaign");
 });
+
+test("C1 logout ends one session, removal invalidates all sessions and the old fixture identity", () => {
+  const a = companyFixture();
+  const d = a.directory;
+  const b = companyFixture("beta", d);
+  const second = a.signIn("finance");
+  const principal = d.authorize(a.finance, "finance");
+  assert.notEqual(second, a.finance);
+  assert.deepEqual(d.authorize(second, "finance"), principal);
+  assert.throws(() => d.logout({} as Session));
+  assert.throws(() => new CompanyDirectory().logout(a.finance));
+  d.logout(a.finance);
+  d.logout(a.finance);
+  assert.throws(() => d.authorize(a.finance, "read"));
+  assert.equal(d.authorize(second, "finance").tenant, a.tenant);
+  const fresh = a.signIn("finance");
+  d.remove(a.owner, principal.user);
+  for (const stale of [a.finance, second, fresh])
+    assert.throws(() => d.authorize(stale, "finance"));
+  assert.throws(() => a.signIn("finance"));
+  const rejoined = d.accept(
+    d.invite(a.owner, principal.user, "reader"),
+    principal.user,
+  );
+  assert.throws(() => a.signIn("finance"));
+  assert.throws(() => d.authorize(rejoined, "finance"));
+  assert.equal(d.authorize(rejoined, "read").role, "reader");
+  assert.equal(d.authorize(b.finance, "finance").tenant, b.tenant);
+  const rows = d.audit(a.owner).filter((r) => r.user === principal.user);
+  assert.equal(
+    rows.filter((r) => r.action === "logout" && r.allowed).length,
+    1,
+  );
+  assert.ok(rows.some((r) => r.action === "read" && !r.allowed));
+  assert.ok(rows.some((r) => r.action === "signIn" && !r.allowed));
+});
+
+test("C1 trusted fixture cannot restore withdrawn PP roles or reuse another tenant's grant", () => {
+  const a = companyFixture();
+  const d = a.directory;
+  const b = companyFixture("beta", d);
+  for (const [role, action] of [
+    ["moderator", "moderate"],
+    ["refund", "refund"],
+    ["operator", "operator"],
+  ] as const) {
+    const user = d.authorize(a[role], action).user;
+    assert.throws(() => a.signIn(role));
+    assert.throws(() => a.signIn(role, "true" as unknown as boolean));
+    const active = a.signIn(role, true);
+    assert.equal(d.authorize(active, action).tenant, a.tenant);
+    d.logout(a[role]);
+    assert.throws(() => d.authorize(a[role], action));
+    assert.throws(() => d.remove(a.owner, user));
+    a.revokeStaff(role);
+    assert.throws(() => d.authorize(active, action));
+    assert.throws(() => a.signIn(role, true));
+    assert.equal(d.authorize(b[role], action).tenant, b.tenant);
+    const next = d.staff(a.tenant, user, role, true);
+    assert.throws(() => a.revokeStaff(role));
+    assert.throws(() => a.signIn(role, true));
+    assert.throws(() => d.authorize(active, action));
+    assert.equal(d.authorize(next, action).role, role);
+  }
+  assert.throws(() => a.revokeStaff("owner" as "operator"));
+  assert.throws(() => a.signIn("constructor" as Role, true));
+  assert.equal(
+    d.audit(a.owner).filter((r) => r.action === "revokeStaff" && r.allowed)
+      .length,
+    3,
+  );
+});
+
+test("C1 invitation and refusal history contains only its own ordered operations", () => {
+  const a = companyFixture(),
+    d = a.directory,
+    b = companyFixture("beta", d);
+  const offset = d.audit(a.owner).length;
+  const ticket = d.invite(a.owner, "new-reader", "reader");
+  assert.throws(() => d.cancel(b.owner, ticket));
+  assert.throws(() => d.accept(ticket, "wrong"));
+  const member = d.accept(ticket, "new-reader");
+  assert.throws(() => d.authorize(member, "finance"));
+  d.remove(a.owner, "new-reader");
+  assert.throws(() => d.authorize(member, "read"));
+  const rows = d
+    .audit(a.owner)
+    .slice(offset)
+    .filter(
+      (row) =>
+        ["invite", "accept", "remove"].includes(row.action) || !row.allowed,
+    );
+  assert.deepEqual(
+    rows.map((r) => [r.action, r.allowed]),
+    [
+      ["invite", true],
+      ["accept", false],
+      ["accept", true],
+      ["finance", false],
+      ["remove", true],
+      ["read", false],
+    ],
+  );
+  assert.equal(rows[0].detail, "new-reader:reader");
+  assert.ok(!JSON.stringify(d.audit(b.owner)).includes("new-reader"));
+});
+
+test("every missing company prerequisite independently prevents a quote and blocks acceptance", async () => {
+  const { Quotes } = await import("../apps/api/c1/quotes.js");
+  const d = new CompanyDirectory();
+  const owner = d.register("alpha", "founder");
+  const operator = d.staff("alpha", "pp", "operator", true);
+  const quotes = new Quotes(d, () => Date.UTC(2026, 0), 2300);
+  const issue = () =>
+    quotes.quote(owner, {
+      placement: "pre-roll",
+      format: "video",
+      period: "day",
+      targeting: "all",
+      net: 10000,
+    });
+  const checks = ["representative", "billing", "industry", "tax"] as const;
+  for (const check of checks) d.approve(operator, check, true);
+  d.acceptTerms(owner, "local-v1");
+  assert.throws(issue, /Access denied/);
+  d.confirmAddress(owner);
+  const offer = issue();
+  const accept = () =>
+    quotes.accept(owner, {
+      quoteId: offer.id,
+      version: offer.version,
+      key: "single",
+    });
+  for (const check of checks) {
+    d.approve(operator, check, false);
+    assert.throws(issue, /Access denied/);
+    assert.throws(accept, /Access denied/);
+    d.approve(operator, check, true);
+  }
+  d.requireTerms(operator, "local-v2");
+  assert.throws(issue, /Access denied/);
+  assert.throws(accept, /Access denied/);
+  d.acceptTerms(owner, "local-v2");
+  assert.equal(issue().tenant, "alpha");
+});
