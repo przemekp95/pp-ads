@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-test("Actions uses only the dedicated local VM and no remote cache", () => {
+test("Private workflows use the dedicated VM and no workflows use remote cache", () => {
   const files = [".github/workflows", ".github/actions"].flatMap((dir) =>
     readdirSync(dir, { recursive: true, encoding: "utf8" })
       .filter((f) => /\.ya?ml$/.test(f))
@@ -10,10 +10,11 @@ test("Actions uses only the dedicated local VM and no remote cache", () => {
   let jobs = 0;
   for (const file of files) {
     const yaml = readFileSync(file, "utf8");
-    for (const match of yaml.matchAll(/^\s*runs-on:\s*(.+)$/gm)) {
-      assert.equal(match[1], "[self-hosted, linux, x64, pp-ads-ness]", file);
-      jobs++;
-    }
+    if (file !== ".github/workflows/public.yml")
+      for (const match of yaml.matchAll(/^\s*runs-on:\s*(.+)$/gm)) {
+        assert.equal(match[1], "[self-hosted, linux, x64, pp-ads-ness]", file);
+        jobs++;
+      }
     assert.doesNotMatch(
       yaml,
       /actions\/(?:cache|upload-artifact)@|cache: npm/,
@@ -63,4 +64,27 @@ test("every VM job is restricted to this private repository and owner", () => {
     assert.doesNotMatch(source, /pull_request_target/);
     assert.match(source, /persist-credentials: false/);
   }
+});
+
+test("public CI runs only on standard hosted Linux without persistent credentials", () => {
+  const source = readFileSync(".github/workflows/public.yml", "utf8");
+  assert.deepEqual(source.match(/^ +runs-on:.*$/gm), [
+    "    runs-on: ubuntu-24.04",
+  ]);
+  assert.match(source, /github\.event\.repository\.private == false/);
+  assert.match(source, /permissions:\n  contents: read\n/);
+  assert.match(source, /persist-credentials: false/);
+  assert.match(source, /package-manager-cache: false/);
+  assert.match(source, /run: .\/\.codex\/verify/);
+  assert.doesNotMatch(
+    source,
+    /self-hosted|pull_request_target|workflow_run|secrets|write|upload-artifact|actions\/cache|GITHUB_TOKEN|continue-on-error/,
+  );
+  const uses = source.split("\n").filter((line) => line.includes("uses:"));
+  assert.equal(uses.length, 3);
+  for (const line of uses)
+    assert.match(
+      line,
+      /^ +- uses: actions\/(checkout|setup-node|setup-go)@[0-9a-f]{40}$/,
+    );
 });
