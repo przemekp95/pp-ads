@@ -1,5 +1,13 @@
 # GitHub Actions dla prywatnego demo
 
+## Granica zaufania
+
+Lokalne VM obsługują wyłącznie prywatne repozytorium o ID 1508699508 i właścicielu 33417144. CI dopuszcza push na main oraz PR właściciela z tego samego repozytorium do main. Raport czasu wymaga zakończenia CI dla push na main. Ponowienie przez innego użytkownika jest niedozwolone. Pominięte zadanie nie daje dowodu odbioru.
+
+Warunek w YAML nie zabezpiecza przed zmienionym workflow z forka. Kontroler na hoście musi niezależnie potwierdzić prywatność, właściciela, rewizję i kolejkę przed startem VM i rejestracją JIT. Nie podłączaj stałego runnera. Przy zmianie widoczności należy wstrzymać rejestracje, sprawdzić brak aktywnych maszyn, runnerów i oczekujących zadań oraz wyłączyć Actions przed otwarciem repozytorium. Po publikacji lokalne zadania pozostają wyłączone. Zewnętrzny PR wymaga osobnego przeglądu i izolowanej weryfikacji bez dostępu do hosta.
+
+## Uruchomienie
+
 Zadania verify, plan i report zachowują kroki szablonów, uprawnienia i progi. Każde wymaga kompletu etykiet self-hosted, linux, x64, pp-ads-ness. Nie ma awaryjnego przejścia na maszyny GitHuba. Cache zdalny Node i Go jest wyłączony. Nie dodawać publikacji artefaktów do profilu 0 zł. Bez runnera zadanie pozostanie w kolejce.
 
 Runner obsługuje wyłącznie to repozytorium i jeden sprawdzony job. Przed rejestracją sprawdź źródło PR, wszystkie commity, workflow i kolejkę. Odrzuć nieznane zmiany. Etykieta nie zastępuje kontroli uprawnień. Dla każdej próby uruchom oddzielną nakładkę qcow2 na czystym Ubuntu 24.04 w QEMU/KVM, bez katalogów hosta, agenta SSH, profili chmurowych i gniazda Docker hosta. Używaj NAT z ograniczeniem ruchu do sieci prywatnych. Rejestruj przez GitHub JIT tylko dla tego repo. Dane rejestracji przesyłaj kanałem prywatnym. Nie zapisuj ich w repo, logach ani obrazach bazowych. Docker w gościu daje wysokie uprawnienia w tej maszynie.
