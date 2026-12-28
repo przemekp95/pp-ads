@@ -48,6 +48,12 @@ async function readSpot(signed: Signed) {
 }
 const hlsType = "application/vnd.apple.mpegurl";
 
+function requireSsai() {
+  if (process.env.PP_PROFILE !== "local") throw new BadRequestException();
+  if (process.env.PP_SSAI_IMMEDIATE_WITHDRAWAL === "1")
+    throw new ForbiddenException();
+}
+
 @Controller()
 export class SessionController {
   @Get(["hls/:name", "cmaf/:name"])
@@ -76,8 +82,8 @@ export class SessionController {
   }
   @Post("api/v1/stream/verify")
   verify(@Body() input: Parameters<typeof verifyTimeline>[0]) {
-    if (process.env.PP_PROFILE !== "local" || !verifyTimeline(input))
-      throw new BadRequestException();
+    requireSsai();
+    if (!verifyTimeline(input)) throw new BadRequestException();
     return { valid: true };
   }
   @Post("api/v1/stream/hls")
@@ -89,12 +95,10 @@ export class SessionController {
       !input ||
       typeof input !== "object" ||
       Array.isArray(input) ||
-      Object.keys(input).length ||
-      process.env.PP_PROFILE !== "local"
+      Object.keys(input).length
     )
       throw new BadRequestException();
-    if (process.env.PP_SSAI_IMMEDIATE_WITHDRAWAL === "1")
-      throw new ForbiddenException();
+    requireSsai();
     const session = randomUUID();
     const positions = ["pre", "mid", "post"] as const;
     const spots: Partial<Record<(typeof positions)[number], Buffer>> = {};

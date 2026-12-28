@@ -109,11 +109,14 @@ export function programTime(
 }
 
 export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
-  const click = useRef<(() => void) | undefined>(undefined);
+  const click = useRef<ReturnType<typeof frameEvents>["click"] | undefined>(
+    undefined,
+  );
   const video = useRef<HTMLVideoElement>(null);
   const cleanup = useRef(() => {});
   useEffect(() => () => cleanup.current(), []);
   const [state, status] = useState<PlayerState>("Gotowy");
+  const [visible, show] = useState(false);
   const [busy, lock] = useState(false);
   const [loss, simulate] = useState(false);
   async function start() {
@@ -259,6 +262,13 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
         fallback(programTime(time, slots));
         return true;
       };
+      v.onpause =
+        v.onwaiting =
+        v.onseeking =
+          () => {
+            click.current = undefined;
+            show(false);
+          };
       v.onplay = expired;
       let callback: number;
       const frame: VideoFrameRequestCallback = (_, meta) => {
@@ -271,6 +281,7 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
           const observer = slot && events.get(slot);
           observer?.frame(meta, v.played);
           click.current = observer?.click;
+          show(Boolean(observer));
           status(
             slot
               ? lab
@@ -282,7 +293,8 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
         callback = v.requestVideoFrameCallback(frame);
       };
       stop = () => {
-        v.onplay = null;
+        v.onpause = v.onwaiting = v.onseeking = v.onplay = null;
+        show(false);
         v.cancelVideoFrameCallback(callback);
         hls.destroy();
         URL.revokeObjectURL(url);
@@ -355,12 +367,15 @@ export function HlsPlayer({ lab = false, lang = "pl" }: PlayerProps) {
           />
         )}
       </div>
-      {state.startsWith("Reklama") && click.current && (
+      {state.startsWith("Reklama") && visible && (
         <a
           href="/#stream"
           target="_blank"
           rel="noreferrer"
-          onClickCapture={() => click.current?.()}
+          onClickCapture={(e) => {
+            if (!click.current?.(video.current, e.nativeEvent))
+              e.preventDefault();
+          }}
         >
           {lang === "en" ? "Open ad" : "Otwórz reklamę"}
         </a>

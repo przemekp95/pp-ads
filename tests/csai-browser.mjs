@@ -13,6 +13,7 @@ import {
 } from "../apps/api/stream/hls.ts";
 import { vastXml, vmapXml } from "../packages/contracts/vast.ts";
 
+const web = process.argv[2] === "dash" ? ".local/dash-web" : ".local/csai-web";
 const spot = await createHlsSpot(await readFile(".local/media/spot.webm"));
 const movie = await createHlsFilm();
 const ad = await readFile(".local/media/spot.webm");
@@ -33,7 +34,7 @@ const server = createServer(async (req, res) => {
   if (path === "/")
     return send(
       "text/html",
-      (await readFile(".local/csai-web/index.html", "utf8")).replace(
+      (await readFile(web + "/index.html", "utf8")).replace(
         "<head>",
         '<head><meta name="pp-service" content="stream">',
       ),
@@ -41,7 +42,7 @@ const server = createServer(async (req, res) => {
   if (/^\/assets\/[\w.-]+$/.test(path))
     return send(
       path.endsWith(".js") ? "text/javascript" : "text/css",
-      await readFile(".local/csai-web" + path),
+      await readFile(web + path),
     );
   if (/^(\/hls|\/cmaf)\//.test(path))
     return send(
@@ -85,6 +86,7 @@ const server = createServer(async (req, res) => {
     return json({
       context: {
         ...body,
+        maxSeconds: 10,
         occurrence: randomUUID(),
         expires: Date.now() + 60000,
       },
@@ -124,6 +126,7 @@ try {
   for (const fault of [
     "none",
     "paused",
+    "resume",
     "disconnect",
     "no-frames",
     "autoplay",
@@ -186,6 +189,30 @@ try {
     if (fault === "blocked")
       await page.route("**/stream/spot", (r) => r.abort());
     await page.getByRole("button", { name: "Rozpocznij seans" }).click();
+    if (fault === "resume") {
+      await page.waitForFunction(
+        () => document.querySelector("video")?.currentTime > 2,
+      );
+      await page.reload();
+      await page.getByRole("button", { name: "Rozpocznij seans" }).click();
+      await page.waitForFunction(
+        () =>
+          !document.querySelector("video")?.paused &&
+          document.querySelector("video").readyState >= 2,
+      );
+      const position = await page
+        .locator("video")
+        .first()
+        .evaluate((v) => v.currentTime);
+      assert.ok(
+        position >= 1.5 && position < 6,
+        "resume outside programme position " + position,
+      );
+      await page.evaluate(() => {
+        for (const video of document.querySelectorAll("video"))
+          video.defaultPlaybackRate = video.playbackRate = 4;
+      });
+    }
     if (fault === "paused") {
       const v = page.getByLabel("Reklama");
       await page.waitForFunction(
@@ -196,6 +223,10 @@ try {
         return v.currentTime;
       });
       await page.waitForTimeout(3600);
+      assert.equal(
+        await page.getByRole("link", { name: "Otwórz reklamę" }).isVisible(),
+        false,
+      );
       assert.equal(await v.evaluate((v) => v.currentTime), frozen);
       await v.evaluate((v) => v.play());
     }
@@ -223,11 +254,36 @@ try {
     console.log(fault, charges);
     await page.close();
   }
-  for (const mode of ["missing", "failed", "seek", "rewind", "close"]) {
+  for (const mode of [
+    "withdrawn",
+    "missing",
+    "failed",
+    "seek",
+    "rewind",
+    "close",
+  ]) {
     const page = await browser.newPage();
     page.setDefaultTimeout(14000);
     const charges = [];
     let fallback = 0;
+    const cleanOnly = mode === "missing" || mode === "withdrawn";
+    const withdrawal = [];
+    if (mode === "withdrawn") {
+      await page.route("**/stream/verify", (route) =>
+        route.fulfill({ status: 403 }),
+      );
+      page.on("response", (response) => {
+        if (response.url().endsWith("/stream/verify"))
+          withdrawal.push(response.status());
+      });
+      page.on("request", (r) => {
+        if (
+          r.url().includes("/api/v1/decisions") ||
+          r.url().endsWith("/film.webm")
+        )
+          withdrawal.push("unexpected request");
+      });
+    }
     page.on("request", (r) => {
       if (r.url().endsWith("/confirm"))
         charges.push(r.postDataJSON().context.placement);
@@ -243,7 +299,29 @@ try {
     );
     await page.getByRole("button", { name: "Odtwórz" }).click();
     const video = page.locator("video");
-    if (mode !== "missing") {
+    if (mode === "failed") {
+      const cta = page.getByRole("link", { name: "Otwórz reklamę" });
+      await cta.waitFor();
+      await video.evaluate((v) => v.pause());
+      await cta.waitFor({ state: "hidden", timeout: 1000 });
+      await video.evaluate((v) => v.play());
+      await cta.waitFor();
+    }
+    if (mode === "withdrawn") {
+      await page.waitForFunction(() => {
+        const v = document.querySelector("video");
+        return (
+          v.currentTime > 1 &&
+          Math.abs(v.duration - 12) < 0.2 &&
+          v.videoWidth > 0
+        );
+      });
+      assert.equal(
+        await page.getByRole("link", { name: "Otwórz reklamę" }).isVisible(),
+        false,
+      );
+    }
+    if (!cleanOnly) {
       await page.waitForFunction(
         () => document.querySelector("video")?.currentTime >= 12,
       );
@@ -276,10 +354,11 @@ try {
     }
     if (mode !== "close")
       await page.getByText("Koniec", { exact: true }).waitFor();
-    assert.equal(fallback, ["missing", "failed"].includes(mode) ? 1 : 0);
+    if (mode === "withdrawn") assert.deepEqual(withdrawal, [403]);
+    assert.equal(fallback, cleanOnly || mode === "failed" ? 1 : 0);
     assert.deepEqual(
       charges,
-      mode === "missing"
+      cleanOnly
         ? []
         : mode === "seek"
           ? ["pre-roll", "post-roll"]

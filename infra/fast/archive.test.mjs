@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createArchive } from "./archive.mjs";
+import { createArchive, restoreArchive } from "./archive.mjs";
 
 const day = 86400000;
 const origin = Date.UTC(2026, 0, 1);
@@ -227,3 +228,155 @@ test("frozen programme time does not extend wall-clock sessions", () => {
   assert.equal(a.read(url), null);
   assert.ok(a.open("dvr", origin));
 });
+
+for (const region of ["r1", "r2"])
+  test(
+    region +
+      " restores clean segments only after newer withdrawals, including before ingest",
+    () => {
+      let now = origin + 10000;
+      const source = createArchive(region, () => now);
+      for (const offset of [0, 2000, 4000])
+        source.record(
+          record(origin + offset, offset === 4000 ? { untilMs: now + 1 } : {}),
+        );
+      const ticket = source.open("catchup", origin);
+      const backup = source.backup();
+      source.revoke(origin + 1999, origin + 2000);
+      source.revoke(origin + 6000, origin + 6001);
+      const rights = source.withdrawals();
+      const expected = { backup: backup.sha256, withdrawals: rights.sha256 };
+      now++;
+      const restored = restoreArchive(
+        region,
+        backup.data,
+        rights.data,
+        expected,
+        () => now,
+      );
+      assert.deepEqual(restored.index(), source.index());
+      assert.equal(restored.index().length, 1);
+      assert.equal(restored.read(ticket.playlist), null);
+      assert.equal(restored.open("catchup", origin), null);
+      for (const offset of [0, 6000])
+        assert.throws(() => restored.record(record(origin + offset)));
+      const live = restored.open("catchup", origin + 2000);
+      assert.equal(
+        restored.read(live.playlist.replace("index.m3u8", "0.ts")).toString(),
+        "clean",
+      );
+      assert.equal(restored.open("live", origin + 2000), null);
+      assert.deepEqual(restored.withdrawals(), source.withdrawals());
+    },
+  );
+test("restore rejects stale, missing, wrong-region and damaged inputs including withdrawn media", () => {
+  const clock = () => origin + 10000;
+  const source = createArchive("r1", clock);
+  source.record(record(origin));
+  const stale = source.withdrawals();
+  source.revoke(origin + 2000, origin + 3000);
+  const backup = source.backup();
+  source.revoke(origin, origin + 1);
+  const rights = source.withdrawals();
+  const expected = { backup: backup.sha256, withdrawals: rights.sha256 };
+  for (const journal of [
+    undefined,
+    stale,
+    createArchive("r2", clock).withdrawals(),
+    { ...rights, data: stale.data },
+  ])
+    assert.throws(() =>
+      restoreArchive("r1", backup.data, journal?.data, expected, clock),
+    );
+  for (const data of [
+    backup.data.replace("film", "news"),
+    backup.data.replace("Y2xlYW4=", "Y2xlYW5="),
+  ])
+    assert.throws(
+      () => restoreArchive("r1", data, rights.data, expected, clock),
+      /checksum/,
+    );
+  assert.throws(
+    () =>
+      restoreArchive(
+        "r1",
+        backup.data,
+        stale.data,
+        { ...expected, withdrawals: stale.sha256 },
+        clock,
+      ),
+    /incomplete rights history/,
+  );
+  const damaged = backup.data.replace("Y2xlYW4=", "Y2xlYXA=");
+  assert.throws(
+    () =>
+      restoreArchive(
+        "r1",
+        damaged,
+        rights.data,
+        {
+          ...expected,
+          backup: createHash("sha256").update(damaged).digest("hex"),
+        },
+        clock,
+      ),
+    /source checksum/,
+  );
+  assert.throws(() =>
+    restoreArchive("r2", backup.data, rights.data, expected, clock),
+  );
+});
+test("a valid journal from the time of backup cannot replace today's independent head", () => {
+  const clock = () => origin + 2000;
+  const source = createArchive("r1", clock);
+  source.record(record(origin));
+  const backup = source.backup(),
+    stale = source.withdrawals();
+  source.revoke(origin, origin + 1);
+  const expected = {
+    backup: backup.sha256,
+    withdrawals: source.withdrawals().sha256,
+  };
+  assert.throws(
+    () => restoreArchive("r1", backup.data, stale.data, expected, clock),
+    /checksum/,
+  );
+});
+
+for (const phase of ["before expiry", "after expiry", "during outage"])
+  test("expired slot survives restore: " + phase, () => {
+    let now = 5000;
+    const clock = () => now;
+    const source = createArchive("r1", clock);
+    source.record(record(2000, { untilMs: 6000 }));
+    const before = source.backup();
+    const previous = source.withdrawals();
+    now = 7000;
+    const journal = phase === "during outage" ? previous : source.withdrawals();
+    const snapshot = phase === "after expiry" ? source.backup() : before;
+    const recover = (copy, rights) =>
+      restoreArchive(
+        "r1",
+        copy.data,
+        rights.data,
+        { backup: copy.sha256, withdrawals: rights.sha256 },
+        clock,
+      );
+    const restored = recover(snapshot, journal);
+    for (const archive of [
+      restored,
+      recover(restored.backup(), restored.withdrawals()),
+    ]) {
+      assert.equal(archive.open("catchup", 2000), null);
+      assert.throws(
+        () => archive.record(record(2000, { untilMs: 9000 })),
+        /invalid clean segment/,
+      );
+      archive.record(record(4000, { untilMs: 9000 }));
+    }
+    if (phase === "after expiry")
+      assert.throws(
+        () => recover(snapshot, previous),
+        /incomplete rights history/,
+      );
+  });

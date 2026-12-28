@@ -64,3 +64,33 @@ test("immediate withdrawal policy disables immutable SSAI before requesting any 
     delete process.env.PP_SSAI_IMMEDIATE_WITHDRAWAL;
   }
 });
+
+test("immediate withdrawal blocks verification of an already signed timeline", () => {
+  const prior = process.env;
+  try {
+    process.env = {
+      ...prior,
+      PP_PROFILE: "local",
+      ISSUER_KEY: randomBytes(32).toString("hex"),
+      PP_SSAI_IMMEDIATE_WITHDRAWAL: "0",
+    };
+    const controller = new SessionController();
+    const timeline = {
+      session: "prior",
+      startedAt: Date.now(),
+      playlist: "#EXTM3U",
+      breaks: [{ position: "pre", start: 0, end: 10 }],
+    };
+    const signed = { ...timeline, signature: hls.signTimeline(timeline) };
+    assert.deepEqual(controller.verify(signed), { valid: true });
+    assert.throws(() => controller.verify({ ...signed, breaks: [] }), {
+      name: "BadRequestException",
+    });
+    process.env.PP_SSAI_IMMEDIATE_WITHDRAWAL = "1";
+    assert.throws(() => controller.verify(signed), {
+      name: "ForbiddenException",
+    });
+  } finally {
+    process.env = prior;
+  }
+});

@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { approve, epg, change, readSchedule } from "./schedule.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  approve,
+  epg,
+  change,
+  readSchedule,
+  scheduleRoute,
+} from "./schedule.mjs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 const items = [
   { asset: "orbita1", seconds: 30 },
@@ -75,4 +81,96 @@ test("retain prior extension past the frozen day", () => {
   assert.ok(daily.slots.length < 2879);
   const week = epg(extended);
   assert.equal(week.slots[2878].endMs, first[2878].endMs + 100000);
+});
+
+test("restore republishes an approved cycle with fresh CAS and intact audit", async (t) => {
+  const dir = mkdtempSync(tmpdir() + "/schedule-");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const save = (data) =>
+    change(dir, { reason: "test", ...data }, draft.startMs);
+  const a = save({ revision: null, draft });
+  const b = save({
+    revision: a.revision,
+    draft: { ...draft, items: items.slice(1) },
+  });
+  const c = save({
+    revision: b.revision,
+    id: approve(b.draft).slots[0].id,
+    seconds: 10,
+  });
+  const d = save({ revision: c.revision, draft });
+  const request = {
+    revision: d.revision,
+    restoreRevision: b.revision,
+    reason: "recovery",
+  };
+  const post = async (data, running = false) => {
+    const req = {
+      url: "/schedule/state",
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      setEncoding() {},
+      async *[Symbol.asyncIterator]() {
+        yield JSON.stringify(data);
+      },
+    };
+    const res = { statusCode: 200, setHeader() {}, end() {} };
+    await scheduleRoute(req, res, dir, () => running);
+    return res.statusCode;
+  };
+  assert.equal(await post(request, true), 409);
+  for (const patch of [
+    { restoreRevision: c.revision },
+    { restoreRevision: d.revision },
+    { restoreRevision: "unknown" },
+    { draft },
+    { seconds: 10 },
+    { reason: "" },
+  ])
+    assert.equal(await post({ ...request, ...patch }), 422);
+  assert.deepEqual(readSchedule(dir), d);
+  assert.equal(await post(request), 200);
+  const restored = readSchedule(dir);
+  assert.deepEqual(restored.audit.slice(0, -1), d.audit);
+  const event = restored.audit.at(-1);
+  assert.equal(event.previous, d.revision);
+  assert.equal(event.restoreRevision, b.revision);
+  assert.equal(event.reason, request.reason);
+  assert.equal(event.revision, restored.revision);
+  assert.ok(!d.audit.some((row) => row.revision === restored.revision));
+  assert.equal(approve(restored.draft).revision, restored.revision);
+  assert.deepEqual(epg(restored.draft).slots, epg(b.draft).slots);
+  assert.equal(await post(request), 409);
+  assert.deepEqual(readSchedule(dir), restored);
+});
+
+test("restore rejects internal short cycles and altered audit drafts", (t) => {
+  const dir = mkdtempSync(tmpdir() + "/schedule-");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const save = (data) =>
+    change(dir, { reason: "test", ...data }, draft.startMs);
+  const a = save({
+    revision: null,
+    draft: {
+      ...draft,
+      items: [
+        { asset: "short", seconds: 2 },
+        { asset: "studio", seconds: 3600 },
+      ],
+    },
+  });
+  const b = save({ revision: a.revision, draft });
+  const c = save({ revision: b.revision, draft });
+  assert.throws(
+    () => save({ revision: c.revision, restoreRevision: a.revision }),
+    /pilot-duration/,
+  );
+  const altered = readSchedule(dir);
+  altered.audit[1].draft.items[1].seconds = 60;
+  writeFileSync(dir + "/schedule.json", JSON.stringify(altered));
+  assert.throws(
+    () => save({ revision: c.revision, restoreRevision: b.revision }),
+    /restore/,
+  );
+  assert.deepEqual(readSchedule(dir), altered);
 });

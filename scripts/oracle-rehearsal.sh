@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/oracle-ram.sh
+source scripts/oracle-integrity.sh
 oracle_admit oracle scripts/oracle-rehearsal.sh "$@"
 [[ $(stat -f -c %T /dev/shm) == tmpfs ]]
 umask 077
@@ -65,16 +66,19 @@ prepare_drill "$source_id"
 admin "$source_id" 'alter table PP_DRILL.impressions add drill_note varchar2(32);'
 pump "$source_id" expdp
 # Hold only one Oracle reservation. Keep Data Pump files off the disk layer.
-docker exec "$source_id" cat /opt/oracle/oradata/drill/drill.dmp >"$dump"
-[[ -s $dump ]]
+digest=$(drill_export "$source_id" "$dump") || {
+  echo 'Data Pump export integrity failure' >&2
+  exit 1
+}
 docker rm -fv "$source_id" >/dev/null
 source_id=
 start target_id
 ready "$target_id"
 test_db "$target_id" empty
 prepare_drill "$target_id"
-docker exec -i "$target_id" sh -c 'cat > /opt/oracle/oradata/drill/drill.dmp' <"$dump"
-SECONDS=0
-pump "$target_id" impdp
+drill_import "$target_id" "$dump" "$digest" || {
+  echo 'Data Pump integrity check or import failed' >&2
+  exit 1
+}
 test_db "$target_id" verify "$token"
 echo "import_and_checks_seconds=$SECONDS"
