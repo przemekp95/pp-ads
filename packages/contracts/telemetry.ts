@@ -1,3 +1,4 @@
+import { duration } from "./duration.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -51,6 +52,20 @@ export function telemetry(
   localMetrics?: () => Promise<string>,
 ) {
   const counts = [0, 0, 0, 0, 0];
+  const decisions = counts.slice();
+  const latency =
+    service !== "demo" && !pod ? duration("pp_decision", service) : undefined;
+  function counters(name: string, values: number[]) {
+    return (
+      `# TYPE ${name} counter\n` +
+      values
+        .map(
+          (value, i) =>
+            `${name}{service="${service}",status="${i + 1}xx"} ${value}\n`,
+        )
+        .join("")
+    );
+  }
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     if (req.url === "/metrics") {
       if (
@@ -67,12 +82,11 @@ export function telemetry(
         "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
         "Cache-Control": "no-store",
       });
-      res.write("# TYPE pp_http_requests_total counter\n");
-      counts.forEach((value, i) => {
-        res.write(
-          `pp_http_requests_total{service="${service}",status="${i + 1}xx"} ${value}\n`,
-        );
-      });
+      res.write(counters("pp_http_requests_total", counts));
+      if (latency) {
+        res.write(counters("pp_decision_requests_total", decisions));
+        res.write(latency.text());
+      }
       if (service !== "demo" && localMetrics)
         void localMetrics().then(
           (body) => res.end(body),
@@ -81,6 +95,12 @@ export function telemetry(
       else res.end();
       return;
     }
+    const start =
+      latency &&
+      req.method === "POST" &&
+      /^\/api\/v1\/decisions\/?(?:\?|$)/i.test(req.url ?? "")
+        ? performance.now()
+        : undefined;
     const header = req.headers.traceparent;
     const match = typeof header === "string" ? parent.exec(header) : null;
     const trace = match?.[1] ?? id(16);
@@ -102,7 +122,13 @@ export function telemetry(
             }),
           );
         const index = Math.floor(res.statusCode / 100) - 1;
-        if (index >= 0 && index < counts.length) counts[index]++;
+        if (index >= 0 && index < counts.length) {
+          counts[index]++;
+          if (start !== undefined) {
+            decisions[index]++;
+            latency?.observe(performance.now() - start);
+          }
+        }
       });
       next();
     });

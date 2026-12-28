@@ -74,6 +74,66 @@
           "legendFormat": "{{__name__}}"
         }
       ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Decyzje według klasy HTTP od startu procesu",
+      "datasource": { "type": "prometheus", "uid": "pp-local" },
+      "gridPos": { "x": 0, "y": 37, "w": 24, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pp_decision_requests_total{job=\"pp-local\"}",
+          "legendFormat": "{{service}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Czas decyzji HTTP • p95 z 5 minut",
+      "datasource": { "type": "prometheus", "uid": "pp-local" },
+      "gridPos": { "x": 0, "y": 44, "w": 24, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (service, le) (rate(pp_decision_seconds_bucket{job=\"pp-local\"}[5m])))",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Błędy decyzji na sekundę • średnia z 5 minut",
+      "datasource": { "type": "prometheus", "uid": "pp-local" },
+      "gridPos": { "x": 0, "y": 51, "w": 24, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service, status) (rate(pp_decision_requests_total{job=\"pp-local\",status=~\"4xx|5xx\"}[5m]))",
+          "legendFormat": "{{service}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Alarm niedostępności Ads • 1 oznacza aktywny alarm",
+      "datasource": { "type": "prometheus", "uid": "pp-local" },
+      "gridPos": { "x": 0, "y": 58, "w": 24, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ALERTS{job=\"pp-local\",alertname=\"PPAdsUnavailable\",alertstate=\"firing\"} or on(instance) (0 * up{job=\"pp-local\",instance=\"127.0.0.1:4321\"})",
+          "legendFormat": "Ads"
+        }
+      ]
     }
   ]
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 assert.equal(process.env.PP_PROOF, "1");
 assert.match(process.argv[2], /^\.local\/ness\.[A-Za-z0-9]+$/);
@@ -19,6 +19,7 @@ assert.ok([undefined, "--100"].includes(process.argv[3]));
 const trials = process.argv[3] === "--100" ? 100 : 1;
 const publish = process.env.PP_TEMPO === "1";
 const { now } = await import("../infra/tempo/timing.mjs");
+const roots = [];
 const completed = new Set();
 for (let i = 0; i < trials; i++) {
   const trace = randomBytes(16).toString("hex");
@@ -121,9 +122,16 @@ for (let i = 0; i < trials; i++) {
       ...measured.values(),
     ]);
   }
+  if (process.env.PP_TRACE_DEMO === "1")
+    roots.push({ trace, root, spans: [...spans] });
   completed.add(trace);
 }
 assert.equal(completed.size, trials);
+if (roots.length)
+  writeFileSync(process.argv[2] + "/roots.json", JSON.stringify(roots), {
+    flag: "wx",
+    mode: 0o600,
+  });
 console.log(
   `Verified ${completed.size}/${trials} trace IDs, ${trials * 2} branches, ${trials * 6} spans`,
 );
