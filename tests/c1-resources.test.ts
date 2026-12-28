@@ -25,9 +25,10 @@ function fixture(t: { after: (fn: () => void) => void }) {
 }
 test("C1 files, cold/hot cache, queue, scoped reports, CSV and links in both directions", (t) => {
   const { a, b, store, advance } = fixture(t);
+  const payload = (x: typeof a) => (x === a ? "alpha" : "bravo-private");
   for (const x of [a, b]) {
-    store.put(x.campaign, "same", Buffer.from(x.tenant));
-    store.put(x.owner, x.tenant, Buffer.from("private"));
+    store.put(x.campaign, "same", Buffer.from(payload(x)));
+    store.put(x.owner, x.tenant, Buffer.alloc(x === a ? 11 : 22));
     store.enqueue(x.campaign, "same");
     store.enqueue(x.campaign, x.tenant);
   }
@@ -36,9 +37,9 @@ test("C1 files, cold/hot cache, queue, scoped reports, CSV and links in both dir
     [b, a],
   ]) {
     const token = store.grant(x.reader, "same");
-    assert.equal(store.read(x.reader, "same").toString(), x.tenant);
+    assert.equal(store.read(x.reader, "same").toString(), payload(x));
     store.read(x.reader, "same").fill(0);
-    assert.equal(store.download(x.reader, token).toString(), x.tenant);
+    assert.equal(store.download(x.reader, token).toString(), payload(x));
     assert.throws(() => store.download(y.reader, token));
     assert.throws(() => store.download(x.owner, token));
     assert.throws(() => store.download(x.reader, token + "a"));
@@ -47,17 +48,18 @@ test("C1 files, cold/hot cache, queue, scoped reports, CSV and links in both dir
     assert.throws(() => store.enqueue(y.campaign, x.tenant));
     assert.throws(() => store.consume(y.campaign, x.tenant));
     assert.throws(() => store.put(x.owner, "same", Buffer.from("replace")));
-    assert.equal(store.consume(x.owner, "same").toString(), x.tenant);
+    assert.equal(store.consume(x.owner, "same").toString(), payload(x));
     assert.throws(() => store.consume(x.owner, "same"));
-    assert.deepEqual(
-      store
-        .report(x.reader)
-        .map((row) => row.id)
-        .sort(),
-      [x.tenant, "same"].sort(),
-    );
+    assert.deepEqual(store.report(x.reader), [
+      { id: "same", size: payload(x).length },
+      { id: x.tenant, size: x === a ? 11 : 22 },
+    ]);
     const csv = store.exportCsv(x.finance);
-    assert.ok(csv.includes(x.tenant) && !csv.includes(y.tenant));
+    assert.equal(
+      csv,
+      `id,bytes\r\nsame,${payload(x).length}\r\n${x.tenant},${x === a ? 11 : 22}\r\n`,
+    );
+    assert.equal(store.consume(x.owner, x.tenant).length, x === a ? 11 : 22);
     assert.throws(() => store.exportCsv(x.reader));
     assert.throws(() => store.put(x.reader, "new", Buffer.from("denied")));
     for (const id of [
@@ -78,35 +80,44 @@ test("C1 files, cold/hot cache, queue, scoped reports, CSV and links in both dir
   }
 });
 test("C1 removal invalidates cached reads, queued work, exports and grants even after rejoin", (t) => {
-  const { a, directory, store } = fixture(t);
-  const session = a.campaign;
-  store.put(session, "object", Buffer.from("one"));
-  store.enqueue(session, "object");
-  const link = store.grant(session, "object");
-  assert.equal(store.download(session, link).toString(), "one");
-  const user = directory.authorize(session, "read").user;
-  directory.remove(a.owner, user);
-  for (const operation of [
-    () => store.read(session, "object"),
-    () => store.put(session, "new", Buffer.from("two")),
-    () => store.consume(session, "object"),
-    () => store.enqueue(session, "object"),
-    () => store.report(session),
-    () => store.grant(session, "object"),
-    () => store.download(session, link),
-    () => store.consume(a.owner, "object"),
-  ])
-    assert.throws(operation);
-  const again = directory.accept(
-    directory.invite(a.owner, user, "campaign"),
-    user,
-  );
-  assert.throws(() => store.download(again, link));
-  assert.throws(() => store.download(session, link));
-  assert.equal(store.read(again, "object").toString(), "one");
-  assert.ok(store.exportCsv(a.finance));
-  directory.remove(a.owner, directory.authorize(a.finance, "read").user);
-  assert.throws(() => store.exportCsv(a.finance));
+  const { a: first, b: second, directory, store } = fixture(t);
+  for (const a of [first, second]) {
+    const session = a.campaign;
+    store.put(session, "object", Buffer.from("one"));
+    store.enqueue(session, "object");
+    store.put(a.owner, "unqueued", Buffer.from("two"));
+    store.put(a.owner, "queued", Buffer.from("three"));
+    store.enqueue(a.owner, "queued");
+    const link = store.grant(session, "object");
+    assert.equal(store.download(session, link).toString(), "one");
+    const user = directory.authorize(session, "read").user;
+    directory.remove(a.owner, user);
+    for (const operation of [
+      () => store.read(session, "object"),
+      () => store.put(session, "new", Buffer.from("two")),
+      () => store.consume(session, "queued"),
+      () => store.enqueue(session, "unqueued"),
+      () => store.report(session),
+      () => store.grant(session, "object"),
+      () => store.download(session, link),
+      () => store.consume(a.owner, "object"),
+    ])
+      assert.throws(operation, /Access denied/);
+    assert.equal(store.consume(a.owner, "queued").toString(), "three");
+    store.enqueue(a.owner, "unqueued");
+    assert.equal(store.consume(a.owner, "unqueued").toString(), "two");
+    assert.throws(() => store.read(a.owner, "new"), /unavailable/);
+    const again = directory.accept(
+      directory.invite(a.owner, user, "campaign"),
+      user,
+    );
+    assert.throws(() => store.download(again, link));
+    assert.throws(() => store.download(session, link));
+    assert.equal(store.read(again, "object").toString(), "one");
+    assert.ok(store.exportCsv(a.finance));
+    directory.remove(a.owner, directory.authorize(a.finance, "read").user);
+    assert.throws(() => store.exportCsv(a.finance), /Access denied/);
+  }
 });
 
 test("C1 SQL checks membership again before commit and before returning a pending read", async (t) => {
