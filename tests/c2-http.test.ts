@@ -86,10 +86,58 @@ test("C2 HTTP uses server amount, scoped sessions, raw signatures and no acknowl
       .status,
     400,
   );
+  // Synthetic markers only, never actual payment or authentication data.
+  const marker = "synthetic-field-must-not-leak";
+  for (const field of [
+    "card",
+    "cvc",
+    "blikCode",
+    "returnUrl",
+    "mode",
+    "currency",
+  ]) {
+    const invalid = await post(
+      "/checkout",
+      JSON.stringify({ ...input, [field]: marker }),
+      headers,
+    );
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.headers.get("cache-control"), "no-store");
+    assert.equal(await invalid.text(), "");
+  }
+  assert.equal(
+    (await post("/checkout?code=" + marker, raw, headers)).status,
+    403,
+  );
   assert.equal(provider.all().length, 0);
+  provider.loseNextReply();
+  const timeout = await post("/checkout", raw, headers);
+  assert.equal(timeout.status, 503);
+  assert.equal(await timeout.text(), "");
+  const [persisted] = provider.all();
+  assert.equal(persisted.amount, 12300);
   const accepted = await post("/checkout", raw, headers);
   assert.equal(accepted.status, 201);
-  const { transactionId } = await accepted.json();
+  assert.equal(accepted.headers.get("cache-control"), "no-store");
+  const payload = await accepted.json();
+  const { transactionId } = payload;
+  assert.equal(transactionId, persisted.transactionId);
+  assert.equal(provider.all().length, 1);
+  assert.deepEqual(payload, {
+    orderId: order.id,
+    transactionId,
+    status: "pending",
+    url: "https://sim.invalid/checkout/" + transactionId,
+  });
+  const forged = await post(
+    "/return",
+    JSON.stringify({ orderId: order.id, status: "paid" }),
+    headers,
+  );
+  assert.equal(forged.status, 400);
+  assert.equal(await forged.text(), "");
+  assert.equal(writes, 0);
+  assert.equal(provider.payment(transactionId).status, "pending");
   assert.equal(provider.payment(transactionId).amount, 12300);
   provider.settle(transactionId, "paid");
   const returned = await post(

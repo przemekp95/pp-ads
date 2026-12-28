@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { VodEdge } from "../apps/api/media/vod-edge.ts";
 
 let active = true;
+let secondKeyPath;
 const ids = [];
 const events = [];
 const reads = new Map();
@@ -63,6 +64,7 @@ export async function makeRotation(dir, { readEncrypted, readKey }) {
   const second = createHash("sha256")
     .update(`pp:eme-rotate:1:${digest}:1`)
     .digest("hex");
+  secondKeyPath = join(dir, ".local/vod-encrypted", second, "key.json");
   const path = join(dir, ".local/vod-encrypted", second, "init-0.mp4");
   const original = await readFile(path);
   try {
@@ -107,12 +109,31 @@ export async function makeRotation(dir, { readEncrypted, readKey }) {
     },
   );
 }
-export async function license(page, edge, id, token, kids, route, revoke) {
+export async function license(page, edge, id, token, kids, route, scenario) {
   const index = ids.indexOf(kids[0]);
   assert.ok(index >= 0);
   if (index === 1) {
     await page.waitForFunction(() => window.lastTime > 2);
-    if (revoke) {
+    if (scenario === "outage") {
+      await edge.renew(id, token);
+      const unavailable = `${secondKeyPath}.offline`;
+      await rename(secondKeyPath, unavailable);
+      try {
+        const failure = await edge
+          .license(id, token, kids)
+          .catch((error) => error);
+        assert.equal(failure.getStatus(), 503);
+        assert.equal(failure.message, "VOD_UNAVAILABLE");
+        await assert.rejects(edge.renew(id, token), {
+          name: "ServiceUnavailableException",
+        });
+        events.push("unavailable");
+        return await route.fulfill({ status: failure.getStatus() });
+      } finally {
+        await rename(unavailable, secondKeyPath);
+      }
+    }
+    if (scenario === "withdrawn") {
       const before = keyReads;
       active = false;
       for (const read of [
@@ -135,25 +156,30 @@ export async function license(page, edge, id, token, kids, route, revoke) {
   return route.fulfill({ json: issued });
 }
 export async function verify(open) {
-  for (const revoke of [false, true]) {
+  for (const scenario of ["outage", "recovered", "withdrawn"]) {
+    const before = keyReads;
     events.length = 0;
-    const { page, stats } = await open(false, revoke);
+    const { page, stats } = await open(false, scenario);
     await page.locator("video").evaluate((v) => {
       v.muted = true;
       v.play().catch(() => {});
     });
-    if (revoke) {
+    const blocked = scenario !== "recovered";
+    if (blocked) {
       await page.getByRole("alert").waitFor();
       await page.waitForLoadState("networkidle");
       assert.equal(stats.closed, 1);
     } else await page.waitForFunction(() => window.lastTime > 5);
     const last = await page.evaluate(() => window.lastTime);
-    assert.ok(revoke ? last < 4 && last > 2 : last > 5);
+    assert.ok(blocked ? last < 4 && last > 2 : last > 5);
     assert.equal(stats.licenses, 2);
     assert.equal(reads.get("manifest.mpd"), 1);
     assert.equal(reads.get("seg-0-1.m4s"), 1);
-    assert.equal(keyReads, revoke ? 3 : 2);
-    assert.deepEqual(events, [0, revoke ? "denied" : 1]);
+    assert.equal(keyReads - before, scenario === "withdrawn" ? 1 : 2);
+    assert.deepEqual(events, [
+      0,
+      scenario === "outage" ? "unavailable" : blocked ? "denied" : 1,
+    ]);
     console.log(
       page.context().browser().version(),
       "periods",
@@ -164,7 +190,7 @@ export async function verify(open) {
       reads.get("manifest.mpd"),
       reads.get("seg-0-1.m4s"),
     );
-    if (!revoke) {
+    if (!blocked) {
       const closed = page.waitForResponse((r) => r.url().endsWith("/close"));
       await page.getByRole("button", { name: "Wróć do katalogu" }).click();
       assert.equal((await closed).status(), 200);

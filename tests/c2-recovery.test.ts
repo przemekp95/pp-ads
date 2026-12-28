@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -14,14 +15,15 @@ const scope = {
   period: "day",
   targeting: "all",
 } as const;
-test("provider timeout survives reopening both stores and prices without restoring coverage", async (t) => {
+test("provider timeout survives reopening both stores and prices with fresh payment verification", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "c2-recovery-"));
   const a = companyFixture(),
     b = companyFixture("beta", a.directory);
   let now = Date.now();
+  let credit = 0;
   const gate = {
     canCharge: () => true,
-    summary: async () => ({ credit: 12300 }),
+    summary: async () => ({ credit }),
   };
   const open = () => {
     const store = new OrderStore(a.directory, dir);
@@ -70,14 +72,19 @@ test("provider timeout survives reopening both stores and prices without restori
     assert.equal(retry.transactionId, initial.transactionId);
   assert.deepEqual(app.provider.all(), [initial]);
   assert.equal(app.quotes.consume(a.tenant, order.id, scope, "new"), false);
-  app.provider.settle(retries[0].transactionId, "paid");
-  await assert.rejects(
-    app.quotes.confirm(a.campaign, order.id),
-    /Quote refused/,
+  assert.equal(await app.quotes.confirm(a.campaign, order.id), false);
+  assert.equal(
+    app.quotes.consume(a.tenant, order.id, scope, "before-payment"),
+    false,
   );
+  app.provider.settle(retries[0].transactionId, "paid");
+  credit = 12300;
+  await assert.rejects(app.quotes.confirm(b.campaign, order.id));
+  await assert.rejects(app.quotes.confirm(a.finance, order.id));
+  assert.equal(await app.quotes.confirm(a.campaign, order.id), true);
   assert.equal(
     app.quotes.consume(a.tenant, order.id, scope, "after-payment"),
-    false,
+    true,
   );
   assert.throws(() => app.quotes.payable(b.finance, order.id));
   now = order.endsAt;
@@ -117,10 +124,126 @@ test("the full payment amount cannot replenish an exhausted order after reopenin
   app = open();
   assert.deepEqual(app.quotes.accept(a.finance, input), order);
   assert.deepEqual(app.quotes.payable(a.finance, order.id), order);
-  await assert.rejects(
-    app.quotes.confirm(a.campaign, order.id),
-    /Quote refused/,
-  );
+  assert.equal(await app.quotes.confirm(a.campaign, order.id), true);
   assert.equal(spend("first"), false);
   assert.equal(spend("extra"), false);
+});
+
+test("two connections share remaining slots and request IDs, legacy snapshots stay closed", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "c2-shared-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const a = companyFixture();
+  let credit = 12300;
+  const open = () => {
+    const store = new OrderStore(a.directory, dir);
+    t.after(() => store.close());
+    return new Quotes(
+      a.directory,
+      Date.now,
+      2300,
+      { canCharge: () => true, summary: async () => ({ credit }) },
+      store,
+    );
+  };
+  const first = open();
+  first.reprice(a.operator, scope, 5000000);
+  const offer = first.quote(a.campaign, { ...scope, net: 10000 });
+  assert.equal(offer.impressions, 2);
+  const order = first.accept(a.finance, {
+    quoteId: offer.id,
+    version: offer.version,
+    key: "shared",
+  });
+  const spend = (q: Quotes, key: string) =>
+    q.consume(a.tenant, order.id, scope, key);
+  assert.ok(await first.confirm(a.campaign, order.id));
+  assert.ok(spend(first, "one"));
+  const second = open();
+  credit = 0;
+  assert.equal(await second.confirm(a.campaign, order.id), false);
+  assert.equal(spend(second, "two"), false);
+  credit = 12300;
+  assert.ok(await second.confirm(a.campaign, order.id));
+  assert.equal(spend(second, "one"), false);
+  const db = new DatabaseSync(join(dir, "orders.sqlite"));
+  t.after(() => db.close());
+  db.exec(
+    "CREATE TRIGGER stop_usage BEFORE INSERT ON order_usage BEGIN SELECT RAISE(ABORT,'offline'); END",
+  );
+  assert.throws(() => spend(second, "two"), /offline/);
+  const pending = second.quote(a.campaign, { ...scope, net: 10000 });
+  const input = {
+    quoteId: pending.id,
+    version: pending.version,
+    key: "rollback",
+  };
+  assert.throws(() => second.accept(a.finance, input), /offline/);
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM accepted_orders").get()?.n,
+    1,
+  );
+  db.exec("DROP TRIGGER stop_usage");
+  assert.ok(second.accept(a.finance, input));
+  assert.ok(spend(second, "two"));
+  assert.equal(spend(first, "three"), false);
+  assert.throws(() => db.exec("DELETE FROM order_usage"), /immutable/);
+  assert.throws(
+    () => db.exec("UPDATE order_usage SET request_id='other'"),
+    /immutable/,
+  );
+  const old = { ...order, id: "old", quote: { ...offer, id: "legacy" } };
+  db.prepare(
+    "INSERT INTO accepted_orders(id,tenant,request_key,quote_id,payload) VALUES(?,?,?,?,?)",
+  ).run(old.id, a.tenant, "legacy", old.quote.id, JSON.stringify(old));
+  const restored = open();
+  credit = 0;
+  assert.deepEqual(restored.order(a.finance, old.id), old);
+  const provider = new SimProvider(dir, Date.now);
+  t.after(() => provider.close());
+  let registrations = 0;
+  const checkout = new Checkout(
+    restored,
+    provider,
+    { canCharge: () => true },
+    async () => {
+      registrations++;
+    },
+  );
+  await assert.rejects(
+    checkout.start(a.finance, { orderId: old.id, key: "legacy" }),
+    /Quote refused/,
+  );
+  assert.equal(registrations, 0);
+  assert.deepEqual(provider.all(), []);
+  assert.throws(() => restored.payable(a.finance, old.id), /Quote refused/);
+  credit = 12300;
+  await assert.rejects(restored.confirm(a.campaign, old.id), /Quote refused/);
+  assert.equal(restored.consume(a.tenant, old.id, scope, "new"), false);
+});
+
+test("a credit mismatch suspends activation without forgetting in-memory consumption", async () => {
+  const a = companyFixture();
+  let credit = 12300;
+  const q = new Quotes(a.directory, Date.now, 2300, {
+    canCharge: () => true,
+    summary: async () => ({ credit }),
+  });
+  q.reprice(a.operator, scope, 5000000);
+  const offer = q.quote(a.campaign, { ...scope, net: 10000 });
+  const { id } = q.accept(a.finance, {
+    quoteId: offer.id,
+    version: offer.version,
+    key: "recheck",
+  });
+  const spend = (key: string) => q.consume(a.tenant, id, scope, key);
+  assert.ok(await q.confirm(a.campaign, id));
+  assert.ok(spend("one"));
+  credit--;
+  assert.equal(await q.confirm(a.campaign, id), false);
+  assert.equal(spend("two"), false);
+  credit++;
+  assert.ok(await q.confirm(a.campaign, id));
+  assert.equal(spend("one"), false);
+  assert.ok(spend("two"));
+  assert.equal(spend("three"), false);
 });

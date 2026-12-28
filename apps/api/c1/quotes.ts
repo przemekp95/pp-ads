@@ -71,6 +71,10 @@ export function priceKey(tenant: string, s: Scope) {
 const token = (key: string) =>
   typeof key === "string" && /^[a-zA-Z0-9._:-]{1,128}$/.test(key);
 
+const usageKey = Symbol();
+export function authorizedUsage(key: symbol) {
+  return key === usageKey;
+}
 // Only accept() can issue a write for the exact snapshot and request key.
 const pending = new WeakMap<Order, { store: OrderStore; key: string }>();
 export function authorizedWrite(store: OrderStore, key: string, order: Order) {
@@ -85,7 +89,8 @@ export class Quotes {
   readonly #accepted = new Set<string>();
   readonly #replays = new Map<string, Order>();
   readonly #rates = new Map<string, { cpm: number; version: number }>();
-  readonly #coverage = new Map<string, Set<string>>();
+  readonly #coverage = new Set<string>();
+  readonly #usage = new Map<string, Set<string>>();
   constructor(
     private readonly directory: CompanyDirectory,
     private readonly now: () => number,
@@ -268,7 +273,7 @@ export class Quotes {
   payable(session: Session, id: string): Order {
     // Recover checkout without repopulating volatile campaign coverage.
     const order = this.store
-      ? this.store.order(session, id)
+      ? this.store.tracked(session, id, usageKey, "finance")
       : this.#owned(this.directory.authorize(session, "finance").tenant, id);
     ensure(this.#active(order));
     return order;
@@ -284,12 +289,18 @@ export class Quotes {
   // Only immutable credit is cached. Rechecking must never replenish usage.
   async confirm(session: Session, id: string) {
     const { tenant } = this.directory.authorize(session, "campaign");
-    const order = this.#owned(tenant, id);
+    const order =
+      this.store?.tracked(session, id, usageKey, "campaign") ??
+      this.#owned(tenant, id);
     ensure(this.gate?.summary);
     const { credit } = await this.gate.summary(id);
     ensure(this.directory.authorize(session, "campaign").tenant === tenant);
-    if (credit !== order.quote.gross || !this.#active(order)) return false;
-    if (!this.#coverage.has(id)) this.#coverage.set(id, new Set());
+    if (credit !== order.quote.gross || !this.#active(order)) {
+      this.#coverage.delete(id);
+      return false;
+    }
+    this.#orders.set(id, order);
+    this.#coverage.add(id);
     return true;
   }
   // No payment, balance transfer or renewal. Replaying a grant preserves usage.
@@ -298,7 +309,7 @@ export class Quotes {
     const { tenant } = this.directory.authorize(session, "operator");
     const order = this.#owned(tenant, id);
     ensure(gross === order.quote.gross && this.#active(order));
-    if (!this.#coverage.has(id)) this.#coverage.set(id, new Set());
+    this.#coverage.add(id);
   }
   // Trusted internal caller supplies the approved scope and tenant after moderation.
   consume(
@@ -308,11 +319,10 @@ export class Quotes {
     requestId: string,
   ): boolean {
     const order = this.#orders.get(id);
-    const used = this.#coverage.get(id);
     if (
       !order ||
       order.tenant !== tenant ||
-      !used ||
+      !this.#coverage.has(id) ||
       !exact(scope, fields) ||
       !token(requestId) ||
       !this.#active(order)
@@ -323,12 +333,14 @@ export class Quotes {
       scope.placement !== q.placement ||
       scope.format !== q.format ||
       scope.period !== q.period ||
-      scope.targeting !== q.targeting ||
-      used.has(requestId) ||
-      used.size >= q.impressions
+      scope.targeting !== q.targeting
     )
       return false;
+    if (this.store) return this.store.recordUsage(order, requestId, usageKey);
+    const used = this.#usage.get(id) ?? new Set<string>();
+    if (used.has(requestId) || used.size >= q.impressions) return false;
     used.add(requestId);
+    this.#usage.set(id, used);
     return true;
   }
 }

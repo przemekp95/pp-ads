@@ -1,10 +1,6 @@
-# PP Ads on AWS — interview walkthrough
+# PP Ads on AWS — architecture
 
 [Open the offline slide](ness-aws.html) at 1280 × 720 or larger. **Design proposal only.** [D0](D0.md) permits local Development with zero new spend. Production, provisioning and payments remain blocked.
-
-## A 45-second explanation
-
-“Imagine two viewers watching the same live break. One gets an ad and the other gets a slate. Both must return to the same programme frame. I would use MediaTailor to personalise the playlists and keep the budget decision in PP Ads. A VAST response reserves money. The player has to report the first ad frame before we can spend it. If the acknowledgement disappears, we retry with the same occurrence ID. Oracle allows only one settlement for that occurrence. If the ad server goes down, the stream continues and unused holds expire. We can exercise the accounting path locally. The AWS portion is a design backed by offline template tests.”
 
 ## What the repository demonstrates
 
@@ -14,7 +10,7 @@
 | [Oracle settlement](../apps/api/ads/ledger.ts) | The campaign row is locked before checking the hold against database time. The occurrence is the settlement primary key. This is campaign accounting on test data. |
 | [CDK definition](../infra/cdk/stack.mjs) and [offline checks](cdk.md) | Three Fargate services, private S3, RDS Oracle and CPU alarms are template resources. Two regional templates provide no replication. |
 
-Run `bash scripts/verify-aws.sh --isolated` with the pinned Node version, preinstalled CDK dependencies and Linux bubblewrap. Five tests passed locally on the interview branch. They cover synthesis and an in-memory S3 transport with selected permissions, including a lost write response. A fixture supplies published content. These checks cannot establish real IAM enforcement, service availability, regional failover, player behaviour or cost. The proposed media services, delivery edge and queue below are outside this test.
+Run `bash scripts/verify-aws.sh --isolated` with the pinned Node version, preinstalled CDK dependencies and Linux bubblewrap. The tests cover synthesis and an in-memory S3 transport with selected permissions, including a lost write response. A fixture supplies published content. These checks cannot establish real IAM enforcement, service availability, regional failover, player behaviour or cost. The proposed media services, delivery edge and queue below are outside this test.
 
 ## From ingest to playback
 
@@ -40,7 +36,7 @@ Keep the local worker and Oracle projection for Development. The following relay
 
 **Recover.** Alert on growing oldest-event age, expired leases, missing projection receipts and nonempty dead-letter queues. Distinguish relay exhaustion, routing failures and consumer poison messages. After fixing the cause, authorise replay for one advertiser and failed destination, recording actor, reason, event ID and outcome. Preserve the deduplication key throughout the replay window. Reconcile against Oracle before clearing the alert.
 
-**Interview drill.** Stop a worker after its projection commits but before acknowledgement. Let a second worker reclaim the event, then deliver the stale acknowledgement. Expect one projection effect, one debit for the confirmed occurrence and no change to the new owner's lease. Repeat with a different advertiser and require denied access. A local drill cannot establish AWS delivery, IAM or recovery behaviour.
+**Failure recovery test.** Stop a worker after its projection commits but before acknowledgement. Let a second worker reclaim the event, then deliver the stale acknowledgement. Expect one projection effect, one debit for the confirmed occurrence and no change to the new owner's lease. Repeat with a different advertiser and require denied access. A local drill cannot establish AWS delivery, IAM or recovery behaviour.
 
 ## Deployment and failure decisions
 

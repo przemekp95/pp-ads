@@ -3,7 +3,7 @@
 **Przed aktualizacją istniejącej bazy** przeczytaj [procedurę migracji Oracle](docs/oracle-normalization.md). Pierwszy start Ads zmienia schemat rewizji. Wymaga kopii i zatrzymania starszych procesów.
 
 Prywatne monorepo PP Solutions P.S.A. dla platformy reklamowej, VOD i kanału OTT 24/7. Działa lokalne demo CSAI z księgowaniem w Oracle. Obowiązuje [rejestr D0](docs/D0.md). Sprzedaż pozostaje zablokowana.
-[Pokaz trzech usług i rozliczenia](docs/ness.md) · [Architecture and interview rehearsal (EN)](docs/ness-interview.md) · [D15](docs/adr/0003-hybrid.md). Pełna bramka wymaga również JDK 17, Maven 3.9 i wolnego portu 18093.
+[Integracja usług i rozliczenia](docs/ness.md) · [Architecture (EN)](docs/service-architecture.md) · [D15](docs/adr/0003-hybrid.md). Pełna bramka wymaga również JDK 17, Maven 3.9 i wolnego portu 18093.
 
 [Plan i warunki wydania](PLAN.md) · [Projekt](https://github.com/users/przemekp95/projects/3/views/1) · [Zadania](https://github.com/przemekp95/pp-ads/issues) · [Kamienie milowe](https://github.com/przemekp95/pp-ads/milestones)
 
@@ -17,13 +17,9 @@ Szablony base i npm z przemekp95/pipeline-templates, rewizja 658b1f6. Pełna kon
 
 FFmpeg musi obsługiwać drawtext i libvpx-vp9. Zainstaluj font DejaVu Sans. Pierwsze uruchomienie pobiera obraz Oracle Free, generuje losowe dane użytkownika lokalnego, tworzy tabele i renderuje dwa nieme materiały syntetyczne. Kolejne uruchomienia używają lokalnych plików. Używaj dokładnie adresu 127.0.0.1, bez proxy. Nie wystawiaj portów publicznie.
 
-## Pokaz w pięć minut
+## Kontrola lokalnej kampanii
 
-1. **0–1 min.** Wybierz Reset demo i Wyczyść dane. To usuwa historię tej lokalnej kampanii. Sprawdź 0,04 zł, CPM 20 zł i limit jednej emisji. Zapisz, przeładuj stronę i sprawdź wartości.
-2. **1–2 min.** Włącz symulację utraty odpowiedzi. Wybierz A i Odtwórz. Po pierwszej klatce spotu panel pokaże 0,02 zł. Klient zignoruje pierwszą odpowiedź i powtórzy POST. Wydatki nie wzrosną, licznik duplikatów wyniesie 1. Rozwiń VAST. Po 10 s ruszy Orbita.
-3. **2–3 min.** Wyłącz symulację i ponów odtwarzanie A. Limit sesji oznacza przejście od razu do filmu. Przycisk Ponów potwierdzenie ponawia ostatni sygnał bez dodatkowego kosztu.
-4. **3–4 min.** Wybierz B, odtwórz spot i film. Wydano 0,04 zł. Wybierz C. Brak budżetu oznacza film bez reklamy. Ustawienia są zablokowane przy aktywnych rezerwacjach lub obciążeniach do resetu.
-5. **4–5 min.** Po resecie zablokuj w narzędziach deweloperskich żądanie */api/decision i uruchom film. Sprawdź zerowe wydatki, przywróć żądania. Rezerwacja bez potwierdzenia wygasa po 30 sekundach.
+Przy CPM 20 zł i budżecie 0,04 zł dostępne są dwie emisje po 0,02 zł. Limit sesji blokuje ponowną emisję dla A. Po emisji dla B sesja C przechodzi od razu do filmu. Powtórzenie potwierdzenia nie zwiększa wydatków. Reset usuwa historię lokalnej kampanii.
 
 ## Testy
 

@@ -20,19 +20,13 @@
 
 **D0 Production, właściciel produktu i lider techniczny** — podpisać profil urządzeń, prawa do treści i dystrybucji, definicję emisji i korekt, dopuszczalne identyfikatory, godzinę zamknięcia, kalendarz kampanii, dopuszczalny koszt i obsadę dyżuru. Zmierzyć długość sesji, bitrate i szczyty na próbie syntetycznej. Brak uzgodnienia pomiaru blokuje płatne emisje. Demo może działać na fikcyjnej stawce.
 
-## 2. Najkrótsza droga do rozmowy technicznej
+## 2. Kryteria lokalnej integracji
 
-**Cel po 5–8 dniach pracy jednej osoby** przy gotowym środowisku. Pokaz lokalny, bez konta AWS. Dni 1–2 obejmują syntetyczny film 90 s, spot 10 s, ekran kampanii z przykładowym budżetem i zapis w bazie. Dni 3–4 obejmują decyzję, rezerwację, VAST Inline i CSAI pre-roll. Dni 5–6 obejmują sygnał pierwszej klatki, księgowanie, raport i ponowienie. Dni 7–8 to bufor na zgodność przeglądarki, reset i próbę bez internetu. Brak działającego Oracle blokuje odbiór demo. Nie zastępować księgi atrapą.
+**Cel po 5–8 dniach pracy jednej osoby** przy gotowym środowisku. Test lokalny, bez konta AWS. Dni 1–2 obejmują syntetyczny film 90 s, spot 10 s, ekran kampanii z przykładowym budżetem i zapis w bazie. Dni 3–4 obejmują decyzję, rezerwację, VAST Inline i CSAI pre-roll. Dni 5–6 obejmują sygnał pierwszej klatki, księgowanie, raport i ponowienie. Dni 7–8 to bufor na zgodność przeglądarki, reset i próbę bez internetu. Brak działającego Oracle blokuje odbiór demo. Nie zastępować księgi atrapą.
 
-| Minuta | Czynność na żywo | Widoczny wynik |
-|---|---|---|
-| 0–1 | Zresetować odizolowany zestaw demo. Pokazać CPM 20 zł, budżet 0,04 zł, limit jednej emisji na sesję | Dwie możliwe emisje, saldo wykorzystane 0 |
-| 1–2 | Uruchomić film jako A, pokazać decyzję i XML | Spot, potem film. Rezerwacja 0,02 przechodzi w koszt 0,02 zł |
-| 2–3 | Powtórzyć potwierdzenie po symulowanej utracie odpowiedzi i odświeżyć raport | Jeden wpis obciążenia, widoczny duplikat |
-| 3–4 | Ponowić jako A, następnie odtworzyć jako B i C | A odpada przez limit, B wyczerpuje budżet, C ogląda film bez reklamy |
-| 4–5 | Na nowym zestawie zasymulować timeout decyzji | Film startuje bez reklamy. Pokazać ślad i brak opłaty |
+Syntetyczny film 90 s, spot 10 s i kampania z ograniczonym budżetem działają lokalnie bez AWS. Test obejmuje rezerwację, potwierdzenie pierwszej klatki, ponowienie po utracie odpowiedzi, limit sesji i wyczerpanie budżetu. Timeout decyzji pozwala odtworzyć film bez naliczenia opłaty. Wynik należy porównać z raportem i księgą.
 
-Na czas pokazu wybrać równomiernie udostępniony już w całości budżet testowy. Zachować instrukcję startu, schemat przepływu, zanonimizowany ślad i lokalne nagranie awaryjne oznaczone jako nagranie. Odbiór po trzech kolejnych próbach od czystego startu. **Opcja +3–5 osobodni** w ramach późniejszego etapu mediów — jedna statyczna playlista HLS z mid-rollem, zmiana jakości na granicy i porównanie osi czasu. To jeszcze nie dynamiczne SSAI.
+Do testu wybrać równomiernie udostępniony już w całości budżet testowy. Zachować instrukcję startu, schemat przepływu, zanonimizowany ślad i lokalne nagranie awaryjne oznaczone jako nagranie. Odbiór po trzech kolejnych próbach od czystego startu. **Opcja +3–5 osobodni** w ramach późniejszego etapu mediów — jedna statyczna playlista HLS z mid-rollem, zmiana jakości na granicy i porównanie osi czasu. To jeszcze nie dynamiczne SSAI.
 
 ## 3. Architektura i wybory do sprawdzenia
 

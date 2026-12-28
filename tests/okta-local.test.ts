@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
-import { companyFixture } from "../apps/api/c1/company.js";
 import {
   createRemoteJWKSet,
   exportJWK,
   generateKeyPair,
+  type JWTPayload,
   jwtVerify,
   SignJWT,
-  type JWTPayload,
 } from "jose";
+import { companyFixture } from "../apps/api/c1/company.js";
 
 const now = 1800000000;
 const client = "panel-synthetic";
@@ -55,19 +55,20 @@ test("local Okta-style OIDC ID-token contract", async (t) => {
   });
   const issue = (patch: JWTPayload = {}, key = privateKey, kid = "local") =>
     new SignJWT({ ...login, iss: issuer, aud: client, ...patch })
-      .setProtectedHeader({ alg: "RS256", kid })
+      .setProtectedHeader({ alg: "RS256", kid: kid || undefined })
       .sign(key);
-  const verify = async (token: string) =>
-    (
-      await jwtVerify(token, keys, {
-        algorithms: ["RS256"],
-        issuer,
-        audience: client,
-        requiredClaims: ["sub", "iat", "exp"],
-        currentDate: new Date(now * 1000),
-        maxTokenAge: 120,
-      })
-    ).payload;
+  const verify = async (token: string) => {
+    const { payload, protectedHeader } = await jwtVerify(token, keys, {
+      algorithms: ["RS256"],
+      issuer,
+      audience: client,
+      requiredClaims: ["sub", "iat", "exp"],
+      currentDate: new Date(now * 1000),
+      maxTokenAge: 120,
+    });
+    if (!protectedHeader.kid) throw Error("Missing signing key ID");
+    return payload;
+  };
 
   await t.test("reject wrong signing key and unknown kid", async () => {
     const other = await generateKeyPair("RS256");
@@ -79,28 +80,34 @@ test("local Okta-style OIDC ID-token contract", async (t) => {
     });
   });
   // Single pending synthetic login. Only verified claims can consume its nonce.
-  let pending = true;
+  let pending: string | undefined = login.nonce;
   const accept = async (token: string) => {
     const p = await verify(token);
     if (
       !pending ||
       p.aud !== client ||
-      p.nonce !== login.nonce ||
+      (p.azp !== undefined && p.azp !== client) ||
+      p.nonce !== pending ||
       p.sub !== login.sub ||
       p.tenant_id !== login.tenant_id ||
       !Array.isArray(p.groups) ||
       p.groups.length !== 1 ||
       p.groups[0] !== "author" ||
       !Array.isArray(p.amr) ||
+      !p.amr.every(
+        (factor) => typeof factor === "string" && factor.length > 0,
+      ) ||
       !p.amr.includes("pwd") ||
       !p.amr.includes("otp")
     )
       throw Error("Rejected synthetic login");
-    pending = false;
+    pending = undefined;
     return p.sub;
   };
   const cases: Record<string, JWTPayload> = {
     issuer: { iss: `${issuer}/other` },
+    "wrong authorized party": { azp: "other" },
+    "malformed MFA list": { amr: ["pwd", "otp", 42] },
     "wrong client": { aud: "other" },
     "ambiguous audience": { aud: [client, "other"] },
     "expiry boundary": { exp: now },
@@ -117,10 +124,17 @@ test("local Okta-style OIDC ID-token contract", async (t) => {
   };
   for (const [name, patch] of Object.entries(cases))
     await t.test(name, async () => {
+      assert.equal(pending, login.nonce);
       await assert.rejects(accept(await issue(patch)));
     });
+  await t.test(
+    "require explicit signing key ID even when only one key exists",
+    async () => {
+      await assert.rejects(verify(await issue({}, privateKey, "")));
+    },
+  );
   await t.test("accept once despite concurrent delivery", async () => {
-    const token = await issue();
+    const token = await issue({ azp: client });
     const outcomes = await Promise.allSettled([accept(token), accept(token)]);
     assert.deepEqual(
       outcomes.filter((r) => r.status === "fulfilled"),
@@ -138,8 +152,29 @@ test("local Okta-style OIDC ID-token contract", async (t) => {
     assert.throws(() => d.authorize(session, "campaign"));
     d.logout(session);
     assert.throws(() => d.authorize(session, "read"));
-    d.remove(a.owner, accepted.value);
     await assert.rejects(accept(token));
+    d.remove(a.owner, accepted.value);
     assert.throws(() => d.accept(invitation, accepted.value));
   });
+
+  await t.test(
+    "remove a live member independently of logout and nonce replay",
+    async () => {
+      const a = companyFixture(login.tenant_id);
+      const d = a.directory;
+      pending = "independent-removal";
+      const sub = await accept(await issue({ nonce: pending }));
+      const invitation = d.invite(a.owner, sub, "reader");
+      const session = d.accept(invitation, sub);
+      assert.equal(d.authorize(session, "read").tenant, login.tenant_id);
+      d.remove(a.owner, sub);
+      assert.throws(() => d.authorize(session, "read"), /Access denied/);
+      pending = "new-login-after-removal";
+      const verified = await accept(await issue({ nonce: pending }));
+      assert.throws(() => d.accept(invitation, verified), /Access denied/);
+      const renewed = d.accept(d.invite(a.owner, verified, "reader"), verified);
+      assert.equal(d.authorize(renewed, "read").tenant, login.tenant_id);
+      assert.throws(() => d.authorize(session, "read"), /Access denied/);
+    },
+  );
 });

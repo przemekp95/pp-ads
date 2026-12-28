@@ -1,4 +1,4 @@
-# Ness walkthrough — from an impression to an audited event
+# From an impression to an audited event
 
 Run locally with synthetic media, disposable Oracle Free, Docker and Chromium. Use the same Node and Java versions as the Ness demo. Keep the existing stable demo checkout separate.
 

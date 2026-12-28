@@ -111,7 +111,7 @@ async function verify(browser, edge) {
   const script = result[0].output[0].code;
   let progress = { revision: 0, positionMs: null };
   const unexpected = [];
-  async function open(outage, revoke = false) {
+  async function open(outage, rotationScenario) {
     const page = await browser.newPage({ serviceWorkers: "block" });
     const stats = { licenses: 0, closed: 0 };
     let session;
@@ -170,7 +170,7 @@ async function verify(browser, edge) {
                 token,
                 req.postDataJSON().kids,
                 route,
-                revoke,
+                rotationScenario,
               );
             if (outage) {
               await new Promise((resolve) => setTimeout(resolve, 500));

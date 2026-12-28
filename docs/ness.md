@@ -1,4 +1,4 @@
-# PP Ads i PP Stream • pokaz techniczny
+# PP Ads i PP Stream • integracja lokalna
 
 ## Start od pustej bazy
 
@@ -14,15 +14,11 @@ bash scripts/ness.sh --show
 
 Przygotuj pokaz kilka minut wcześniej. Poczekaj na końcowy komunikat Open. Bez flagi --show próba automatycznie kończy procesy i usuwa tylko własny kontener z wolumenem testowym. W trybie pokazu zakończ Ctrl+C. Katalog .local/ness.* zawiera prywatne logi. Nie pokazuj plików środowiska, ruchu z podpisami ani nagłówków autoryzacji.
 
-## Przebieg rozmowy
+## Integracja
 
-[Diagram i pytania po angielsku](ness-interview.md) · [Panel i niezależne uzgodnienie](ness-report.md) · [Ograniczenia obciążenia](ness-load.md)
+[Architektura usług](service-architecture.md) · [Uzgodnienie raportów](ness-report.md) · [Ograniczenia obciążenia](ness-load.md)
 
-1. **Architektura, 1 minuta.** Pokaż /api/health na 127.0.0.1 na portach 4321 i 4322. Ads odpowiada za kampanie i saldo, Stream za film. Java na 18093 sprawdza odwzorowanie dwóch syntetycznych formatów. W wynikach startu wskaż Stream → Hub A i B. Podgląd nie zapisuje importu u dostawcy.
-2. **CSAI, 2 minuty.** Otwórz http://127.0.0.1:4322/#lab w Chromium. Zaznacz symulację utraty odpowiedzi, rozpocznij seans. Oddzielny element wideo pokazuje spot na początku, przy połowie 90-sekundowego filmu i po nim. Pierwsza klatka uruchamia potwierdzenie. Przy powtórzeniu widzisz duplikat bez dopłaty.
-3. **SSAI, 1 minuta.** Otwórz http://127.0.0.1:4322/#lab-hls i wybierz Odtwórz. W panelu diagnostycznym sprawdź czas i liczbę segmentów. Nie otwieraj Network. FFmpeg tworzy segmenty na podstawie wybranych kreacji. Jeden strumień HLS ma 12 sekund filmu i trzy spoty po 10 sekund. Widoczne przerwy zaczynają się w sekundzie 0, 16 i 32. Pobranie pliku nie obciąża kampanii.
-4. **Odporność, 1 minuta.** Pokaż wyniki automatycznej próby. Bez działającego Ads HLS zachowuje 6 segmentów filmu, z Ads ma ich 21. Druga próba przerywa odpowiedź HTTP po zapisie, zatrzymuje proces Ads w trakcie CSAI i przywraca go przed końcem. Mid-roll pominięty, post-roll wraca. Powtórzenie nie nalicza kolejnej opłaty.
-5. **Oracle, 1 minuta.** Przed ręcznym pokazem test sprawdza 12 unikatowych obciążeń po 20 000 mikro-PLN i jedno zwolnienie za zero. 4 pre, 3 mid i 4 post oraz 1 osobna próba księgi. Suma testowa 0,24 zł. PL/SQL wykrywa celową rozbieżność w obliczeniu kontrolnym. Kolejne ręczne seanse zmieniają saldo. Brak rzeczywistych płatności.
+Stream udostępnia CSAI pod http://127.0.0.1:4322/#lab oraz HLS pod http://127.0.0.1:4322/#lab-hls. Skrypt porównuje panel, REST i Oracle po utracie odpowiedzi i restarcie Ads. Wynik końcowy dla czystej bazy to 12 obciążeń o łącznej wartości 0,24 zł oraz jedno zwolnienie bez opłaty.
 
 ## Nawigacja i uprawnienia
 
@@ -43,27 +39,13 @@ Po zatrzymaniu pokazu uruchom `PP_MEASURE=1 bash scripts/ness.sh` lub po przygot
 - Lokalne próby CI opisano w docs/ci-variants.md. Synteza CDK jest lokalna. Bez autoryzacji nie uruchamiać AWS, sprzedaży ani produkcji.
 
 
-## Pytania techniczne do pokazu
-
-- **Jak wykluczamy koszty AWS?** Wykonaj `bash scripts/verify-aws.sh --isolated` po instalacji z docs/cdk.md. Pokaż pięć wyników. SDK serializuje operacje S3 do lokalnej pamięci. Osobna przestrzeń sieciowa odcina połączenia. CDK sprawdza oba szablony. Oracle Free obsługuje rzeczywiste transakcje lokalne.
-- **Jak potwierdzamy rezerwacje?** Po końcowym komunikacie Open uruchom z drugiego terminala `bash tests/load/d15/decide.sh .local/ness.XXXXXX`. Zastąp ścieżkę wartością Evidence z tego samego startu. Po pięć par decyzja–zwolnienie na narzędzie. Oracle ma wykazać 10 zwolnień i 0 obciążeń. Te operacje następują po pomiarze bazowego salda.
-- **Co dzieje się przy awarii?** Otwórz monitor.log w katalogu Evidence profilu PP_MEASURE, bez udostępniania pozostałych logów. Porównaj stan alarmu z dowodem HLS i przerwy CSAI. K3s badano oddzielnie. Szczegóły w docs/kube-d15.md.
-- **Jak sprawdzamy tożsamość?** Wykonaj oddzielny scenariusz w docs/saml.md. Przeglądarka korzysta z izolowanego Keycloak. Użytkownicy i dane demonstracyjne nie są kontami klientów. Próbę biletów Apereo CAS opisuje docs/cas.md. Oba przebiegi otwierają panel, wracają od dostawcy do API Nest i zapisują szkic autora w Oracle Free. Pokaż odmowę dla recenzenta oraz odrzucenie sesji po wylogowaniu i cofnięciu uprawnień. To wylogowanie z aplikacji.
-- **Co sprawdza CI?** Jenkinsfile i GitLab CI uruchamiają `sh infra/ci/verify.sh`, który instaluje zależności w nowym checkout i wywołuje wspólną bramkę. Nie uruchamiaj go w katalogu aktywnego pokazu, bo npm ci wymienia node_modules. Porównaj pary raportów. Oba silniki wykryły celową awarię.
-
-- **Co mogę pokazać z Okta?** Uruchom `node_modules/.bin/tsx --test tests/okta-local.test.ts`. Powiedz, że to lokalny kontrakt OIDC z adresem kluczy w formacie Okta. Pokaż odrzucony podpis, grupę i ponowną próbę. Nie ma połączenia z Oktą ani rzeczywistego MFA. CAS i SAML uruchamiają oddzielne serwery oraz HousePanel z rzeczywistym API i jednorazową bazą Oracle Free.
-- **Jak zmierzono jakość?** W docs/load-d15.md pokaż czas do wyświetlenia pierwszej klatki, klatki pominięte i przerwy. W docs/kube-d15.md porównaj wynik przed i po poprawce wygaszania Huba.
-- **Jak wygląda test długotrwały?** Pokaż raport z docs/load-d15.md. Oddziel wynik HTTP i limity opóźnień od poprawności rozliczenia. Wygasła rezerwacja nie jest potwierdzeniem reklamy. Podaj liczbę wyświetlonych klatek, przerw i czasu startu. Próbę dwugodzinną wykonuj oddzielnie od pokazu na żywo.
-
-Model relacyjny i ryzyko konfliktu dokumentu z kluczem można pokazać na podstawie [audytu Oracle](oracle-audit.md).
-
 ## Lab po angielsku
 
 Wybierz EN w PP Ads Lab. Język nawigacji, przycisków, komunikatów i osi zdarzeń zmienia się także podczas seansu. PL przywraca polskie etykiety. Sam film i kreacje pozostają w języku materiału źródłowego. Rozwiń VAST XML pod odtwarzaczem. To osobny szablon demonstracyjny ze schowanymi identyfikatorami, adresami i potwierdzeniem. W SSAI po rozpoczęciu odtwarzania rozwiń Session manifest. Podgląd pochodzi z bieżącej sesji i zachowuje kolejność znaczników, czas trwania oraz przerwy. Zamiast adresów segmentów widoczne są ich kolejne numery. Oś podaje rodzaj zdarzenia również tekstem. Przekazanie materiału do odtwarzacza nie jest jeszcze potwierdzeniem pierwszej klatki.
 
 ## Rozszerzenie lokalne PP TV
 
-Po instalacji zależności wykonaj `npm --prefix infra/fast ci --ignore-scripts` oraz `./.codex/verify`. Port 18921 musi być wolny. Uruchom `PP_FAST=1 bash scripts/ness.sh --show` i poczekaj na komunikat Open. Otwórz [PP TV](http://127.0.0.1:18921/) w dwóch kartach. Kliknij Watch live w obu i porównaj program, EPG oraz przerwę. W PP Stream wybierz MPEG-DASH, a następnie wróć do HLS. [Angielski scenariusz i granice pokazu](ness-interview.md#broadcast-and-integrations--local-extension-after-v010-ness-demo). Nagranie 627dba3 dokumentuje wyłącznie bazowe wydanie.
+Po instalacji zależności wykonaj `npm --prefix infra/fast ci --ignore-scripts` oraz `./.codex/verify`. Port 18921 musi być wolny. Uruchom `PP_FAST=1 bash scripts/ness.sh --show` i poczekaj na komunikat Open. Otwórz [PP TV](http://127.0.0.1:18921/) w dwóch kartach. Kliknij Watch live w obu i porównaj program, EPG oraz przerwę. W PP Stream wybierz MPEG-DASH, a następnie wróć do HLS. Nagranie 627dba3 dokumentuje wyłącznie bazowe wydanie.
 
 ## Diagnoza potwierdzeń HLS pod obciążeniem CI
 
