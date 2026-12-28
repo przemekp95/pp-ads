@@ -266,10 +266,10 @@ export class Quotes {
     return this.#owned(this.directory.authorize(session, "read").tenant, id);
   }
   payable(session: Session, id: string): Order {
-    const order = this.#owned(
-      this.directory.authorize(session, "finance").tenant,
-      id,
-    );
+    // Recover checkout without repopulating volatile campaign coverage.
+    const order = this.store
+      ? this.store.order(session, id)
+      : this.#owned(this.directory.authorize(session, "finance").tenant, id);
     ensure(this.#active(order));
     return order;
   }

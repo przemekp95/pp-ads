@@ -1,3 +1,4 @@
+import { prepareRotation, rotation } from "./vod-rotation.js";
 export { ladder, boundaries, checkTiming } from "./abr-profile.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -51,10 +52,15 @@ export async function readAbr(digest: string, file: string) {
 export async function validatePublication(
   digest: string,
   encrypted = Boolean(process.env.SHAKA_PACKAGER),
+  rotate = false,
 ) {
   const report = await abrReport(digest);
   for (const file of Object.keys(report.files)) await verified(report, file);
-  if (encrypted) await verifyEncrypted(digest);
+  if (encrypted || rotate) await verifyEncrypted(digest);
+  if (rotate) {
+    if (report.durationMs !== 8000) throw Error("ROTATION_DURATION");
+    await rotation.verify(digest);
+  }
   return report;
 }
 
@@ -100,15 +106,24 @@ async function generate(digest: string, source: Buffer) {
 
 const pending = new Map<string, Promise<Report>>();
 let tail = Promise.resolve();
-export async function enqueueAbr(digest: string, source: Buffer) {
+export async function enqueueAbr(
+  digest: string,
+  source: Buffer,
+  rotate = false,
+) {
   if (hash(source) !== digest) throw Error("ABR_DIGEST");
-  const existing = pending.get(digest);
+  const jobKey = rotate ? `rotate:${digest}` : digest;
+  const existing = pending.get(jobKey);
   if (existing) return existing;
   if (pending.size >= 4) throw Error("ABR_BUSY");
   const job = tail
-    .then(() => generate(digest, source))
-    .finally(() => pending.delete(digest));
-  pending.set(digest, job);
+    .then(async () => {
+      const report = await generate(digest, source);
+      if (rotate) await prepareRotation(digest, source);
+      return report;
+    })
+    .finally(() => pending.delete(jobKey));
+  pending.set(jobKey, job);
   tail = job.then(
     () => {},
     () => {},

@@ -56,12 +56,28 @@ export async function readEncrypted(digest: string, file: string) {
   if (file.startsWith("seg-")) requireEncryptionInfo(bytes);
   return bytes;
 }
-export async function readKey(
-  digest: string,
-): Promise<{ kid: string; key: string }> {
-  const { kid, key } = JSON.parse(
-    await readFile(join(directory(digest), "key.json"), "utf8"),
+async function verifyFile(digest: string, file: string, bytes: Buffer) {
+  const hashes = JSON.parse(
+    await readFile(join(directory(digest), "checksums.json"), "utf8"),
   );
+  if (hashes[file] !== createHash("sha256").update(bytes).digest("hex"))
+    throw Error("VOD_INTEGRITY");
+}
+export async function checkedEncrypted(digest: string, file: string) {
+  const bytes = await readEncrypted(digest, file);
+  await verifyFile(digest, file, bytes);
+  return bytes;
+}
+export async function readKey(digest: string) {
+  return parseKey(await readFile(join(directory(digest), "key.json")));
+}
+export async function checkedKey(digest: string) {
+  const bytes = await readFile(join(directory(digest), "key.json"));
+  await verifyFile(digest, "key.json", bytes);
+  return parseKey(bytes);
+}
+function parseKey(bytes: Buffer): { kid: string; key: string } {
+  const { kid, key } = JSON.parse(bytes.toString("utf8"));
   if (
     ![key, kid].every((x) => typeof x === "string" && /^[a-f0-9]{32}$/.test(x))
   )

@@ -43,7 +43,7 @@ const scope = {
   targeting: "all",
 };
 const sha = (data) => createHash("sha256").update(data).digest("hex");
-function reconcile(payment, refund) {
+export function reconcile(payment, refund) {
   const day = "2026-03-27",
     currency = "PLN";
   const row = (kind, amount) => ({
@@ -73,8 +73,20 @@ function reconcile(payment, refund) {
   const result = reconcilePayouts(statement);
   assert.equal(result.ok, true);
   statement.bank[0].amount--;
-  assert.equal(reconcilePayouts(statement).ok, false);
-  return transfer.id;
+  const control = reconcilePayouts(statement);
+  assert.equal(control.ok, false);
+  assert.deepEqual(control.issues, ["bank mismatch payout"]);
+  assert.deepEqual(control.alert, {
+    team: "finance",
+    owner: "finance",
+    dueDay: "2026-03-30",
+  });
+  return {
+    source: "synthetic-sandbox",
+    transfer,
+    result,
+    oneGroszShort: control,
+  };
 }
 async function account(
   root,
@@ -137,7 +149,8 @@ async function account(
     claims.confirm(a.operator, "refund1", "succeeded");
     const { refunded } = claims.snapshot(a.finance);
     assert.equal(refunded, 9840);
-    await s.link("payout", reconcile(payment, refunded));
+    const payoutProof = reconcile(payment, refunded);
+    await s.link("payout", payoutProof.transfer.id);
     assert.equal((await s.links()).length, 3);
     const grant = files.grant(a.finance, creative.id);
     assert.deepEqual(docs.download(a.finance, original.number), original);
@@ -151,7 +164,13 @@ async function account(
     }
     assert.throws(() => files.report(a.finance));
     assert.deepEqual(files.report(b.finance), []);
-    return { usedNet: summary.usedNet, refunded, documents: 2, payout: 2460 };
+    return {
+      usedNet: summary.usedNet,
+      refunded,
+      documents: 2,
+      payout: payoutProof.transfer.amount,
+      payoutProof,
+    };
   } finally {
     docs.close();
   }
@@ -162,10 +181,14 @@ async function exercise(
   root,
   provider,
   restart,
+  driver,
 ) {
   const directory = new CompanyDirectory();
   const register = (name) => companyFixture(name, directory);
-  const { company: a, page } = await company("alpha", register);
+  const { company: a, page } = await company(
+    driver?.tenant ?? "alpha",
+    register,
+  );
   const { company: b } = await company("beta", register);
   const files = new CompanyResources(directory, root);
   const creative = sampleCreative(scope);
@@ -247,7 +270,7 @@ async function exercise(
     const key = { tenant: a.tenant, orderId: order.id };
     const s = new Settlement(c, key);
     await s.open(order.quote);
-    const frames = await firstFrames(
+    const frames = await (driver?.firstFrames ?? firstFrames)(
       page,
       files.read(a.campaign, creative.id),
       1000,
@@ -267,7 +290,7 @@ async function exercise(
       },
       async (id, event) => {
         await s.charge(id, event);
-        if (id === "spot-0") {
+        if (!evidence) {
           const request = {
             id: "case1",
             deadline: Date.now() + 60000,
@@ -299,12 +322,15 @@ async function exercise(
           claims.resolve(a.operator, "case1", "won", 0);
         }
       },
+      payment,
     );
     assert.equal(frames, 1000);
+    await driver?.end();
     await s.close();
     const before = await s.history();
     assert.equal(before.filter((x) => x.kind === "charge").length, frames);
     assert.ok(evidence);
+    await driver?.before(c, before);
     const snapshot = claims.snapshot(a.finance);
     claims.close();
     await c.close();
@@ -315,6 +341,7 @@ async function exercise(
     assert.deepEqual(claims.snapshot(a.finance), snapshot);
     const restored = new Settlement(c, key);
     assert.deepEqual(await restored.history(), before);
+    const u5 = await driver?.after(c, before, restored);
     const result = await account(
       root,
       restored,
@@ -326,8 +353,10 @@ async function exercise(
       creative,
       claims,
     );
+    if (driver) u5.denials = await driver.final(c, before, restored);
     return {
       browser,
+      u5,
       actions,
       frames,
       stamps,
@@ -341,29 +370,32 @@ async function exercise(
     await c?.close();
   }
 }
-let restart;
-const stop = await isolatedOracle((login) => {
-  restart = login.restart;
-});
-try {
-  const root = mkdtempSync(join(tmpdir(), "u6-"));
+export async function runC3(driver) {
+  let restart;
+  const stop = await isolatedOracle((login) => {
+    restart = login.restart;
+  });
   try {
-    const provider = new SimProvider(root);
+    const root = mkdtempSync(join(tmpdir(), "u6-"));
     try {
-      await inBrowser(async (ctx) => {
-        const result = await exercise(ctx, root, provider, restart);
-        const dir = mkdtempSync(".local/c3-");
-        writeFileSync(join(dir, "proof.json"), JSON.stringify(result), {
-          mode: 0o600,
+      const provider = new SimProvider(root);
+      try {
+        await inBrowser(async (ctx) => {
+          const result = await exercise(ctx, root, provider, restart, driver);
+          const dir = mkdtempSync(".local/c3-");
+          writeFileSync(join(dir, "proof.json"), JSON.stringify(result), {
+            mode: 0o600,
+          });
+          console.log(dir, result.frames, result.historyHash, result.refunded);
         });
-        console.log(dir, result.frames, result.historyHash, result.refunded);
-      });
+      } finally {
+        provider.close();
+      }
     } finally {
-      provider.close();
+      rmSync(root, { recursive: true, force: true });
     }
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await stop();
   }
-} finally {
-  await stop();
 }
+if (import.meta.main) await runC3();

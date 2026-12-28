@@ -18,8 +18,9 @@ type InboxPorts = {
 const context = { provider: "sim", mode: "sandbox", account: "pp" } as const;
 const windowMs = 300_000;
 
+export class InvalidPayment extends Error {}
 function requireValid(value: unknown): asserts value {
-  if (!value) throw new Error("Invalid synthetic payment");
+  if (!value) throw new InvalidPayment("Invalid synthetic payment");
 }
 function noticeOf({ eventId, transactionId }: Notice): Notice {
   requireValid(paymentId(eventId) && paymentId(transactionId));
@@ -87,7 +88,7 @@ export class PaymentInbox {
     try {
       parsed = JSON.parse(bytes.toString("utf8"));
     } catch {
-      throw new Error("Invalid synthetic payment");
+      throw new InvalidPayment("Invalid synthetic payment");
     }
     requireValid(parsed);
     const notice = noticeOf(parsed);

@@ -183,3 +183,56 @@ test("one VOD session selects only its authorized period keys and rechecks revoc
   await assert.rejects(license([ids[0]]));
   assert.equal(reads, 3);
 });
+
+test("rotating release uses separate storage and cache and cannot renew with a damaged package or altered profile", async () => {
+  const grant = {
+    rightsId: "pp/film/eme",
+    release: "v1",
+    digest: "one",
+    from: 0,
+    until: 5000,
+    territory: "PL",
+    device: "web",
+    mode: "vod",
+    avod: true,
+    origin: "synthetic",
+  };
+  const single = async () => Buffer.from("single");
+  const key = async () => ({ kid: "01".repeat(16), key: "02".repeat(16) });
+  let damaged = false;
+  const store = {
+    read: async () => Buffer.from("rotated"),
+    key,
+    verify: async () => {
+      if (damaged) throw Error("broken");
+    },
+  };
+  const edge = new VodEdge(
+    async () => grant,
+    single,
+    key,
+    () => 1,
+    store,
+  );
+  const first = await edge.start("film");
+  const get = ({ id, token }: typeof first) =>
+    edge.get(id, token, "manifest.mpd");
+  assert.equal((await get(first)).toString(), "single");
+  grant.rightsId = "pp/film/eme-rotate";
+  await assert.rejects(get(first));
+  await assert.rejects(edge.renew(first.id, first.token));
+  edge.close(first.id, first.token);
+  await assert.rejects(
+    new VodEdge(
+      async () => grant,
+      single,
+      key,
+      () => 1,
+    ).start("film"),
+  );
+  const next = await edge.start("film");
+  assert.equal((await get(next)).toString(), "rotated");
+  damaged = true;
+  await assert.rejects(edge.renew(next.id, next.token));
+  await assert.rejects(edge.start("film"));
+});

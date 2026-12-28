@@ -16,11 +16,18 @@ export class AbrController {
   @Post("abr")
   async start(
     @Headers("authorization") auth: string,
-    @Body() input: { id: string },
+    @Body() input: { id: string; rotation?: boolean },
   ) {
     if (identify(auth) !== "admin") throw new ForbiddenException();
     if (typeof input?.id !== "string" || !/^[a-f0-9]{32}$/.test(input.id))
       throw new BadRequestException();
+    if (input.rotation !== undefined && typeof input.rotation !== "boolean")
+      throw new BadRequestException();
+    if (
+      input.rotation &&
+      (process.env.PP_PROFILE !== "local" || process.env.PP_BIND_POD === "1")
+    )
+      throw new ForbiddenException();
     const row = await mediaTx(
       async (c) =>
         (
@@ -33,10 +40,11 @@ export class AbrController {
     );
     if (!row) throw new ConflictException();
     try {
-      const { files, ...report } = await enqueueAbr(...row);
+      const { files, ...report } = await enqueueAbr(...row, input.rotation);
       return {
         ...report,
         encrypted: Boolean(process.env.SHAKA_PACKAGER),
+        ...(input.rotation ? { periods: 2 } : {}),
         objectCount: Object.keys(files).length,
       };
     } catch {
