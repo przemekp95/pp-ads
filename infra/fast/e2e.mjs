@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { observe, checkBreak } from "../../tests/presented.mjs";
 const browser = await chromium.launch();
 const url = "http://127.0.0.1:18921";
 try {
@@ -14,6 +15,7 @@ try {
           segments.add(r.url().split("?")[0]);
       });
       await p.goto(url);
+      const frames = await p.locator("video").evaluateHandle(observe);
       const receipt = p
         .waitForResponse((r) => r.url().includes("/confirm?cue="), {
           timeout: 49000,
@@ -34,7 +36,7 @@ try {
         null,
         { timeout: 10000 },
       );
-      return { receipt, segments, id: info.id };
+      return { receipt, segments, frames, id: info.id };
     }),
   );
   const sns = await Promise.all(
@@ -72,7 +74,18 @@ try {
         { timeout: 18000 },
       );
       assert.equal([...segments].filter((s) => s.includes("/spot")).length, 5);
-      console.log("film resumed", i);
+      const frames = results[i].frames;
+      await pages[i].waitForFunction(
+        (samples) => {
+          const ad = samples.findIndex((f) => f.blue > 70);
+          if (ad < 0) return false;
+          const back = samples.find((f, n) => n > ad && f.blue < 60);
+          return back && samples.at(-1).t - back.t >= 0.35;
+        },
+        frames,
+        { timeout: 4000 },
+      );
+      console.log("film resumed", i, checkBreak(await frames.jsonValue()));
     }),
   );
 } finally {

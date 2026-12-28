@@ -25,6 +25,7 @@ function args(provider) {
 
 test("A and B require live Java agreement and local file integrity", async () => {
   const jar = spawn("java", ["-jar", "apps/hub/target/media-hub-0.1.0.jar"], {
+    env: { HOME: process.env.HOME, PATH: process.env.PATH },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const exit = once(jar, "exit");

@@ -27,15 +27,16 @@ monitor_phase(){
   echo "Monitoring failure: $1" >&2
   return 1
 }
-ads= stream= hub= oracle= monitor= collector= recovery= tv=
+dashboard= ads= stream= hub= oracle= monitor= collector= recovery= tv=
 cleanup(){
+  stop "$dashboard"
   stop "${collector:-}"
   stop "${recovery:-}"
   stop "${tv:-}"
   stop "${monitor:-}"
   stop "${ads:-}"; stop "${stream:-}"; stop "${hub:-}"
-  if [[ -n ${oracle:-} ]]; then docker rm -fv "$oracle" >/dev/null; fi
   rm -f "$dir"/*.env
+  if [[ -n ${oracle:-} ]]; then docker rm -fv "$oracle" >/dev/null; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -57,7 +58,7 @@ printf 'PP_ALLOW_SYNTHETIC_PLAYER=1\n' >>"$dir/ads.env"
 printf 'ISSUER_KEY=%s\n' "$(openssl rand -hex 32)" | tee -a "$dir/ads.env" >>"$dir/stream.env"
 printf 'DB_PASS=D%s\n' "$(openssl rand -hex 14)" >>"$dir/ads.env"
 printf 'STREAM_PASS=S%s\n' "$(openssl rand -hex 14)" >>"$dir/stream.env"
-for key in AUTHOR_TOKEN REVIEWER_TOKEN;do echo "$key=$(openssl rand -hex 32)" >>"$dir/ads.env"; done
+for key in AUTHOR_TOKEN REVIEWER_TOKEN REPORT_SIGNING_KEY;do echo "$key=$(openssl rand -hex 32)" >>"$dir/ads.env"; done
 echo "MEDIA_ADMIN_TOKEN=$(openssl rand -hex 32)" >>"$dir/stream.env"
 sed -n 's/^DB_PASS=/APP_USER_PASSWORD=/p' "$dir/ads.env" >"$dir/docker.env"
 start_ram_oracle oracle "$(awk '/image:/{print $2}' compose.yaml)" "$ORACLE_RAM_GIB" \
@@ -89,7 +90,7 @@ start_ads(){
 }
 start_ads
 env -i PATH="$PATH" HOME="$HOME" PP_SERVICE=stream node "${node_flags[@]}" --env-file="$dir/stream.env" dist/apps/api/main.js >"$dir/stream.log" 2>&1 & stream=$!
-PP_PROOF=1 PP_HUB_TRACE_STREAM="$trace_demo" PP_TEMPO="$tempo" java -jar apps/hub/target/media-hub-0.1.0.jar >"$dir/hub.log" 2>&1 & hub=$!
+env -i HOME="$HOME" PATH="$PATH" PP_PROOF=1 PP_HUB_TRACE_STREAM="$trace_demo" PP_TEMPO="$tempo" java -jar apps/hub/target/media-hub-0.1.0.jar >"$dir/hub.log" 2>&1 & hub=$!
 curl -fs --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:4322/api/health >/dev/null
 for _ in {1..30}; do grep -q 'Started Hub in' "$dir/hub.log" && break; sleep 1; done
 grep -q 'Started Hub in' "$dir/hub.log"
@@ -151,6 +152,16 @@ fi
 # The cost probe creates 21 released pre-roll holds. Keep it after every ledger assertion.
 if [[ ${PP_MEASURE:-0} == 1 ]]; then
   clean_node tests/receipt-cost.mjs
+fi
+if [[ ${PP_SHOWCASE:-0} == 1 ]]; then
+  node tests/demo-ui.mjs
+  clean_node tests/demo-campaign.mjs "$dir"
+  node scripts/showcase-monitor.mjs --once
+  echo 'Showcase checks passed'
+  if [[ ${1:-} == --show ]]; then
+    node scripts/showcase-monitor.mjs & dashboard=$!
+    echo 'Ads http://127.0.0.1:4321/ | TV http://127.0.0.1:18921/'
+  fi
 fi
 if [[ ${1:-} == --show ]]; then
   echo 'Open http://127.0.0.1:4322/#lab or http://127.0.0.1:4322/#lab-hls; Ctrl+C to stop.'
