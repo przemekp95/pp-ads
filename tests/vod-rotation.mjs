@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { VodEdge } from "../apps/api/media/vod-edge.ts";
 
@@ -10,79 +10,75 @@ const ids = [];
 const events = [];
 const reads = new Map();
 let keyReads = 0;
-export async function makeRotation(
-  dir,
-  { encryptAbr, readEncrypted, readKey },
-) {
-  const periods = [];
-  let firstKey;
-  const digests = [];
-  let header;
-  for (const i of [0, 1]) {
-    const folder = join(dir, String(i));
-    await mkdir(folder);
-    execFileSync(
-      "ffmpeg",
-      [
-        "-nostdin",
-        "-loglevel",
-        "error",
-        "-f",
-        "lavfi",
-        "-i",
-        "testsrc2=s=320x180:r=24:d=8",
-        "-ss",
-        String(i * 4),
-        "-t",
-        "4",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "ultrafast",
-        "-threads",
-        "1",
-        "-g",
-        "48",
-        "-seg_duration",
-        "2",
-        "-f",
-        "dash",
-        "manifest.mpd",
-      ],
-      { cwd: folder },
+export async function makeRotation(dir, { readEncrypted, readKey }) {
+  const { enqueueAbr, validatePublication } =
+    await import("../apps/api/media/abr.ts");
+  const { rotation } = await import("../apps/api/media/vod-rotation.ts");
+  execFileSync(
+    "ffmpeg",
+    [
+      "-nostdin",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=s=640x360:r=24:d=8",
+      "-c:v",
+      "libvpx-vp9",
+      "-threads",
+      "2",
+      "-deadline",
+      "realtime",
+      "-cpu-used",
+      "8",
+      "-fflags",
+      "+bitexact",
+      "in.webm",
+    ],
+    { cwd: dir },
+  );
+  const source = await readFile(join(dir, "in.webm"));
+  const digest = createHash("sha256").update(source).digest("hex");
+  await enqueueAbr(digest, source);
+  await assert.rejects(validatePublication(digest, true, true), {
+    code: "ENOENT",
+  });
+  await enqueueAbr(digest, source, true);
+  await validatePublication(digest, true, true);
+  const manifest = (await rotation.read(digest, "manifest.mpd")).toString();
+  for (const [, kid] of manifest.matchAll(/cenc:default_KID="([^"]+)"/g)) {
+    const id = Buffer.from(kid.replaceAll("-", ""), "hex").toString(
+      "base64url",
     );
-    const digest = createHash("sha256")
-      .update(await readFile(join(folder, "chunk-stream0-00001.m4s")))
-      .digest("hex");
-    digests.push(digest);
-    await encryptAbr(digest, folder);
-    const key = await readKey(digest);
-    if (i === 0) firstKey = key.key;
-    else assert.ok(firstKey !== key.key, "expected a fresh period key");
-    ids.push(Buffer.from(key.kid, "hex").toString("base64url"));
-    const text = (await readEncrypted(digest, "manifest.mpd")).toString();
-    // Only the two local pinned Shaka outputs are composed here.
-    header = text
-      .slice(0, text.indexOf("<Period "))
-      .replace(
-        /mediaPresentationDuration="[^"]+"/,
-        'mediaPresentationDuration="PT8S"',
-      );
-    const content = text
-      .match(/<Period [^>]+>([\s\S]*?)<\/Period>/)[1]
-      .replaceAll("init-0.mp4", `init-${i}.mp4`)
-      .replaceAll("seg-0-", `seg-${i}-`);
-    periods.push(
-      `<Period id="${i}" start="PT${4 * i}S" duration="PT4S">${content}</Period>`,
-    );
+    if (!ids.includes(id)) ids.push(id);
   }
-  assert.ok(ids[0] !== ids[1]);
-  const manifest = Buffer.from(`${header + periods.join("")}</MPD>`);
-  const digest = createHash("sha256").update(manifest).digest("hex");
+  assert.equal(ids.length, 2);
+  const single = await readKey(digest);
+  await assert.rejects(
+    rotation.key(digest, Buffer.from(single.kid, "hex").toString("base64url")),
+    { name: "ForbiddenException" },
+  );
+  // Corruption of the second package must not yield bytes or a renewed session.
+  const second = createHash("sha256")
+    .update(`pp:eme-rotate:1:${digest}:1`)
+    .digest("hex");
+  const path = join(dir, ".local/vod-encrypted", second, "init-0.mp4");
+  const original = await readFile(path);
+  try {
+    await writeFile(path, Buffer.from("invalid init"));
+    await assert.rejects(rotation.read(digest, "init-10.mp4"), /VOD_INTEGRITY/);
+    await assert.rejects(
+      validatePublication(digest, true, true),
+      /VOD_INTEGRITY/,
+    );
+  } finally {
+    await writeFile(path, original);
+  }
   const grant = {
     digest,
     release: "two-period",
-    rightsId: "pp/synthetic/eme",
+    rightsId: "pp/synthetic/eme-rotate",
     from: 0,
     until: Date.now() + 120000,
     device: "web",
@@ -93,22 +89,21 @@ export async function makeRotation(
   };
   return new VodEdge(
     async (title) => (active && title === "synthetic" ? grant : undefined),
-    async (ref, file) => {
-      assert.equal(ref, digest);
-      reads.set(file, (reads.get(file) ?? 0) + 1);
-      if (file === "manifest.mpd") return manifest;
-      const match = /^(init|seg)-([01])([.-].*)$/.exec(file);
-      assert.ok(match);
-      return readEncrypted(
-        digests[Number(match[2])],
-        `${match[1]}-0${match[3]}`,
-      );
-    },
-    async (ref, kid) => {
-      keyReads++;
-      const i = ids.indexOf(kid);
-      assert.ok(ref === digest && i >= 0);
-      return readKey(digests[i]);
+    readEncrypted,
+    readKey,
+    Date.now,
+    {
+      verify: rotation.verify,
+      async read(ref, file) {
+        assert.equal(ref, digest);
+        reads.set(file, (reads.get(file) ?? 0) + 1);
+        return rotation.read(ref, file);
+      },
+      async key(ref, kid) {
+        keyReads++;
+        assert.equal(ref, digest);
+        return rotation.key(ref, kid);
+      },
     },
   );
 }
@@ -165,7 +160,7 @@ export async function verify(open) {
       events,
       "last frame (s)",
       last,
-      "manifest and first fragment storage reads",
+      "manifest and first fragment edge cache misses",
       reads.get("manifest.mpd"),
       reads.get("seg-0-1.m4s"),
     );
