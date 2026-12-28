@@ -228,7 +228,7 @@ Od rejestracji firmy przez zakup, potwierdzenie, emisję na uprawnionym ruchu, r
 |---|---|
 | API decyzji 99,9%, p95 ≤150 ms i p99 ≤300 ms od wejścia do odpowiedzi w regionie | Prawidłowy brak wypełnienia jest sukcesem, timeout błędem. Osobno udział fallbacków i przyczyn. Odcięcie po 400 ms |
 | Start VOD ≥99,5%, p95 do 3 s, live do 6 s | Od intencji odtworzenia do klatki na łączu referencyjnym 20 Mb/s i RTT 50 ms. Buforowanie ≤1% czasu odtwarzania, opóźnienie live p95 ≤30 s |
-| Kanał 99,95% poprawnych sekund programu | Dwie zewnętrzne sondy dekodujące obraz i audio. Nieplanowana plansza liczy się jako degradacja i strata SLO. Budżet 21,6 min na 30 dni |
+| Kanał 99,95% poprawnych sekund programu | Dwie zewnętrzne sondy dekodujące obraz i audio. Ich odbiór w #142 jest obowiązkowy przed #68. Lokalna kontrola alarmów #61 na dwóch procesach nie potwierdza SLO kanału. Nieplanowana plansza liczy się jako degradacja i strata SLO. Budżet 21,6 min na 30 dni |
 | Panel i katalog 99,9%, raport p95 do 15 min od zdarzenia | Sondy logowania, katalogu, eksportu i wieku kolejki. Zero podwójnych obciążeń i wycieków praw to warunki bez tolerancji |
 
 Macierz przed startem zamknąć numerami wersji. Minimum fizyczny iPhone/Safari, Android/Chrome, macOS/Safari, Windows/Edge i Chrome, Firefox oraz jeden telewizor z docelowej rodziny OTT. Dwie wspierane wersje systemów mobilnych. Każdy deklarowany profil sprawdzić w dostępnym dla niego HLS lub DASH, łącznie oba formaty. Testować wolną sieć, utratę pakietów, rotację, pełny ekran, pilota, klawiaturę, czytnik ekranu, zmianę audio, napisy, wygaśnięcie tokenu i przełączenie jakości w reklamie. Cel [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/) dla panelu i playera, także widoczny fokus, kontrola audio, oznaczenie reklamy, napisy live i audiodeskrypcja. Odbiór ręczny i automatyczny.
@@ -417,7 +417,8 @@ Każdy identyfikator prowadzi do zadania z zakresem, kryteriami i dowodem. Kolum
 
 | ID | Zadanie | Wymaga |
 |---|---|---|
-| [R.1](https://github.com/przemekp95/pp-ads/issues/61) | Wdróż pomiar SLO i alarmy jakości odtwarzania | #9, #89 |
+| [R.1](https://github.com/przemekp95/pp-ads/issues/61) | Odbierz lokalny pomiar i alarmy jakości odtwarzania | #9, #89 |
+| [R.1.P](https://github.com/przemekp95/pp-ads/issues/142) | Odbierz dwie zewnętrzne sondy kanału przed pilotem | [R.1](https://github.com/przemekp95/pp-ads/issues/61) |
 | [R.2](https://github.com/przemekp95/pp-ads/issues/62) | Zmierz wydajność i stabilność pod obciążeniem | #61, #37, #46, #86 |
 | [R.3](https://github.com/przemekp95/pp-ads/issues/63) | Przeprowadź audyt bezpieczeństwa i prywatności | [I.4](https://github.com/przemekp95/pp-ads/issues/22), [S2.3](https://github.com/przemekp95/pp-ads/issues/37), [B2.5](https://github.com/przemekp95/pp-ads/issues/46), [C3.6](https://github.com/przemekp95/pp-ads/issues/60) |
 | [R.4](https://github.com/przemekp95/pp-ads/issues/64) | Odtwórz system z kopii poza kontem produkcyjnym | [R.1](https://github.com/przemekp95/pp-ads/issues/61), [I.4](https://github.com/przemekp95/pp-ads/issues/22), [S2.3](https://github.com/przemekp95/pp-ads/issues/37), [B2.5](https://github.com/przemekp95/pp-ads/issues/46), [C3.6](https://github.com/przemekp95/pp-ads/issues/60) |
@@ -429,7 +430,7 @@ Każdy identyfikator prowadzi do zadania z zakresem, kryteriami i dowodem. Kolum
 
 | ID | Zadanie | Wymaga |
 |---|---|---|
-| [P.1](https://github.com/przemekp95/pp-ads/issues/68) | Wdróż ograniczony pilot PP po autoryzacji | [R.7](https://github.com/przemekp95/pp-ads/issues/67), [C3.6](https://github.com/przemekp95/pp-ads/issues/60), [D0.P](https://github.com/przemekp95/pp-ads/issues/80) |
+| [P.1](https://github.com/przemekp95/pp-ads/issues/68) | Wdróż ograniczony pilot PP po autoryzacji | [R.7](https://github.com/przemekp95/pp-ads/issues/67), [C3.6](https://github.com/przemekp95/pp-ads/issues/60), [D0.P](https://github.com/przemekp95/pp-ads/issues/80), [R.1.P](https://github.com/przemekp95/pp-ads/issues/142) |
 | [P.2](https://github.com/przemekp95/pp-ads/issues/69) | Odbierz produkt z użytkownikami podczas 30 dni emisji | [P.1](https://github.com/przemekp95/pp-ads/issues/68) |
 | [P.3](https://github.com/przemekp95/pp-ads/issues/70) | Zdecyduj o dopuszczeniu ograniczonej sprzedaży | [P.2](https://github.com/przemekp95/pp-ads/issues/69) |
 

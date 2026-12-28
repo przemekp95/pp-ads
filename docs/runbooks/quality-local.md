@@ -1,0 +1,93 @@
+# R.1 · Oś alarmów lokalnych
+
+W [próbie #61](quality.md) dwa procesy dekodujące na jednym hoście i syntetyczne zmiany metryk dały 157 okien, 33 rodzaje alarmów oraz 85 powiązanych par. Numery okien liczymy od 1 w porządku raportu. Odstępy między oknami testowymi nie są czasem naprawy. Identyfikator początku pozwala znaleźć parę w prywatnym raporcie i panelu.
+
+SHA-256 raportu `8b96ca602e35e713af64258309ce55c245d8c3c931a7f37bd017a828f76dae63`. Sumy czterech modułów zapisane w raporcie zgadzają się z wersją `7b9c4205ee1aed4b0b8f619feafc2fa1d16f3d78`. [Rzeczywisty odczyt Prometheus i Grafany](../decision-monitoring.md) jest osobną próbą. Zewnętrzny pomiar SLO pozostaje warunkiem pilota w [#142](https://github.com/przemekp95/pp-ads/issues/142).
+
+| Alarm | Początek | Powrót | Ślad początku |
+|---|---:|---:|---|
+| r1a-black | 2 | 3 | `abc6156c-cb43-4dca-98ef-d11b0d6e28f8` |
+| r1a-silence | 4 | 5 | `84587465-40d9-4cb2-b338-a5ee4a754288` |
+| r1a-no-audio | 6 | 7 | `9a59cd97-8734-4c7e-b581-8f66f6c7409d` |
+| r1a-freeze | 8 | 9 | `3aaa327b-7519-4b66-9117-37ab6d4b7e66` |
+| r1a-decode | 10 | 11 | `8aa86d16-a766-4ebf-834c-f676ffe4d9c0` |
+| r1a-short | 12 | 13 | `0128635e-5f95-4382-960c-9c1e939e8cb4` |
+| r1a-missing | 14 | 15 | `a12bd16f-cc64-4256-9800-5af0e12fc781` |
+| vod-start | 16 | 17 | `e7de3a06-baaf-4330-bb32-35fcee7278e4` |
+| live-start | 18 | 19 | `8321dc15-4d2d-41be-bb2e-50a6116437b9` |
+| live-delay | 20 | 21 | `2f7f3f3c-6060-4425-a4f6-51bb886b3c3f` |
+| ad-server | 22 | 23 | `8ce5d581-8d46-48fa-8b4a-df0488a3133a` |
+| decision-p95 | 24 | 25 | `59314c58-646b-46c8-9308-dd68f5f9e7a9` |
+| decision-p99 | 26 | 27 | `1ab3e116-2b0e-43c8-9f89-280fa05cf6e7` |
+| buffer | 28 | 29 | `6698313e-9117-4bf3-bb2f-30df072a03b1` |
+| abr | 30 | 31 | `3273d366-df65-4a24-908c-f5cc706ed353` |
+| utc | 32 | 33 | `d088ca69-cc1d-4dd7-9af4-408aba4e5254` |
+| epg | 34 | 35 | `c01e0d32-1e9e-4919-9bdc-3457dd61f41f` |
+| marker | 36 | 37 | `d645a90f-a15b-46bd-ae31-c92db8107e12` |
+| queue | 38 | 39 | `9e68845b-20b5-498c-bb68-07446d68d987` |
+| ledger | 40 | 41 | `886363ec-f9c5-4a54-9be0-469e69e6f41c` |
+| pool | 42 | 43 | `a0543e7a-f514-4e49-bee0-70a76fc8fb27` |
+| rights | 44 | 45 | `0b59a07c-6487-4121-ba68-7fae9cde088e` |
+| source-a | 46 | 47 | `7a99d03a-6e3e-4ec8-adf4-09c01041ce8d` |
+| slate | 48 | 49 | `b87423ad-441f-4816-9179-ef463e886969` |
+| manifest | 50 | 51 | `3a0bc543-8f72-4f0c-8e8e-7f7826e98ab5` |
+| telemetry | 52 | 53 | `bfb472bf-700c-4697-b29f-0df482a2f199` |
+| r2b-black | 54 | 55 | `d885e4d2-c285-42f0-a3b9-e9e9a3abd723` |
+| r2b-silence | 56 | 57 | `86bcadef-7b09-4ae4-b8df-51548cb833eb` |
+| r2b-no-audio | 58 | 59 | `51b05c17-1c7c-4e25-992f-baac6219ea07` |
+| r2b-freeze | 60 | 61 | `c896e552-6281-4b51-9f94-56df67a8351b` |
+| r2b-decode | 62 | 63 | `b15f4cd8-8d3c-4c71-a609-cba30eb7d411` |
+| r2b-short | 64 | 65 | `ee57ea95-61b2-4628-aff8-bfc027aac278` |
+| r2b-missing | 66 | 67 | `21236697-f18c-4b7f-90de-210d9fc93548` |
+| vod-start | 68 | 69 | `ce0eb3cf-f229-4f71-a40a-fb62c20567a7` |
+| live-start | 70 | 71 | `18633fd1-17a5-49f6-98e1-74edc48b3747` |
+| live-delay | 72 | 73 | `696698f1-37e8-481c-af1c-a8f0ee67c0ab` |
+| ad-server | 74 | 75 | `ad812c47-6892-4e66-9a83-96d49406376d` |
+| decision-p95 | 76 | 77 | `3ed61bb9-ddc2-418b-90b2-a04e3f8a979b` |
+| decision-p99 | 78 | 79 | `f55d4313-7442-47aa-8a7e-8bce61869be2` |
+| buffer | 80 | 81 | `b174d3f5-a705-4c35-b8e6-a8f8ef912ecf` |
+| abr | 82 | 83 | `a46eabaa-221d-4274-bc16-35a8256d47f3` |
+| utc | 84 | 85 | `a9c0b1b1-f499-49d6-8317-39cbd1c303bc` |
+| epg | 86 | 87 | `c39f6372-283d-41bf-8c3a-61a2a26e78ff` |
+| marker | 88 | 89 | `2854d558-bd43-4fda-a031-898e8ddd4dfc` |
+| queue | 90 | 91 | `99300da5-91a4-45a2-9900-92b98e46f578` |
+| ledger | 92 | 93 | `7008fcfc-e57b-4383-a560-e8c44b29808d` |
+| pool | 94 | 95 | `4e386ee3-18da-435f-a295-aa03574266af` |
+| rights | 96 | 97 | `e2c6580b-8f69-4cc4-8952-08faaf19e8c7` |
+| source-a | 98 | 99 | `9e72d6ed-acc6-4eb8-bdc5-74a9229f3e01` |
+| slate | 100 | 101 | `62fc094a-287a-400c-aef4-aceee3dfe3d7` |
+| manifest | 102 | 103 | `e6880b34-dd60-483c-8e9f-d046b0c7bb2e` |
+| telemetry | 104 | 105 | `3523a6c9-2f33-4e3b-a564-cd11f2fe865c` |
+| r1a-black | 106 | 107 | `9cabd1d6-09c7-48e8-9526-ba1b1424cfe3` |
+| r2b-black | 106 | 107 | `9cabd1d6-09c7-48e8-9526-ba1b1424cfe3` |
+| r1a-silence | 108 | 109 | `4815c459-d56d-4409-9d7b-b1d49d468d7d` |
+| r2b-silence | 108 | 109 | `4815c459-d56d-4409-9d7b-b1d49d468d7d` |
+| r1a-no-audio | 110 | 111 | `bc2bca12-4f17-48ac-a0d8-dd1df1142c15` |
+| r2b-no-audio | 110 | 111 | `bc2bca12-4f17-48ac-a0d8-dd1df1142c15` |
+| r1a-freeze | 112 | 113 | `405668eb-3ead-4c1b-a48b-2056f3f09921` |
+| r2b-freeze | 112 | 113 | `405668eb-3ead-4c1b-a48b-2056f3f09921` |
+| r1a-decode | 114 | 115 | `9a0af2fc-c286-4032-9eee-25035355bde7` |
+| r2b-decode | 114 | 115 | `9a0af2fc-c286-4032-9eee-25035355bde7` |
+| r1a-short | 116 | 117 | `577067cc-4169-476a-af5d-50696a8f5177` |
+| r2b-short | 116 | 117 | `577067cc-4169-476a-af5d-50696a8f5177` |
+| r1a-missing | 118 | 119 | `ff758699-076f-46c0-bccf-e985df902b86` |
+| r2b-missing | 118 | 119 | `ff758699-076f-46c0-bccf-e985df902b86` |
+| vod-start | 120 | 121 | `53be9227-c186-4801-80ad-a800c4b23a6d` |
+| live-start | 122 | 123 | `a30f8ec4-099b-4017-8549-ecfde56ad623` |
+| live-delay | 124 | 125 | `ba22a40d-1e1e-42c6-b2ca-f22ea875329d` |
+| ad-server | 126 | 127 | `c3262eab-aaca-4eff-8a2d-ad49a507f5b6` |
+| decision-p95 | 128 | 129 | `677d80f8-9a09-4e7f-80cd-3c4a6133af14` |
+| decision-p99 | 130 | 131 | `a640ad64-7473-4ad2-8312-da1151b504af` |
+| buffer | 132 | 133 | `de27230b-8a8e-4fd8-957f-90ef52633fff` |
+| abr | 134 | 135 | `6ec6934c-668b-4994-9176-9fb0d3b77bc2` |
+| utc | 136 | 137 | `527fdadd-1665-4cc3-9565-a063b42b6fc1` |
+| epg | 138 | 139 | `6360b359-1384-4b49-b50b-1f1650f51978` |
+| marker | 140 | 141 | `77962e5d-1850-438e-8a6b-def41a1a3603` |
+| queue | 142 | 143 | `ce9d04a4-9aef-4d85-b9b1-bd50c2fe3123` |
+| ledger | 144 | 145 | `f8cec1d9-a7d8-41fe-9bf4-419ee7570b40` |
+| pool | 146 | 147 | `1846ba40-9b89-423d-93e0-92a328c45da9` |
+| rights | 148 | 149 | `2e9f1b30-d73e-4e7c-ad1d-ab740430763f` |
+| source-a | 150 | 151 | `c2b693a3-700d-44ff-99d2-e5c9bd2b928a` |
+| slate | 152 | 153 | `40419a6d-7cce-410b-9dae-789736da4df1` |
+| manifest | 154 | 155 | `c7f3ce2f-a20b-4aa3-a957-7647f93607c4` |
+| telemetry | 156 | 157 | `7ebed3a1-aff5-40aa-b90d-3bf188f5a5a3` |

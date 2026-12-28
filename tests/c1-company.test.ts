@@ -10,12 +10,10 @@ import {
 
 test("pending registration needs address, representation, billing, industry, tax and required terms", () => {
   const d = new CompanyDirectory();
-  const { owner, enroll, mailbox } = CompanyDirectory.registrationFixture(
-    "alpha",
-    d,
-    "founder",
-  );
+  const { owner, enroll, mailbox, reference } =
+    CompanyDirectory.registrationFixture("alpha", d, "founder");
   const operator = enroll("pp", "operator").login();
+  const submitted = d.submitProfile(owner, reference);
   assert.equal(d.ready("missing"), false);
   assert.throws(() => d.register("alpha", "impostor"));
   assert.throws(() => d.authorize(owner, "campaign"));
@@ -28,7 +26,7 @@ test("pending registration needs address, representation, billing, industry, tax
     "industry",
     "tax",
   ] as const) {
-    d.approve(operator, check, true);
+    d.approve(operator, check, true, submitted);
     assert.equal(d.ready("alpha"), false);
   }
   d.confirmAddress(owner, mailbox.take().code);
@@ -42,7 +40,7 @@ test("pending registration needs address, representation, billing, industry, tax
     d.approve(operator, check, false);
     assert.equal(d.ready("alpha"), false);
     assert.throws(() => d.authorize(owner, "finance"));
-    d.approve(operator, check, true);
+    d.approve(operator, check, true, submitted);
   }
   d.requireTerms(operator, "local-v2");
   assert.equal(d.ready("alpha"), false);
@@ -296,12 +294,10 @@ test("C1 invitation and refusal history contains only its own ordered operations
 test("every missing company prerequisite independently prevents a quote and blocks acceptance", async () => {
   const { Quotes } = await import("../apps/api/c1/quotes.js");
   const d = new CompanyDirectory();
-  const { owner, enroll, mailbox } = CompanyDirectory.registrationFixture(
-    "alpha",
-    d,
-    "founder",
-  );
+  const { owner, enroll, mailbox, reference } =
+    CompanyDirectory.registrationFixture("alpha", d, "founder");
   const operator = enroll("pp", "operator").login();
+  const submitted = d.submitProfile(owner, reference);
   const quotes = new Quotes(d, () => Date.UTC(2026, 0), 2300);
   const issue = () =>
     quotes.quote(owner, {
@@ -312,7 +308,7 @@ test("every missing company prerequisite independently prevents a quote and bloc
       net: 10000,
     });
   const checks = ["representative", "billing", "industry", "tax"] as const;
-  for (const check of checks) d.approve(operator, check, true);
+  for (const check of checks) d.approve(operator, check, true, submitted);
   d.acceptTerms(owner, "local-v1");
   assert.throws(issue, /Access denied/);
   d.confirmAddress(owner, mailbox.take().code);
@@ -327,13 +323,23 @@ test("every missing company prerequisite independently prevents a quote and bloc
     d.approve(operator, check, false);
     assert.throws(issue, /Access denied/);
     assert.throws(accept, /Access denied/);
-    d.approve(operator, check, true);
+    d.approve(operator, check, true, submitted);
   }
   d.requireTerms(operator, "local-v2");
   assert.throws(issue, /Access denied/);
   assert.throws(accept, /Access denied/);
   d.acceptTerms(owner, "local-v2");
   assert.equal(issue().tenant, "alpha");
+  const invalid = d.submitProfile(owner, { ...reference, billingId: "wrong" });
+  d.approve(operator, "representative", true, invalid);
+  assert.throws(() => d.approve(operator, "billing", true, invalid));
+  assert.throws(issue, /Access denied/);
+  assert.throws(accept, /Access denied/);
+  const updated = d.submitProfile(owner, reference);
+  d.approve(operator, "billing", true, updated);
+  assert.throws(accept, /Access denied/);
+  d.approve(operator, "representative", true, updated);
+  assert.equal(accept().tenant, "alpha");
 });
 
 test("no boolean staff login or reauthentication bypass", () => {
@@ -436,4 +442,108 @@ test("isolated address challenge expires and binds one use to the original compa
   );
   for (const { code } of [first, second, last])
     assert.ok(!JSON.stringify(claims).includes(code));
+});
+
+test("representative and billing decisions require current tenant evidence, not flags", () => {
+  const d = new CompanyDirectory();
+  const a = CompanyDirectory.registrationFixture("alpha", d);
+  const b = CompanyDirectory.registrationFixture("beta", d);
+  const operator = a.enroll("agent", "operator").login();
+  const other = b.enroll("agent", "operator").login();
+  d.confirmAddress(a.owner, a.mailbox.take().code);
+  d.acceptTerms(a.owner, "local-v1");
+  d.approve(operator, "tax", true);
+  d.approve(operator, "industry", true);
+  for (const field of ["representative", "billing"] as const)
+    assert.throws(() => d.approve(operator, field, true), /Access denied/);
+  assert.throws(() => d.submitProfile(operator, a.reference));
+  assert.throws(() =>
+    d.submitProfile(a.owner, { ...a.reference, billingAddress: "" }),
+  );
+  const supplied = { ...a.reference };
+  const first = d.submitProfile(a.owner, supplied);
+  supplied.billingName = "TEST-COMPANY-altered";
+  assert.equal(first.billingName, a.reference.billingName);
+  assert.ok(Object.isFrozen(first));
+  const foreign = d.submitProfile(b.owner, b.reference);
+  assert.equal(first.version, foreign.version);
+  for (const field of ["representative", "billing"] as const) {
+    assert.throws(() => d.approve(operator, field, true));
+    assert.throws(() => d.approve(other, field, true, first));
+    assert.throws(() => d.approve(operator, field, true, foreign));
+    assert.throws(() => d.approve(operator, field, true, { ...first }));
+    assert.throws(() => d.approve(a.owner, field, true, first));
+    d.approve(operator, field, true, first);
+  }
+  assert.ok(d.ready("alpha"));
+  for (const [field, check] of [
+    ["representative", "representative"],
+    ["mandate", "representative"],
+    ["billingName", "billing"],
+    ["billingAddress", "billing"],
+    ["billingId", "billing"],
+  ] as const) {
+    const changed = d.submitProfile(a.owner, {
+      ...a.reference,
+      [field]: "wrong-value",
+    });
+    assert.equal(d.ready("alpha"), false);
+    assert.throws(() => d.approve(operator, check, true, changed));
+    assert.throws(() => d.approve(operator, check, true, first));
+  }
+  const corrected = d.submitProfile(a.owner, a.reference);
+  assert.ok(corrected.version > first.version);
+  assert.throws(() => d.approve(operator, "billing", true, first));
+  d.approve(operator, "billing", true, corrected);
+  assert.equal(d.ready("alpha"), false);
+  d.approve(operator, "representative", true, corrected);
+  assert.ok(d.ready("alpha"));
+  const rows = d.audit(a.owner);
+  assert.ok(
+    rows.some(
+      (row) =>
+        row.action === "approve" && !row.allowed && row.detail === "billing@6",
+    ),
+  );
+  assert.ok(
+    rows.some(
+      (row) =>
+        row.action === "approve" &&
+        row.allowed &&
+        row.detail === "representative@7",
+    ),
+  );
+  for (const value of [
+    a.reference.mandate,
+    a.reference.billingId,
+    "wrong-value",
+  ])
+    assert.ok(!JSON.stringify(rows).includes(value));
+});
+
+test("MFA and access audit cover moderator and refund privileges and denials", () => {
+  const a = companyFixture();
+  const d = a.directory;
+  for (const [role, action] of [
+    ["moderator", "moderate"],
+    ["refund", "refund"],
+  ] as const) {
+    const factor = a.staff[role];
+    assert.throws(() => factor.auth.begin("not-a-secret"));
+    const session = factor.login();
+    d.authorize(session, action);
+    a.revokeStaff(role);
+    assert.throws(() => d.authorize(session, action));
+    const rows = d.audit(a.owner).filter((row) => row.user === role);
+    for (const [event, allowed] of [
+      ["staffChallenge", false],
+      ["staffVerify", true],
+      [action, true],
+      ["revokeStaff", true],
+      [action, false],
+    ] as const)
+      assert.ok(
+        rows.some((row) => row.action === event && row.allowed === allowed),
+      );
+  }
 });

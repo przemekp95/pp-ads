@@ -5,7 +5,7 @@
   "packageManager": "npm@11.19.1",
   "scripts": {
     "synth": "node synth.mjs",
-    "test": "node --test synth.test.mjs s3.test.mjs"
+    "test": "node --test synth.test.mjs s3.test.mjs cost.test.mjs"
   },
   "dependencies": {
     "aws-cdk-lib": "2.279.0",

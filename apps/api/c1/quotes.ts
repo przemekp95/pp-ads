@@ -168,6 +168,28 @@ export class Quotes {
     this.#offers.set(offer.id, offer);
     return offer;
   }
+  present(session: Session, quoteId: string): string {
+    const { tenant } = this.directory.authorize(session, "finance");
+    const q = this.#offers.get(quoteId);
+    ensure(q && q.tenant === tenant);
+    const ms = this.#time();
+    ensure(
+      ms >= q.issuedAt &&
+        ms < q.expiresAt &&
+        this.#price(tenant, q).version === q.version,
+    );
+    const pln = (value: number) =>
+      `${BigInt(value) / 100n},${String(value % 100).padStart(2, "0")} PLN`;
+    const period = q.period === "day" ? "doba" : "tydzień";
+    const targeting = q.targeting === "all" ? "wszyscy" : "kontekst";
+    return [
+      `Oferta ${q.id} · wersja ${q.version} · ${q.placement} · ${q.format} · ${period} · ${targeting}`,
+      `CPM ${pln(q.cpm)} · limit ${q.impressions} emisji`,
+      `Netto ${pln(q.net)} · podatek ${pln(q.tax)} · brutto ${pln(q.gross)}`,
+      `Oferta wygasa ${new Date(q.expiresAt).toISOString()}.`,
+      q.terms,
+    ].join("\n");
+  }
   accept(session: Session, input: Acceptance): Order {
     const { tenant, user, epoch } = this.directory.authorize(
       session,
