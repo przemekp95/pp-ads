@@ -1,5 +1,7 @@
 # Lokalna korelacja HTTP
 
+[Próba D15.6 z osobnym kolektorem i wymuszonym timeoutem](collector.md) oraz [pomiar decyzji i czasu przywrócenia](decision-monitoring.md).
+
 Czy rośnie liczba błędów? Czy odczyt metryk działa dla wszystkich trzech usług? Czy dwa wywołania należą do jednego żądania?
 
 Stream przekazuje do Ads i Hub nagłówek `traceparent` wersji 00 z flagą 00 lub 01. Każdy etap generuje własny identyfikator odcinka. Brak lub błąd formatu rozpoczyna nowy ślad. Pole odpowiedzi `X-Request-Id` to 32 cyfry szesnastkowe identyfikatora śladu. Porównuj je podczas testów HTTP. To niezaufany znacznik diagnostyczny, bez roli w autoryzacji lub deduplikacji. Domyślnie ślady pozostają w logach. Profil PP_TEMPO eksportuje jeden sprawdzony ślad do lokalnego Tempo.

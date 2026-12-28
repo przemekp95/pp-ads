@@ -11,7 +11,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {"PP_PROOF=1", "PP_TEMPO=1"}, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties = {"PP_PROOF=1", "PP_TEMPO=1", "PP_HUB_TRACE_STREAM=0"}, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HubTest {
     @LocalServerPort int port;
     private final HttpClient client = HttpClient.newHttpClient();
@@ -25,6 +25,13 @@ class HubTest {
         var request = HttpRequest.newBuilder(url).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void traceProofNeedsSeparateOptIn() throws Exception {
+        var url = URI.create("http://127.0.0.1:" + port + "/v1/proof/stream");
+        var request = HttpRequest.newBuilder(url).POST(HttpRequest.BodyPublishers.noBody()).build();
+        assertEquals(404, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
     }
 
     @ParameterizedTest
