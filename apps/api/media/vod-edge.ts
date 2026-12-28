@@ -1,5 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { ForbiddenException } from "@nestjs/common";
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 type Grant = {
   rightsId: string;
   release: string;
@@ -29,6 +32,15 @@ function requireAccess(ok: unknown): asserts ok {
   if (!ok) throw new ForbiddenException();
 }
 
+// Do not expose private paths, parser diagnostics or provider details to the client.
+async function available<T>(read: () => Promise<T>) {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof ForbiddenException) throw error;
+    throw new ServiceUnavailableException("VOD_UNAVAILABLE");
+  }
+}
 export class VodEdge {
   private readonly secret = randomBytes(32);
   private readonly sessions = new Map<string, Session>();
@@ -67,6 +79,11 @@ export class VodEdge {
     requireAccess(this.rotation);
     return this.rotation;
   }
+  private verifyRotation(digest: string) {
+    const store = this.rotation;
+    requireAccess(store);
+    return available(() => store.verify(digest));
+  }
   private sign(id: string, s: Session) {
     return createHmac("sha256", this.secret)
       .update(
@@ -94,7 +111,7 @@ export class VodEdge {
     const grant = await this.release(title);
     this.valid(title, grant);
     if (grant.rightsId.endsWith("/eme-rotate")) {
-      await this.rotation?.verify(grant.digest);
+      await this.verifyRotation(grant.digest);
       const current = await this.release(title);
       this.valid(title, current);
       requireAccess(
@@ -135,7 +152,7 @@ export class VodEdge {
   async renew(id: string, token: string) {
     let g = await this.check(id, token);
     if (g.rightsId.endsWith("/eme-rotate")) {
-      await this.rotation?.verify(g.digest);
+      await this.verifyRotation(g.digest);
       g = await this.check(id, token);
     }
     const s = this.authenticate(id, token);
@@ -155,7 +172,7 @@ export class VodEdge {
     let data = this.cache.get(cacheKey);
     if (!data) {
       await this.check(id, token);
-      data = await this.source(rightsId).read(digest, file);
+      data = await available(() => this.source(rightsId).read(digest, file));
       await this.check(id, token);
       if (data.length <= 2 * 1024 * 1024) {
         if (this.cache.size >= 32)
@@ -174,7 +191,9 @@ export class VodEdge {
       typeof requested === "string" &&
         /^[A-Za-z0-9_-]{21}[AQgw]$/.test(requested),
     );
-    const { kid, key } = await this.source(rightsId).key(digest, requested);
+    const { kid, key } = await available(() =>
+      this.source(rightsId).key(digest, requested),
+    );
     const encoded = Buffer.from(kid, "hex").toString("base64url");
     requireAccess(
       /^[a-f0-9]{32}$/.test(kid) &&

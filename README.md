@@ -3,7 +3,7 @@
 **Przed aktualizacją istniejącej bazy** przeczytaj [procedurę migracji Oracle](docs/oracle-normalization.md). Pierwszy start Ads zmienia schemat rewizji. Wymaga kopii i zatrzymania starszych procesów.
 
 Prywatne monorepo PP Solutions P.S.A. dla platformy reklamowej, VOD i kanału OTT 24/7. Działa lokalne demo CSAI z księgowaniem w Oracle. Obowiązuje [rejestr D0](docs/D0.md). Sprzedaż pozostaje zablokowana.
-[Pokaz trzech usług i rozliczenia](docs/ness.md) · [D15](docs/adr/0003-hybrid.md). Pełna bramka wymaga również JDK 17, Maven 3.9 i wolnego portu 18093.
+[Integracja usług i rozliczenia](docs/ness.md) · [Architecture (EN)](docs/service-architecture.md) · [D15](docs/adr/0003-hybrid.md). Pełna bramka wymaga również JDK 17, Maven 3.9 i wolnego portu 18093.
 
 [Plan i warunki wydania](PLAN.md) · [Projekt](https://github.com/users/przemekp95/projects/3/views/1) · [Zadania](https://github.com/przemekp95/pp-ads/issues) · [Kamienie milowe](https://github.com/przemekp95/pp-ads/milestones)
 
@@ -16,6 +16,10 @@ Wymagane Node 24.22.3, npm 11.19.1, Docker Compose v2 i FFmpeg. Uruchom `npm ci`
 Szablony base i npm z przemekp95/pipeline-templates, rewizja 658b1f6. Pełna kontrola `./.codex/verify` wymaga Python 3 i actionlint.
 
 FFmpeg musi obsługiwać drawtext i libvpx-vp9. Zainstaluj font DejaVu Sans. Pierwsze uruchomienie pobiera obraz Oracle Free, generuje losowe dane użytkownika lokalnego, tworzy tabele i renderuje dwa nieme materiały syntetyczne. Kolejne uruchomienia używają lokalnych plików. Używaj dokładnie adresu 127.0.0.1, bez proxy. Nie wystawiaj portów publicznie.
+
+## Kontrola lokalnej kampanii
+
+Przy CPM 20 zł i budżecie 0,04 zł dostępne są dwie emisje po 0,02 zł. Limit sesji blokuje ponowną emisję dla A. Po emisji dla B sesja C przechodzi od razu do filmu. Powtórzenie potwierdzenia nie zwiększa wydatków. Reset usuwa historię lokalnej kampanii.
 
 ## Testy
 

@@ -6,8 +6,8 @@ import { encode } from "./abr-encode.js";
 import {
   encryptAbr,
   verifyEncrypted,
-  checkedEncrypted,
-  checkedKey,
+  readEncrypted,
+  readKey,
 } from "./abr-key.js";
 
 const periods = [0, 1] as const;
@@ -40,7 +40,7 @@ async function describe(digest: string) {
   for (const i of periods) {
     const id = ref(digest, i);
 
-    const text = (await checkedEncrypted(id, "manifest.mpd")).toString();
+    const text = (await readEncrypted(id, "manifest.mpd")).toString();
     const match =
       /^([\s\S]*?)<Period [^>]+>([\s\S]*?)<\/Period>\s*<\/MPD>\s*$/.exec(text);
     if (!match || match[2].includes("<Period"))
@@ -73,9 +73,7 @@ export const rotation = {
   async verify(digest: string) {
     for (const i of periods) await verifyEncrypted(ref(digest, i));
     const { kids } = await describe(digest);
-    const keys = await Promise.all(
-      periods.map((i) => checkedKey(ref(digest, i))),
-    );
+    const keys = await Promise.all(periods.map((i) => readKey(ref(digest, i))));
     if (keys.some((k, i) => k.kid !== kids[i]) || keys[0].key === keys[1].key)
       throw Error("ROTATION_KEYS");
   },
@@ -83,10 +81,7 @@ export const rotation = {
     if (file === "manifest.mpd") return (await describe(digest)).manifest;
     const m = /^(init|seg)-(1?)([0-6])(\.mp4|-\d+\.m4s)$/.exec(file);
     if (!m) throw new ForbiddenException();
-    return checkedEncrypted(
-      ref(digest, m[2] ? 1 : 0),
-      `${m[1]}-${m[3]}${m[4]}`,
-    );
+    return readEncrypted(ref(digest, m[2] ? 1 : 0), `${m[1]}-${m[3]}${m[4]}`);
   },
   async key(digest: string, kid: string) {
     const { kids } = await describe(digest);
@@ -94,7 +89,7 @@ export const rotation = {
       (k) => Buffer.from(k, "hex").toString("base64url") === kid,
     );
     if (i < 0) throw new ForbiddenException();
-    const key = await checkedKey(ref(digest, i));
+    const key = await readKey(ref(digest, i));
     if (key.kid !== kids[i]) throw new ForbiddenException();
     return key;
   },

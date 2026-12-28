@@ -242,3 +242,48 @@ test("C2 refuses manual grants and uses only matching confirmed credit", async (
   assert.equal(await q.confirm(a.campaign, order.id), true);
   assert.equal(q.consume(a.tenant, order.id, scope, "one"), false);
 });
+
+test("checkout rejects a mismatched provider response and only projects the local hosted URL", async (t) => {
+  const { a, input, gate, quotes, register, order } = setup(t);
+  const valid = {
+    tenant: a.tenant,
+    orderId: order.id,
+    amount: 12300,
+    transactionId: "test-session",
+    status: "pending",
+    account: "pp",
+    mode: "sandbox",
+    currency: "PLN",
+    provider: "sim",
+  } as const;
+  const run = (
+    patch: Partial<import("../apps/api/c1/payment-types.js").Payment> & {
+      url?: string;
+    },
+  ) => {
+    const adapter = { open: () => ({ ...valid, ...patch }) };
+    return new Checkout(quotes, adapter, gate, register).start(
+      a.finance,
+      input,
+    );
+  };
+  for (const patch of [
+    { tenant: "beta" },
+    { orderId: "another" },
+    { amount: 1 },
+    { transactionId: "../other" },
+    { status: "paid" as const },
+    { status: "failed" as const },
+    { provider: "other" },
+    { account: "other" },
+    { mode: "live" },
+    { currency: "EUR" },
+  ])
+    await assert.rejects(run(patch), /Checkout refused/);
+  assert.deepEqual(await run({ url: "https://other.invalid/checkout" }), {
+    orderId: order.id,
+    transactionId: valid.transactionId,
+    status: "pending",
+    url: "https://sim.invalid/checkout/test-session",
+  });
+});
