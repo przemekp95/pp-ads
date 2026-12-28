@@ -1,3 +1,4 @@
+import { segmentAccess, workQueues } from "./origin.mjs";
 import {
   App,
   Stack,
@@ -146,6 +147,7 @@ function regional(app, region) {
     },
   });
   bucket.applyRemovalPolicy(RemovalPolicy.RETAIN);
+  workQueues(stack);
   new s3.CfnBucketPolicy(stack, "TlsOnly", {
     bucket: bucket.ref,
     policyDocument: {
@@ -158,6 +160,7 @@ function regional(app, region) {
           Resource: [bucket.attrArn, bucket.attrArn + "/*"],
           Condition: { Bool: { "aws:SecureTransport": "false" } },
         },
+        segmentAccess(stack, bucket),
       ],
     },
   });

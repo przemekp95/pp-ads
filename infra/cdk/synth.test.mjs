@@ -37,11 +37,70 @@ function privateStorage(t) {
   const [deny] = policies[0].Properties.PolicyDocument.Statement;
   assert.equal(deny.Effect, "Deny");
   assert.equal(deny.Condition.Bool["aws:SecureTransport"], "false");
-  assert.ok(
-    !policies.some((p) =>
-      p.Properties.PolicyDocument.Statement.some((s) => s.Effect === "Allow"),
-    ),
+  assert.deepEqual(policies[0].Properties.PolicyDocument.Statement.slice(1), [
+    {
+      Effect: "Allow",
+      Principal: { Service: "cloudfront.amazonaws.com" },
+      Action: "s3:GetObject",
+      Resource: {
+        "Fn::Join": [
+          "",
+          [{ "Fn::GetAtt": ["Media", "Arn"] }, "/published/segments/*"],
+        ],
+      },
+      Condition: {
+        StringEquals: {
+          "AWS:SourceArn": {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                { Ref: "AWS::Partition" },
+                ":cloudfront::",
+                { Ref: "AWS::AccountId" },
+                ":distribution/",
+                { Ref: "Segments" },
+              ],
+            ],
+          },
+        },
+      },
+    },
+  ]);
+  const config = t.Resources.Segments.Properties.DistributionConfig;
+  assert.equal(config.Enabled, false);
+  assert.deepEqual(
+    t.Resources.ImmutableSegments.Properties.CachePolicyConfig
+      .ParametersInCacheKeyAndForwardedToOrigin,
+    {
+      CookiesConfig: { CookieBehavior: "none" },
+      HeadersConfig: { HeaderBehavior: "none" },
+      QueryStringsConfig: { QueryStringBehavior: "none" },
+      EnableAcceptEncodingGzip: false,
+    },
   );
+  assert.deepEqual(config.Origins, [
+    {
+      DomainName: { "Fn::GetAtt": ["Media", "RegionalDomainName"] },
+      Id: "media",
+      OriginAccessControlId: { Ref: "SegmentAccess" },
+      OriginPath: "/published/segments",
+      S3OriginConfig: { OriginAccessIdentity: "" },
+    },
+  ]);
+  const access = t.Resources.SegmentAccess.Properties.OriginAccessControlConfig;
+  assert.equal(access.SigningBehavior, "always");
+  assert.equal(access.SigningProtocol, "sigv4");
+  assert.equal(access.OriginAccessControlOriginType, "s3");
+  assert.equal(config.CacheBehaviors, undefined);
+  assert.deepEqual(config.DefaultCacheBehavior, {
+    AllowedMethods: ["GET", "HEAD"],
+    TargetOriginId: "media",
+    TrustedKeyGroups: [{ Ref: "ViewerKeyGroup" }],
+    ViewerProtocolPolicy: "https-only",
+    CachePolicyId: { Ref: "ImmutableSegments" },
+  });
+  assert.equal(t.Parameters.ViewerKeyGroup.Default, undefined);
 }
 test("offline synthesis protects both regional templates", (ctx) => {
   const dir = mkdtempSync(join(tmpdir(), "pp-synth-"));
@@ -53,6 +112,20 @@ test("offline synthesis protects both regional templates", (ctx) => {
   ]);
   for (const { template: t } of assembly.stacks) {
     privateStorage(t);
+    for (const weaken of [
+      (r) => delete r.TlsOnly.Properties.PolicyDocument.Statement[1].Condition,
+      (r) => (r.TlsOnly.Properties.PolicyDocument.Statement[1].Resource = "*"),
+      (r) =>
+        (r.SegmentAccess.Properties.OriginAccessControlConfig.SigningBehavior =
+          "never"),
+      (r) =>
+        delete r.Segments.Properties.DistributionConfig.DefaultCacheBehavior
+          .TrustedKeyGroups,
+    ]) {
+      const modified = structuredClone(t);
+      weaken(modified.Resources);
+      assert.throws(() => privateStorage(modified), assert.AssertionError);
+    }
     const bad = structuredClone(t);
     resources(
       bad,
@@ -178,4 +251,40 @@ test("one monthly account limit covers both regions and global charges", (ctx) =
       ],
     })),
   });
+});
+
+test("work queues enforce TLS, encryption and finite retries in both regions", (ctx) => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-sqs-"));
+  ctx.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const { template: t } of synthesize(dir).stacks) {
+    const queues = resources(t, "SQS::Queue");
+    assert.equal(queues.length, 2);
+    for (const q of queues)
+      assert.equal(q.Properties.SqsManagedSseEnabled, true);
+    assert.deepEqual(t.Resources.Work.Properties.RedrivePolicy, {
+      deadLetterTargetArn: { "Fn::GetAtt": ["FailedWork", "Arn"] },
+      maxReceiveCount: 5,
+    });
+    assert.ok(
+      t.Resources.FailedWork.Properties.MessageRetentionPeriod >
+        t.Resources.Work.Properties.MessageRetentionPeriod,
+    );
+    assert.deepEqual(t.Resources.QueueTls.Properties, {
+      Queues: [{ Ref: "Work" }, { Ref: "FailedWork" }],
+      PolicyDocument: {
+        Version: "2012-10-17",
+        Statement: [
+          {
+            Effect: "Deny",
+            Principal: "*",
+            Action: "sqs:*",
+            Resource: ["Work", "FailedWork"].map((name) => ({
+              "Fn::GetAtt": [name, "Arn"],
+            })),
+            Condition: { Bool: { "aws:SecureTransport": "false" } },
+          },
+        ],
+      },
+    });
+  }
 });

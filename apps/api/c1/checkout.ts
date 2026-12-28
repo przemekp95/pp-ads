@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -186,7 +187,7 @@ export class Checkout {
     // Ledger registration is idempotent by orderId. No transaction spans both stores.
     await this.register(order);
     check(
-      this.quotes.payable(session, orderId) === accepted &&
+      isDeepStrictEqual(this.quotes.payable(session, orderId), accepted) &&
         this.gate.canCharge(),
     );
     const p = this.provider.open(order, key);

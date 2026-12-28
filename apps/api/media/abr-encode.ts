@@ -69,7 +69,7 @@ async function sandbox(
 }
 
 const audio = ["pol", "eng", "pol"];
-export async function encode(dir: string, source: Buffer) {
+export async function encode(dir: string, source: Buffer, period?: 0 | 1) {
   const input = join(dir, "input.webm");
   await writeFile(input, source);
   const flags = [
@@ -89,7 +89,10 @@ export async function encode(dir: string, source: Buffer) {
     "input.webm",
   ]);
   const { streams, format } = JSON.parse(stdout);
-  const durationMs = Math.round(Number(format.duration) * 1000);
+  const fullDuration = Math.round(Number(format.duration) * 1000);
+  if (period !== undefined && fullDuration !== 8000)
+    throw Error("ROTATION_DURATION");
+  const durationMs = period === undefined ? fullDuration : 4000;
   if (!(durationMs > 0 && durationMs <= 120000) || streams.length !== 1)
     throw Error("ABR_INPUT");
   const heights = ladder(streams[0].height);
@@ -104,6 +107,7 @@ export async function encode(dir: string, source: Buffer) {
       "-nostats",
       "-xerror",
       ...flags,
+      ...(period === 1 ? ["-ss", "4"] : []),
       "-i",
       "input.webm",
       ...audio.flatMap((_, i) => [
@@ -126,6 +130,7 @@ export async function encode(dir: string, source: Buffer) {
         `-metadata:s:a:${i}`,
         `language=${lang}`,
       ]),
+      ...(period !== undefined ? ["-t", "4"] : []),
       "-map_metadata",
       "-1",
       "-c:v",
