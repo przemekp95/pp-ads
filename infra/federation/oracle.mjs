@@ -83,7 +83,11 @@ export async function isolatedOracle(onReady) {
 
 async function startOracle(onReady, { data, memory }) {
   const password = "P" + randomBytes(14).toString("hex");
-  const invoke = localDocker({ ...process.env, APP_USER_PASSWORD: password });
+  const invoke = localDocker(
+    { ...process.env, APP_USER_PASSWORD: password },
+    (bin, args, opts) =>
+      execFileSync(bin, args, opts.input ? { ...opts, timeout: 120000 } : opts),
+  );
   const run = (...args) => invoke(args);
   const id = run(
     "create",
@@ -112,7 +116,9 @@ async function startOracle(onReady, { data, memory }) {
   let pool;
   async function close() {
     try {
-      await pool?.close(0);
+      const current = pool;
+      pool = undefined;
+      await current?.close(0);
     } finally {
       run("rm", "-f", "-v", id);
     }
@@ -130,29 +136,67 @@ async function startOracle(onReady, { data, memory }) {
     run("exec", id, "touch", "/opt/oracle/oradata/.seeded");
     const addr = run("port", id, "1521/tcp");
     if (!/^127\.0\.0\.1:\d+$/.test(addr)) throw Error("loopback only");
-    for (let n = 0; n < 100; n++) {
-      if (
-        run(
-          "exec",
-          id,
-          "sh",
-          "-c",
-          "if healthcheck.sh >/dev/null 2>&1; then echo ready; fi",
-        ) === "ready"
-      ) {
-        pool = await db.createPool({
-          user: "PP_DEMO",
-          password,
-          connectString: addr + "/FREEPDB1",
-          poolMin: 1,
-          poolMax: 4,
-        });
-        await onReady?.({ password, connectString: addr + "/FREEPDB1" });
-        return close;
+    async function ready() {
+      for (let n = 0; n < 100; n++) {
+        if (
+          run(
+            "exec",
+            id,
+            "sh",
+            "-c",
+            "if healthcheck.sh >/dev/null 2>&1; then echo ready; fi",
+          ) === "ready"
+        ) {
+          pool = await db.createPool({
+            user: "PP_DEMO",
+            password,
+            connectString: addr + "/FREEPDB1",
+            poolMin: 1,
+            poolMax: 4,
+          });
+          return;
+        }
+        await delay(1000);
       }
-      await delay(1000);
+      throw Error("isolated Oracle not ready");
     }
-    throw Error("isolated Oracle not ready");
+    async function restart() {
+      if (!pool || pool.connectionsInUse)
+        throw Error("release isolated Oracle connections before restart");
+      const previous = pool;
+      pool = undefined;
+      await previous.close(0);
+      const output = invoke(
+        ["exec", "-i", id, "sqlplus", "-s", "-L", "/", "as", "sysdba"],
+        `
+whenever oserror exit failure rollback
+whenever sqlerror exit failure rollback
+set heading off feedback off pagesize 0
+select 'STAMP='||to_char(startup_time,'YYYY-MM-DD HH24:MI:SS') from v$instance;
+shutdown immediate
+startup
+select 'STAMP='||to_char(startup_time,'YYYY-MM-DD HH24:MI:SS') from v$instance;
+alter system register;
+exit success
+`,
+      );
+      const stamps = Array.from(
+        output.matchAll(
+          /^STAMP=(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})[ \t]*$/gm,
+        ),
+        (m) => m[1],
+      );
+      if (stamps.length !== 2 || stamps[0] === stamps[1])
+        throw Error("isolated Oracle startup change not verified");
+      await ready();
+      return { before: stamps[0], after: stamps[1] };
+    }
+    await ready();
+    // Existing callers spread login settings into pool options or send via IPC.
+    const login = { password, connectString: addr + "/FREEPDB1" };
+    Object.defineProperty(login, "restart", { value: restart });
+    await onReady?.(login);
+    return close;
   } catch (error) {
     await close();
     throw error;

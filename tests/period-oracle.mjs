@@ -1,4 +1,8 @@
-import { auditDay } from "../dist/apps/api/ads/daily-batch.js";
+import {
+  auditDay,
+  watchDays,
+  dailyProgress,
+} from "../dist/apps/api/ads/daily-batch.js";
 import { randomUUID, randomBytes, createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 import { isolatedOracle } from "../infra/federation/oracle.mjs";
@@ -64,6 +68,46 @@ try {
   const batch = [];
   await transaction((c) => auditDay(c, day, (value) => batch.push(value)));
   assert.deepEqual(batch, [report]);
+  // Each operator acquires a fresh connection lease. Crash after output but
+  // before progress commit, then recover the same day and two more days.
+  const deliveries = [];
+  const watch = (fail) =>
+    transaction(async (c) => {
+      const ctrl = new AbortController();
+      await watchDays(
+        ctrl.signal,
+        (date) =>
+          auditDay(c, date, async (value) => {
+            deliveries.push(value.day);
+            if (fail && date === day) throw Error("broken sink");
+          }),
+        () => Date.parse("2025-04-02T03:00:00Z"),
+        async () => ctrl.abort(),
+        dailyProgress(c, fail ? "2025-03-29" : undefined),
+      );
+    });
+  await assert.rejects(watch(true), /broken sink/);
+  assert.equal(
+    await transaction((c) => dailyProgress(c).start("2025-04-01")),
+    day,
+  );
+  await watch(false);
+  await watch(false);
+  assert.deepEqual(deliveries, [
+    "2025-03-29",
+    day,
+    day,
+    "2025-03-31",
+    "2025-04-01",
+  ]);
+  assert.equal(
+    await transaction((c) => dailyProgress(c).start("2025-04-01")),
+    "2025-04-02",
+  );
+  await assert.rejects(
+    transaction((c) => dailyProgress(c).advance(day, "2025-03-31")),
+    /Concurrent/,
+  );
   assert.equal(report.debit, 40000);
   assert.equal(report.balance, 60000);
   await transaction(async (c) => {
@@ -138,6 +182,7 @@ try {
       sha256: report.sha256,
       debit: report.debit,
       correction: -20000,
+      deliveries,
       balance: report.balance,
     }),
   );
