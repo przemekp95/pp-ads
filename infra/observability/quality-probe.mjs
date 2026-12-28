@@ -1,10 +1,10 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-const run = promisify(execFile);
+import { createHash, randomUUID } from "node:crypto";
+import { statSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 // Local, trusted two-second MPEG-TS fixtures only. Never return decoder logs.
-export async function probe(path) {
+function decode(input) {
   try {
-    const { stdout, stderr } = await run(
+    const { stdout, stderr, status } = spawnSync(
       "ffmpeg",
       [
         "-nostdin",
@@ -16,11 +16,11 @@ export async function probe(path) {
         "-threads",
         "1",
         "-protocol_whitelist",
-        "file",
+        "pipe",
         "-f",
         "mpegts",
         "-i",
-        path,
+        "pipe:0",
         "-map",
         "0:v:0",
         "-map",
@@ -37,8 +37,15 @@ export async function probe(path) {
         "null",
         "-",
       ],
-      { timeout: 5000, maxBuffer: 131072 },
+      {
+        input,
+        encoding: "utf8",
+        killSignal: "SIGKILL",
+        timeout: 5000,
+        maxBuffer: 131072,
+      },
     );
+    if (status !== 0) return ["decode"];
     const faults = [];
     const frames = Number([...stdout.matchAll(/^frame=(\d+)$/gm)].at(-1)?.[1]);
     const samples = [...stderr.matchAll(/nb_samples:(\d+)/g)].reduce(
@@ -53,5 +60,40 @@ export async function probe(path) {
     return faults;
   } catch {
     return ["decode"];
+  }
+}
+
+function sample(path) {
+  const stat = statSync(path);
+  if (!stat.isFile() || stat.size > 16 * 1024 * 1024)
+    throw Error("Invalid sample");
+  return readFileSync(path);
+}
+export async function probe(path) {
+  try {
+    return decode(sample(path));
+  } catch {
+    return ["decode"];
+  }
+}
+if (import.meta.main) {
+  try {
+    const [track, path] = process.argv.slice(2);
+    if (!["r1a", "r2b"].includes(track) || process.argv.length !== 4)
+      throw Error("Invalid configuration");
+    const bytes = sample(path);
+    const faults = decode(bytes);
+    console.log(
+      JSON.stringify({
+        track,
+        id: randomUUID(),
+        at: new Date().toISOString(),
+        digest: createHash("sha256").update(bytes).digest("hex"),
+        faults,
+      }),
+    );
+  } catch {
+    console.error("Probe unavailable");
+    process.exitCode = 1;
   }
 }

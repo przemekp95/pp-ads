@@ -7,6 +7,7 @@ import {
   Controller,
   Get,
   Header,
+  Headers,
   NotFoundException,
   Param,
   Post,
@@ -24,6 +25,7 @@ import {
   signTimeline,
   verifyTimeline,
 } from "./hls.js";
+import { resumes, browserId } from "./ssai-resume.js";
 import { boundedBody, callAds } from "./ads-client.js";
 
 async function release(signed: Signed) {
@@ -86,10 +88,19 @@ export class SessionController {
     if (!verifyTimeline(input)) throw new BadRequestException();
     return { valid: true };
   }
+  @Post("api/v1/stream/restore")
+  restore(@Body() input: unknown, @Headers("cookie") cookie?: string) {
+    requireSsai();
+    const result = resumes.take(input, browserId(cookie));
+    if (!result) throw new NotFoundException();
+    return result;
+  }
   @Post("api/v1/stream/hls")
   async assemble(
     @Body() input: unknown,
     @Res({ passthrough: true }) response?: Response,
+    @Headers("x-pp-resume") resume?: string,
+    @Headers("cookie") cookie?: string,
   ) {
     if (
       !input ||
@@ -166,7 +177,20 @@ export class SessionController {
         if (signed) delivered.push(signed);
         holds.delete(b.position);
       }
-      return { ...timeline, signature };
+      const resultSigned = { ...timeline, signature };
+      if (response && resume === "1") {
+        const browser = browserId(cookie) ?? randomUUID();
+        const nonce = resumes.save(resultSigned, browser);
+        if (nonce) {
+          response.cookie("pp_ssai", browser, {
+            httpOnly: true,
+            sameSite: "strict",
+            path: "/api/v1/stream",
+          });
+          response.setHeader("x-pp-resume", nonce);
+        }
+      }
+      return resultSigned;
     } finally {
       await Promise.all([...holds.values()].map(release));
     }

@@ -1,3 +1,8 @@
+import {
+  evidenceFields,
+  verifiedReview,
+  type ReviewRow,
+} from "./period-review.js";
 import { createHash, createHmac } from "node:crypto";
 import {
   BadRequestException,
@@ -109,7 +114,8 @@ export async function readDaily(
     complete: "completions",
     error: "errors",
   });
-  const { rows } = await c.execute<Totals>(
+  type AuditRow = Totals & ReviewRow;
+  const { rows, resultSet } = await c.execute<AuditRow>(
     `with target as (
  select c.id,r.budget-nvl(b.debit_micros,0) available,nvl(d.spent_micros,0) daily_total,
  case when nvl(b.mismatches,0)=0 and nvl(b.spent_micros,0)=nvl(b.debit_micros,0)
@@ -128,7 +134,7 @@ export async function readDaily(
  count(case when verdict='review' then 1 end) reviews,
  ${counts.map(([event, key]) => `count(case when verdict='accepted' and event_type='${event}' then 1 end) ${key}`).join(",")}
  from ad_playback_event e join holds h on h.occurrence=e.occurrence group by e.occurrence
- )
+ ), totals as (
  select nvl(e.play_mode,'unknown') "playback",
  count(case when json_value(a.outcome,'$.campaign')=t.id then 1 end) "fills",
  count(h.occurrence) "holds",count(case when h.state='spent' then 1 end) "charges",
@@ -146,9 +152,42 @@ export async function readDaily(
  left join ad_choice a on a.occurrence=h.occurrence
  left join ad_settlement s on s.occurrence=h.occurrence
  left join events e on e.occurrence=h.occurrence
- group by nvl(e.play_mode,'unknown') order by 1`,
+ group by nvl(e.play_mode,'unknown')
+ ), exclusions as (
+ select nvl(m.play_mode,'unknown') bucket,${evidenceFields}
+ from ad_review_exclusion x join ad_playback_event e on e.event_id=x.event_id
+ join events m on m.occurrence=e.occurrence where e.verdict='review'
+ )
+ select t.*,r.* from totals t left join exclusions r on r.bucket=t."playback" order by t."playback"`,
     { campaign, tenant, dayKey: day },
-    { outFormat: db.OUT_FORMAT_OBJECT },
+    { outFormat: db.OUT_FORMAT_OBJECT, resultSet: true },
   );
-  return dailyExport(campaign, day, rows ?? []);
+  // Only exclusions fan out, after money has already been aggregated. Never
+  // count an unsigned or modified decision. Public CSV retains its columns.
+  const buckets = new Map<string, Totals>();
+  function consume(row: AuditRow) {
+    const total = buckets.get(row.playback) ?? { ...row };
+    buckets.set(row.playback, total);
+    if (
+      row.eventId &&
+      verifiedReview(
+        { ...row, campaign, tenant, day },
+        row.reason ?? "",
+        row.proof ?? "",
+      )
+    )
+      total.reviews--;
+  }
+  if (resultSet) {
+    try {
+      for (;;) {
+        const batch = await resultSet.getRows(100);
+        if (!batch.length) break;
+        for (const row of batch) consume(row);
+      }
+    } finally {
+      await resultSet.close();
+    }
+  } else for (const row of rows ?? []) consume(row);
+  return dailyExport(campaign, day, [...buckets.values()]);
 }

@@ -12,6 +12,9 @@ import { VodEdge } from "../apps/api/media/vod-edge.ts";
 const tracks = process.argv.includes("--tracks")
   ? await import("./vod-tracks.mjs")
   : null;
+const rotation = process.argv.includes("--rotation")
+  ? await import("./vod-rotation.mjs")
+  : null;
 const binary = resolve(process.env.SHAKA_PACKAGER ?? "");
 assert.equal(
   createHash("sha256")
@@ -27,6 +30,12 @@ async function fixture() {
   try {
     const { encryptAbr, readEncrypted, readKey } =
       await import("../apps/api/media/abr-key.ts");
+    if (rotation)
+      return await rotation.makeRotation(dir, {
+        encryptAbr,
+        readEncrypted,
+        readKey,
+      });
     if (tracks) await tracks.encodeSource(dir);
     else
       execFileSync("ffmpeg", [
@@ -102,7 +111,7 @@ async function verify(browser, edge) {
   const script = result[0].output[0].code;
   let progress = { revision: 0, positionMs: null };
   const unexpected = [];
-  async function open(outage) {
+  async function open(outage, revoke = false) {
     const page = await browser.newPage({ serviceWorkers: "block" });
     const stats = { licenses: 0, closed: 0 };
     let session;
@@ -138,6 +147,8 @@ async function verify(browser, edge) {
             json: { items: [{ title: "synthetic", name: "Orbita" }] },
           });
         if (pathname === "/api/v1/vod/start") {
+          if (rotation)
+            assert.ok(!session, "rotation must stay in one VOD session");
           session = await edge.start(req.postDataJSON().title);
           return route.fulfill({ json: { id: session.id } });
         }
@@ -151,6 +162,16 @@ async function verify(browser, edge) {
           }
           if (file === "license") {
             stats.licenses++;
+            if (rotation)
+              return rotation.license(
+                page,
+                edge,
+                id,
+                token,
+                req.postDataJSON().kids,
+                route,
+                revoke,
+              );
             if (outage) {
               await new Promise((resolve) => setTimeout(resolve, 500));
               return route.fulfill({ status: 503 });
@@ -180,7 +201,8 @@ async function verify(browser, edge) {
         const video = document.querySelector("video");
         if (!video) return;
         observer.disconnect();
-        function count() {
+        function count(_, metadata) {
+          window.lastTime = metadata.mediaTime;
           window.presented++;
           video.requestVideoFrameCallback(count);
         }
@@ -191,6 +213,11 @@ async function verify(browser, edge) {
     await page.addScriptTag({ content: script });
     await page.getByRole("button", { name: "Orbita" }).click();
     return { page, stats };
+  }
+  if (rotation) {
+    await rotation.verify(open);
+    assert.deepEqual(unexpected, []);
+    return;
   }
   if (tracks) {
     const { page, stats } = await open(false);

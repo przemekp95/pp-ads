@@ -10,8 +10,12 @@ import {
 
 test("pending registration needs address, representation, billing, industry, tax and required terms", () => {
   const d = new CompanyDirectory();
-  const owner = d.register("alpha", "founder");
-  const operator = d.staff("alpha", "pp", "operator", true);
+  const { owner, enroll, mailbox } = CompanyDirectory.registrationFixture(
+    "alpha",
+    d,
+    "founder",
+  );
+  const operator = enroll("pp", "operator").login();
   assert.equal(d.ready("missing"), false);
   assert.throws(() => d.register("alpha", "impostor"));
   assert.throws(() => d.authorize(owner, "campaign"));
@@ -27,7 +31,7 @@ test("pending registration needs address, representation, billing, industry, tax
     d.approve(operator, check, true);
     assert.equal(d.ready("alpha"), false);
   }
-  d.confirmAddress(owner);
+  d.confirmAddress(owner, mailbox.take().code);
   assert.ok(d.ready("alpha"));
   for (const check of [
     "representative",
@@ -81,8 +85,10 @@ test("membership derives tenant and role, including each MFA protected PP actor"
     }
   }
   for (const role of ["moderator", "refund", "operator"] as const) {
-    for (const mfa of [false, "true" as unknown as boolean])
-      assert.throws(() => d.staff(f.tenant, "guest", role, mfa));
+    for (const mfa of [false, true, "true"])
+      assert.throws(() =>
+        Reflect.apply(f.staff[role].auth.finish, undefined, [mfa]),
+      );
   }
   assert.throws(() => d.authorize(f.owner, "constructor" as Action));
   assert.throws(() =>
@@ -228,24 +234,24 @@ test("C1 trusted fixture cannot restore withdrawn PP roles or reuse another tena
   ] as const) {
     const user = d.authorize(a[role], action).user;
     assert.throws(() => a.signIn(role));
-    assert.throws(() => a.signIn(role, "true" as unknown as boolean));
-    const active = a.signIn(role, true);
+    assert.throws(() => Reflect.apply(a.signIn, a, [role, "true"]));
+    const active = a.staff[role].login();
     assert.equal(d.authorize(active, action).tenant, a.tenant);
     d.logout(a[role]);
     assert.throws(() => d.authorize(a[role], action));
     assert.throws(() => d.remove(a.owner, user));
     a.revokeStaff(role);
     assert.throws(() => d.authorize(active, action));
-    assert.throws(() => a.signIn(role, true));
+    assert.throws(() => a.staff[role].login());
     assert.equal(d.authorize(b[role], action).tenant, b.tenant);
-    const next = d.staff(a.tenant, user, role, true);
+    const next = a.enroll(user, role).login();
     assert.throws(() => a.revokeStaff(role));
-    assert.throws(() => a.signIn(role, true));
+    assert.throws(() => a.staff[role].login());
     assert.throws(() => d.authorize(active, action));
     assert.equal(d.authorize(next, action).role, role);
   }
   assert.throws(() => a.revokeStaff("owner" as "operator"));
-  assert.throws(() => a.signIn("constructor" as Role, true));
+  assert.throws(() => a.signIn("constructor" as Role));
   assert.equal(
     d.audit(a.owner).filter((r) => r.action === "revokeStaff" && r.allowed)
       .length,
@@ -290,8 +296,12 @@ test("C1 invitation and refusal history contains only its own ordered operations
 test("every missing company prerequisite independently prevents a quote and blocks acceptance", async () => {
   const { Quotes } = await import("../apps/api/c1/quotes.js");
   const d = new CompanyDirectory();
-  const owner = d.register("alpha", "founder");
-  const operator = d.staff("alpha", "pp", "operator", true);
+  const { owner, enroll, mailbox } = CompanyDirectory.registrationFixture(
+    "alpha",
+    d,
+    "founder",
+  );
+  const operator = enroll("pp", "operator").login();
   const quotes = new Quotes(d, () => Date.UTC(2026, 0), 2300);
   const issue = () =>
     quotes.quote(owner, {
@@ -305,7 +315,7 @@ test("every missing company prerequisite independently prevents a quote and bloc
   for (const check of checks) d.approve(operator, check, true);
   d.acceptTerms(owner, "local-v1");
   assert.throws(issue, /Access denied/);
-  d.confirmAddress(owner);
+  d.confirmAddress(owner, mailbox.take().code);
   const offer = issue();
   const accept = () =>
     quotes.accept(owner, {
@@ -324,4 +334,106 @@ test("every missing company prerequisite independently prevents a quote and bloc
   assert.throws(accept, /Access denied/);
   d.acceptTerms(owner, "local-v2");
   assert.equal(issue().tenant, "alpha");
+});
+
+test("no boolean staff login or reauthentication bypass", () => {
+  const a = companyFixture();
+  const d = a.directory;
+  assert.throws(() =>
+    Reflect.apply(Reflect.get(d, "staff"), d, [
+      a.tenant,
+      "guest",
+      "operator",
+      true,
+    ]),
+  );
+  for (const role of ["moderator", "refund", "operator"] as const) {
+    assert.throws(() => Reflect.apply(a.signIn, a, [role, true]));
+  }
+});
+
+test("staff sessions require both factors, a single fresh challenge and the original live membership", () => {
+  let now = 1000;
+  const d = new CompanyDirectory(() => now);
+  const { owner, enroll } = CompanyDirectory.registrationFixture("alpha", d);
+  const a = enroll("alice", "operator"),
+    b = enroll("bob", "refund");
+  const { begin, finish } = a.auth;
+  assert.throws(() => CompanyDirectory.registrationFixture("alpha", d));
+  assert.throws(() => begin(b.password()));
+  assert.throws(() => finish(a.sign("no challenge")));
+  const old = begin(a.password());
+  const newer = begin(a.password());
+  assert.throws(() => finish(a.sign(old)));
+  assert.throws(() => finish(a.sign(newer)));
+  const foreign = begin(a.password());
+  assert.throws(() => finish(b.sign(foreign)));
+  assert.throws(() => finish(a.sign(foreign)));
+  const expired = begin(a.password());
+  now += 60000;
+  assert.throws(() => finish(a.sign(expired)));
+  const current = begin(a.password());
+  const signed = a.sign(current);
+  const active = finish(signed);
+  assert.equal(d.authorize(active, "operator").user, "alice");
+  assert.throws(() => finish(signed));
+  const last = begin(a.password());
+  a.revoke();
+  assert.throws(() => finish(a.sign(last)));
+  assert.throws(() => begin(a.password()));
+  assert.throws(() => d.authorize(active, "operator"));
+  const audit = d.audit(owner);
+  assert.ok(audit.some((r) => r.action === "staffChallenge" && !r.allowed));
+  assert.ok(audit.some((r) => r.action === "staffVerify" && !r.allowed));
+  assert.equal(
+    audit.filter((r) => r.action === "staffVerify" && r.allowed).length,
+    1,
+  );
+  for (const secret of [a.password(), current, signed])
+    assert.ok(!JSON.stringify(audit).includes(secret));
+});
+
+test("failed first factor cancels pending login and another tenant's device cannot sign in", () => {
+  const a = companyFixture();
+  const b = companyFixture("beta", a.directory);
+  const { auth, sign, password } = a.staff.moderator;
+  const foreign = b.staff.moderator;
+  const prior = auth.begin(password());
+  assert.throws(() => auth.begin(foreign.password()));
+  assert.throws(() => auth.finish(sign(prior)));
+  const next = auth.begin(password());
+  assert.throws(() => auth.finish(foreign.sign(next)));
+});
+
+test("owner session alone cannot confirm the address", () => {
+  const d = new CompanyDirectory();
+  const { owner } = CompanyDirectory.registrationFixture("alpha", d);
+  assert.throws(() => Reflect.apply(d.confirmAddress, d, [owner]));
+});
+test("isolated address challenge expires and binds one use to the original company and owner", () => {
+  let now = 1000;
+  const d = new CompanyDirectory(() => now);
+  const a = CompanyDirectory.registrationFixture("alpha", d);
+  const b = CompanyDirectory.registrationFixture("beta", d);
+  const first = a.mailbox.take();
+  assert.equal(first.to, "owner@alpha.invalid");
+  assert.throws(() => a.mailbox.take());
+  assert.throws(() => d.confirmAddress(b.owner, first.code));
+  d.requestAddress(a.owner);
+  assert.throws(() => d.confirmAddress(a.owner, first.code));
+  const second = a.mailbox.take();
+  now += 600000;
+  assert.throws(() => d.confirmAddress(a.owner, second.code));
+  d.requestAddress(a.owner);
+  const last = a.mailbox.take();
+  d.confirmAddress(a.owner, last.code);
+  assert.throws(() => d.confirmAddress(a.owner, last.code));
+  assert.throws(() => d.requestAddress(a.owner));
+  const claims = d.audit(a.owner).filter((r) => r.action === "confirmAddress");
+  assert.deepEqual(
+    claims.map((r) => r.allowed),
+    [false, false, true, false],
+  );
+  for (const { code } of [first, second, last])
+    assert.ok(!JSON.stringify(claims).includes(code));
 });

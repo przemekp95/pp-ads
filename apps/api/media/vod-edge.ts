@@ -32,6 +32,7 @@ export class VodEdge {
     private readonly read: (digest: string, file: string) => Promise<Buffer>,
     private readonly key: (
       digest: string,
+      requestedKid: string,
     ) => Promise<{ kid: string; key: string }>,
     private readonly now = Date.now,
   ) {}
@@ -133,14 +134,19 @@ export class VodEdge {
   }
   async license(id: string, token: string, kids: unknown) {
     const { digest } = await this.check(id, token);
-    const { kid, key } = await this.key(digest);
+    requireAccess(Array.isArray(kids) && kids.length === 1);
+    // Canonical base64url for a single 16-byte Clear Key identifier.
+    const requested = kids[0];
+    requireAccess(
+      typeof requested === "string" &&
+        /^[A-Za-z0-9_-]{21}[AQgw]$/.test(requested),
+    );
+    const { kid, key } = await this.key(digest, requested);
     const encoded = Buffer.from(kid, "hex").toString("base64url");
     requireAccess(
       /^[a-f0-9]{32}$/.test(kid) &&
         /^[a-f0-9]{32}$/.test(key) &&
-        Array.isArray(kids) &&
-        kids.length === 1 &&
-        kids[0] === encoded,
+        requested === encoded,
     );
     await this.check(id, token);
     return {

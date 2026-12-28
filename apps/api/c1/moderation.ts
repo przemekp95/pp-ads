@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { CompanyDirectory, Session, Principal } from "./company.js";
 import type { Quotes, Scope } from "./quotes.js";
 
@@ -45,7 +46,8 @@ type Entry = {
   id: string;
   version: number;
   house: boolean;
-  action: "submit" | "house" | "approve" | "reject" | "fill" | "deny";
+  action:
+    "submit" | "house" | "approve" | "reject" | "fill" | "deny" | "firstFrame";
   reason: string;
   creative?: Creative;
   limit?: number;
@@ -85,9 +87,9 @@ function matches(a: Scope, b: Scope) {
     a.targeting === b.targeting
   );
 }
-function eligible(c: Creative) {
+function eligible(c: Creative, spot: string) {
   return (
-    Object.entries(approvedAsset).every(
+    Object.entries({ ...approvedAsset, spot }).every(
       ([k, v]) => c[k as keyof typeof approvedAsset] === v,
     ) &&
     ["https://pp.example/", "https://pp.example/stream"].includes(c.url) &&
@@ -101,7 +103,22 @@ export class Moderation {
   constructor(
     private readonly directory: CompanyDirectory,
     private readonly quotes: Pick<Quotes, "consume">,
+    private readonly files: { read(session: Session, id: string): Uint8Array },
+    private readonly spot = approvedAsset.spot,
   ) {}
+  #media(session: Session, id: string) {
+    try {
+      const bytes = Buffer.from(this.files.read(session, id));
+      if (
+        bytes.length &&
+        createHash("sha256").update(bytes).digest("hex") === this.spot
+      )
+        return new Blob([bytes], { type: "video/webm" });
+    } catch {
+      // Unavailable storage and denied reads both mean no fill.
+    }
+    return undefined;
+  }
   #find(actor: Principal, id: string, version?: number) {
     check(identifier(id));
     const row = this.#campaigns.get(JSON.stringify([actor.tenant, id]));
@@ -192,7 +209,9 @@ export class Moderation {
         (approve || reason.trim()),
     );
     if (approve)
-      check(eligible(row.creative) && this.directory.ready(actor.tenant));
+      check(
+        eligible(row.creative, this.spot) && this.directory.ready(actor.tenant),
+      );
     row.state = approve ? "approved" : "rejected";
     this.#log(actor, row, approve ? "approve" : "reject", reason.trim());
   }
@@ -221,12 +240,13 @@ export class Moderation {
     const approved =
       row.version === version &&
       row.state === "approved" &&
-      eligible(row.creative) &&
+      eligible(row.creative, this.spot) &&
       value.context === row.creative.context &&
       matches(row.creative.scope, scope) &&
       this.directory.ready(actor.tenant);
+    const media = approved ? this.#media(session, id) : undefined;
     const fill =
-      approved &&
+      media !== undefined &&
       (row.limit !== undefined
         ? orderId === undefined && row.impressions < row.limit
         : orderId !== undefined &&
@@ -236,10 +256,30 @@ export class Moderation {
       actor,
       row,
       fill ? "fill" : "deny",
-      fill ? "eligible" : approved ? "coverage" : "approval, context or scope",
+      fill
+        ? "eligible"
+        : !approved
+          ? "approval, context or scope"
+          : !media
+            ? "asset"
+            : "coverage",
       { requestId, orderId },
     );
-    return { fill, house };
+    if (!fill || !media) return { fill: false, house };
+    // Local trusted player adapter only. A reserved decision is not playback evidence.
+    let recorded = false;
+    const firstFrame = () => {
+      if (recorded || !house) return false;
+      const current = this.directory.authorize(session, "campaign");
+      check(
+        this.#find(current, id, version) === row &&
+          this.directory.ready(actor.tenant),
+      );
+      recorded = true;
+      this.#log(current, row, "firstFrame", "house playback", { requestId });
+      return true;
+    };
+    return { fill, house, media, firstFrame };
   }
   report(session: Session, id: string) {
     const actor = this.directory.authorize(session, "read");

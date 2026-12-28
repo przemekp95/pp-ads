@@ -10,13 +10,28 @@
 W katalogu projektu z Node 24.22.3 i FFmpeg z libx264 wykonaj poniższe polecenia. Używaj tylko własnych syntetycznych plików z tej próby.
 
 ```sh
-node --test infra/observability/quality.test.mjs
+node --test infra/observability/quality*.test.mjs
 node infra/observability/quality-proof.mjs
 ```
 
 Skrypt podaje prywatny katalog w `.local`. Otwórz `dashboard.html`. Wyszukaj w `report.json` wartość `trace` z wybranego okna. `origin` wskazuje pierwsze okno alarmu. Zdarzenie `firing` otwiera alarm, a `resolved` wiąże go z oknem poprawy. W `inputs` znajdziesz nazwy próbek obu torów. Na przykład r1a i black odpowiadają plikowi `r1a-black.ts`. Weryfikuj SHA-256 z `files`. Wymagaj zakończenia kodem 0, komunikatu PASS oraz `complete: true`.
 
 Opcjonalny argument skryptu to ścieżka do kompletnego raportu z [lokalnego odtworzenia DVR](../replay.md). Z tej próby odczytywane są jedynie czas startu próbek live oraz buforowanie. Oddzielny wynik powiązano z raportem źródłowym przez SHA-256. Dane wejściowe dekoderów i pełne dane przeglądarki nie trafiają do dziennika.
+
+## Niezależne odczyty
+
+Każdy proces dostaje własny lokalny plik MPEG-TS do 16 MiB. Można uruchomić tylko jeden tor. Ścieżki pozostają lokalne. Zapisuj stdout osobno, poza katalogiem dowodu. Poniższe polecenia wykonaj z ustawionym `DIR` równym ścieżce wypisanej przez próbę.
+
+```sh
+node infra/observability/quality-probe.mjs r1a "$DIR/r1a-black.ts"
+node infra/observability/quality-probe.mjs r2b "$DIR/r2b-ok.ts"
+node infra/observability/quality-audit.mjs "$DIR" "$SHA256_RAPORTU"
+PP_QUALITY_EVIDENCE="$DIR" node --test infra/observability/quality*.test.mjs
+```
+
+Oczekuj odpowiednio `["black"]` i `[]` w polu `faults`. Kod 0 oznacza gotowy pomiar, także przy błędzie dekodowania. Kod 1 i pusty stdout oznaczają brak odczytu. Sprawdź dostęp do pliku i proces sondy. W próbie zbiorczej UUID odczytu z `r1a.ndjson` lub `r2b.ndjson` łączy się z `readings` okna. Brak wejścia daje `null`. W syntetycznych próbach pozamedialnych używamy identyfikatorów pomiaru bazowego. Pole `inputs.scenario` wskazuje wymuszoną zmianę. Audyt offline odtwarza reguły dla każdego okna z ustalonej macierzy prób i zarejestrowanych odczytów. Odrzuca brak wejść, odczytów lub spodziewanych wartości oraz zmianę nazwy alarmu nawet w obu zdarzeniach pary. Tylko kontrolowana awaria telemetrii ma nieobecne `values`.
+
+Do `SHA256_RAPORTU` wpisz sumę podaną przy PASS, zapisaną osobno. Kontrola sprawdza raport, panel, próbki, odczyty, niepowtarzalność identyfikatorów i zgodność par alarmów. Suma bez zaufanego wzorca nie poświadcza autorstwa. Test na kopii odwraca kolejność odczytów i sprawdza odrzucenie także po przeliczeniu ich sumy.
 
 ## Pierwsze działania
 
@@ -38,9 +53,9 @@ Percentyle wyliczamy z udanych pomiarów metodą najbliższej rangi. `null` sygn
 
 ## Dowód i granice
 
-Baza 7ba6c2a33ef00c478449bec528c87ccfbfa9e0b4 z poprawkami R.1, Linux, Node 24.22.3, FFmpeg 8.0.1. Katalog `.local/quality-g294cd`. Raport SHA-256 `934c87383d88b9a49c4c69f3644bead219ba67c382843aee190f711d9294db5e`, panel SHA-256 `be0fa8bec3e802e3ac7eb4c44d7cc405781a0fc01b0e250d2597d57e044c2487`. W obu plikach kontrola tekstowa wykazała zero adresów HTTP, pełnych IPv4 oraz wzorców tokenów i podpisów. Surowe komunikaty FFmpeg nie są kopiowane. Identyfikatory śladów są lokalne.
+Baza f3b8123bf34f4f609602586fd0c90d24d2e2a0a5 z lokalnymi poprawkami R.1 (sumy kodu w polu `modules`), Linux, Node 24.22.3, FFmpeg 8.0.1. Katalog `.local/quality-62PQVj`. Raport SHA-256 `8b96ca602e35e713af64258309ce55c245d8c3c931a7f37bd017a828f76dae63`, panel SHA-256 `044a6802ceafa7b6c2d455d44ec3de1ef5de2df7c01a33780045fed596418a24`. W obu plikach i obu dziennikach NDJSON kontrola tekstowa wykazała zero adresów HTTP, pełnych IPv4 oraz wzorców tokenów i podpisów. Surowe komunikaty FFmpeg nie są kopiowane. Identyfikatory śladów są lokalne.
 
-- 151 okien, 81 otwarć i 81 powrotów do normy. W 37 parach odczytów działają dwa osobne procesy FFmpeg na jednym hoście. Każdą z sześciu usterek medialnych wymuszono kolejno na r1a, r2b i obu torach. Po każdej ponownie zdekodowano oba poprawne pliki.
+- 157 okien, 85 otwarć i 85 powrotów do normy. W 43 parach wywołań osobnych procesów Node na jednym hoście uzyskano po 41 odczytów FFmpeg na tor i po dwa braki wejścia. Każdą z sześciu usterek medialnych oraz brak wejścia wymuszono kolejno na r1a, r2b i obu torach. Po każdej ponownie zdekodowano oba poprawne pliki.
 - Pozostałe 19 scenariuszy wykonano trzykrotnie na syntetycznych metrykach i sygnale SCTE-35. W tych oknach bazowa próbka dekoderów jest ponownie wykorzystywana. Osobny raport Chromium z B2 dał pięć poprawnych startów live z P95 178,4 ms i 0 ms buforowania w 78 s.
 - Test potwierdza lokalne reguły i statyczny panel. Sondy współdzielą host i nie obserwują dwóch niezależnych sieci. Nie sprawdzono przekazania alarmu na dyżur, ciągłej telemetrii z odtwarzaczy, miesięcznego SLO ani pełnego łańcucha awarii R.5. Zmiana pola źródła nie mierzy czasu przełączenia. Symulowane wskaźniki księgi i praw nie stanowią dowodu rozliczeń. Osobny rzeczywisty scrape usług opisuje D15.
 

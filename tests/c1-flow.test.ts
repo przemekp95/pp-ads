@@ -16,7 +16,10 @@ test("C1 pilot separates identical asset IDs and gates each covered decision", (
     b = companyFixture("beta", a.directory);
   const files = new CompanyResources(a.directory, root);
   const q = new Quotes(a.directory, () => Date.UTC(2026, 0), 2300);
-  const gate = new Moderation(a.directory, q);
+  const sample = Buffer.from("synthetic unit test spot");
+  const pin = createHash("sha256").update(sample).digest("hex");
+  const real = process.env.C1_VERIFY_SPOT === "1";
+  const gate = new Moderation(a.directory, q, files, real ? undefined : pin);
   const scope = {
     placement: "pre-roll",
     format: "video",
@@ -30,10 +33,13 @@ test("C1 pilot separates identical asset IDs and gates each covered decision", (
     createHash("sha256").update(files.read(actor, id)).digest("hex");
   assert.throws(() => digest(a.campaign));
   assert.notEqual(digest(b.campaign), creative.spot);
-  if (process.env.C1_VERIFY_SPOT === "1") {
+  if (real) {
     files.put(a.campaign, id, readFileSync(".local/media/spot.webm"));
     assert.equal(digest(a.campaign), creative.spot);
     t.diagnostic("asset SHA-256 verified");
+  } else {
+    creative.spot = pin;
+    files.put(a.campaign, id, sample);
   }
   const version = gate.submit(a.campaign, creative);
   const offer = q.quote(a.campaign, { ...scope, net: 10000 });

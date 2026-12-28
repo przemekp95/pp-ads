@@ -60,3 +60,26 @@ Lokalny przebieg `npm run oracle` dla tego samego użytkownika i firmy na syntet
 4. Sortowanie listy po unikalnym numerze utworzenia i historii po wersji jest deterministyczne. Żądanie 51 wierszy zwróciło 400. Rozmiar odpowiedzi zależy od długości pól.
 5. Przy Accept-Encoding identity i gzip serwer zwrócił identyczne treści bez kompresji. Lista miała 846 B i odpowiednio 2,68 oraz 2,36 ms. Historia miała 841 B i 2,60 oraz 8,90 ms. Różnica czasu nie wynika z kompresji.
 6. Odpowiedzi zawierały Cache-Control no-store. Kontrola roli i sesji korzysta z Oracle przy każdym żądaniu. Po zatwierdzeniu wycofania członkostwa następny odczyt dał 401.
+
+## C1 • sesja pracownika po wylogowaniu i odebraniu członkostwa
+
+Próba lokalna [#47](https://github.com/przemekp95/pp-ads/issues/47), [#48](https://github.com/przemekp95/pp-ads/issues/48) i [#82](https://github.com/przemekp95/pp-ads/issues/82) używa modułu `infra/federation/company-oidc.mjs`, istniejącego mechanizmu jednorazowego powrotu z `sessions.mjs`, katalogu `CompanyDirectory` i magazynu `CompanyResources`. Z katalogu głównego po instalacji zależności wykonaj osobno poniższe polecenie. Plik MJS nie wchodzi do domyślnego wzorca testów TypeScript.
+
+```sh
+node --import tsx --test tests/federation-oidc.mjs tests/federation.test.ts infra/federation/panel.test.mjs tests/c1-resources.test.ts
+```
+
+Po stronie testowego serwera każda instancja adaptera otrzymuje jedną sesję pracownika z zaakceptowanego zaproszenia i przypięty publiczny klucz testowy. Klucz prywatny powstaje w pamięci na czas testu. Weryfikacja obejmuje podpis RS256, stałego wystawcę z domeny zastrzeżonej `.invalid`, jednego odbiorcę, opcjonalne `azp`, czas ważności do 60 s, nonce, podmiot oraz firmę. Stan logowania, ciasteczko inicjatora i kod powrotny są rozdzielone. Rozpoczęcie kolejnej próby zastępuje niezakończoną. Parametry i uchwyty są przekazywane w procesie bez serwera HTTP.
+
+| Rola z katalogu             | Odczyt, raport i link | Zapis i kolejka | Eksport CSV    |
+| --------------------------- | --------------------- | --------------- | -------------- |
+| kampanie                    | tak                   | tak             | nie            |
+| finanse                     | tak                   | nie             | tak            |
+| odczyt                      | tak                   | nie             | nie            |
+| właściciel lub pracownik PP | poza adapterem        | poza adapterem  | poza adapterem |
+
+Katalog i magazyn wymagają aktywnej sesji i gotowej firmy przy dostępie do obiektów. Grupy w tokenie nie nadają uprawnień. Adapter sprawdza aktualne członkostwo po weryfikacji podpisu, przy odbiorze sesji i przed dostępem do obiektów, także z pamięci podręcznej. Tylko aktywny uchwyt może wylogować pracownika. Link działa wyłącznie z uchwytem, który go utworzył, również gdy kolejny uchwyt należy do tej samej osoby. Wylogowanie unieważnia sesję pracownika, wszystkie jej uchwyty i oczekujący powrót. Usunięcie członka blokuje starą sesję również po ponownym zaproszeniu do tej samej roli.
+
+Na Linuksie z Node 24.22.3, baza `f3b8123bf34f4f609602586fd0c90d24d2e2a0a5` z lokalnymi zmianami C1 i federacji, zaliczono 17 testów. Sześć prób adaptera sprawdziły m.in. dwóch pracowników o identycznym identyfikatorze w różnych firmach, odczyt po wylogowaniu, zmianę członkostwa podczas weryfikacji i przed odbiorem, odrzucenie starego tokenu, konkurencyjny powrót, wygaśnięcie oraz brak zapisu przez czytelnika. Po wygaśnięciu pierwszego uchwytu jego próba wylogowania nie zakłóciła nowszego dostępu. W obu kierunkach sprawdzono izolację plików, cache, kolejek, raportów, eksportów i linków. Po usunięciu producenta i ponownym zaproszeniu odrzucono oczekujące zadanie i stary link.
+
+Próba obejmuje wyłącznie lokalny adapter C1 i syntetyczne tożsamości. Nie zmienia domyślnej walidacji Bearer w PP Ads. Nadal obowiązuje opisane wyżej okno ważności tokenu po zmianie w Keycloak. Poza zakresem są zdarzenia wylogowania od dostawcy, przepływ HTTP i PKCE, współdzielony stan wielu instancji, integracja z Oracle, ocena prawna i formalny odbiór IAM.

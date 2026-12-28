@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { OrderStore } from "./order-store.js";
 import type { CompanyDirectory, Session } from "./company.js";
 
 const base = {
@@ -64,11 +65,18 @@ function scopeOf({ placement, format, period, targeting }: Scope): Scope {
   );
   return { placement, format, period, targeting };
 }
-function index(tenant: string, s: Scope) {
+export function priceKey(tenant: string, s: Scope) {
   return JSON.stringify([tenant, s.placement, s.format, s.period, s.targeting]);
 }
 const token = (key: string) =>
   typeof key === "string" && /^[a-zA-Z0-9._:-]{1,128}$/.test(key);
+
+// Only accept() can issue a write for the exact snapshot and request key.
+const pending = new WeakMap<Order, { store: OrderStore; key: string }>();
+export function authorizedWrite(store: OrderStore, key: string, order: Order) {
+  const approval = pending.get(order);
+  return approval?.store === store && approval.key === key;
+}
 
 // Single-process synthetic pilot. All prices and order amounts are in grosz.
 export class Quotes {
@@ -86,7 +94,9 @@ export class Quotes {
       canCharge(): boolean;
       summary?(id: string): Promise<{ credit: number }>;
     },
+    private readonly store?: OrderStore,
   ) {
+    ensure(!store || store.boundTo(directory));
     ensure(Number.isInteger(taxBps) && taxBps >= 0 && taxBps <= 10000);
   }
   #time() {
@@ -100,7 +110,8 @@ export class Quotes {
   }
   #price(tenant: string, s: Scope) {
     return (
-      this.#rates.get(index(tenant, s)) ?? {
+      this.store?.rate(priceKey(tenant, s)) ??
+      this.#rates.get(priceKey(tenant, s)) ?? {
         version: 1,
         cpm:
           base[s.placement] -
@@ -114,8 +125,9 @@ export class Quotes {
     const { tenant } = this.directory.authorize(session, "operator");
     ensure(exact(input, fields) && Number.isSafeInteger(cpm) && cpm > 0);
     const scope = scopeOf(input);
+    if (this.store) return this.store.reprice(session, scope, cpm);
     const version = this.#price(tenant, scope).version + 1;
-    this.#rates.set(index(tenant, scope), { cpm, version });
+    this.#rates.set(priceKey(tenant, scope), { cpm, version });
     return version;
   }
   quote(session: Session, input: Request): Quote {
@@ -163,10 +175,21 @@ export class Quotes {
     );
     ensure(exact(input, ["quoteId", "version", "key"]));
     const { quoteId, version, key } = input;
+    ensure(token(key) && token(quoteId) && Number.isSafeInteger(version));
+    if (this.store) {
+      const saved = this.store.replay(session, key);
+      if (saved) {
+        ensure(
+          saved.tenant === tenant &&
+            saved.quote.id === quoteId &&
+            saved.quote.version === version,
+        );
+        return saved;
+      }
+    }
     const quote = this.#offers.get(quoteId);
     ensure(
-      token(key) &&
-        quote &&
+      quote &&
         quote.tenant === tenant &&
         quote.format === "video" &&
         quote.version === version,
@@ -198,6 +221,14 @@ export class Quotes {
       acceptedAt,
       endsAt: acceptedAt + periods[quote.period],
     });
+    if (this.store) {
+      pending.set(order, { store: this.store, key });
+      try {
+        this.store.append(session, key, order);
+      } finally {
+        pending.delete(order);
+      }
+    }
     this.#orders.set(order.id, order);
     this.#accepted.add(quoteId);
     this.#replays.set(replayKey, order);
@@ -209,6 +240,7 @@ export class Quotes {
     return order;
   }
   order(session: Session, id: string): Order {
+    if (this.store) return this.store.order(session, id);
     return this.#owned(this.directory.authorize(session, "read").tenant, id);
   }
   payable(session: Session, id: string): Order {
