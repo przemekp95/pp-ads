@@ -60,10 +60,28 @@ function current() {
 function navigate(hash: string) {
   location.assign(destination(profile, hash));
 }
+const labLanguageKey = "pp-lab-language";
+function labLanguage() {
+  try {
+    return enableLab && sessionStorage.getItem(labLanguageKey) === "en"
+      ? "en"
+      : "pl";
+  } catch {
+    return "pl";
+  }
+}
 function App() {
   const [hash, view] = useState(current);
   const lab = hash === "#lab" || hash === "#lab-hls" || hash === "#lab-ima";
-  const [language, setLanguage] = useState<"pl" | "en">("pl");
+  const [language, setLanguage] = useState<"pl" | "en">(labLanguage);
+  function changeLanguage(next: "pl" | "en") {
+    setLanguage(next);
+    try {
+      sessionStorage.setItem(labLanguageKey, next);
+    } catch {
+      // Language switching still works when browser storage is disabled.
+    }
+  }
   const en = lab && language === "en";
   useEffect(() => {
     document.documentElement.lang = en ? "en" : "pl";
@@ -211,7 +229,7 @@ function App() {
           enableLab ? (
             <Lab
               lang={language}
-              change={setLanguage}
+              change={changeLanguage}
               key={hash}
               ima={hash === "#lab-ima"}
               hls={hash === "#lab-hls"}

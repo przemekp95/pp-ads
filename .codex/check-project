@@ -42,6 +42,9 @@ bash -n infra/mediacms/smoke.sh
 bash -n infra/ffplayout/run.sh
 bash -n infra/ffplayout/test.sh
 bash -n scripts/ness.sh
+bash -n scripts/showcase.sh
+node --check tests/demo-ui.mjs
+node --test tests/showcase.test.mjs tests/showcase-monitor.test.mjs tests/demo-campaign.test.mjs tests/presented.test.mjs
 npm --prefix infra/fast ci --ignore-scripts --no-audit --no-fund
 npm --prefix infra/fast audit --audit-level=low
 node --test infra/fast/scte.test.mjs infra/fast/breaks.test.mjs infra/fast/breaks-matrix.test.mjs infra/fast/live-ads.test.mjs infra/fast/archive.test.mjs
