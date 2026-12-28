@@ -1,4 +1,4 @@
-# PP Ads i PP Stream • pokaz techniczny
+# PP Ads i PP Stream • integracja lokalna
 
 ## Start od pustej bazy
 
@@ -13,6 +13,12 @@ bash scripts/ness.sh --show
 ```
 
 Przygotuj pokaz kilka minut wcześniej. Poczekaj na końcowy komunikat Open. Bez flagi --show próba automatycznie kończy procesy i usuwa tylko własny kontener z wolumenem testowym. W trybie pokazu zakończ Ctrl+C. Katalog .local/ness.* zawiera prywatne logi. Nie pokazuj plików środowiska, ruchu z podpisami ani nagłówków autoryzacji.
+
+## Integracja
+
+[Architektura usług](service-architecture.md) · [Uzgodnienie raportów](ness-report.md) · [Ograniczenia obciążenia](ness-load.md)
+
+Stream udostępnia CSAI pod http://127.0.0.1:4322/#lab oraz HLS pod http://127.0.0.1:4322/#lab-hls. Skrypt porównuje panel, REST i Oracle po utracie odpowiedzi i restarcie Ads. Wynik końcowy dla czystej bazy to 12 obciążeń o łącznej wartości 0,24 zł oraz jedno zwolnienie bez opłaty.
 
 ## Nawigacja i uprawnienia
 
@@ -39,7 +45,7 @@ Wybierz EN w PP Ads Lab. Język nawigacji, przycisków, komunikatów i osi zdarz
 
 ## Rozszerzenie lokalne PP TV
 
-Po instalacji zależności wykonaj `npm --prefix infra/fast ci --ignore-scripts` oraz `./.codex/verify`. Port 18921 musi być wolny. Uruchom `PP_FAST=1 bash scripts/ness.sh --show` i poczekaj na komunikat Open. Otwórz [PP TV](http://127.0.0.1:18921/) w dwóch kartach. Kliknij Watch live w obu i porównaj program, EPG oraz przerwę. W PP Stream wybierz MPEG-DASH, a następnie wróć do HLS.. Nagranie 627dba3 dokumentuje wyłącznie bazowe wydanie.
+Po instalacji zależności wykonaj `npm --prefix infra/fast ci --ignore-scripts` oraz `./.codex/verify`. Port 18921 musi być wolny. Uruchom `PP_FAST=1 bash scripts/ness.sh --show` i poczekaj na komunikat Open. Otwórz [PP TV](http://127.0.0.1:18921/) w dwóch kartach. Kliknij Watch live w obu i porównaj program, EPG oraz przerwę. W PP Stream wybierz MPEG-DASH, a następnie wróć do HLS. Nagranie 627dba3 dokumentuje wyłącznie bazowe wydanie.
 
 ## Diagnoza potwierdzeń HLS pod obciążeniem CI
 

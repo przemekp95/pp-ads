@@ -117,6 +117,7 @@ test("VOD rejects release profile changes and license outages without reading an
   const { id, token } = await edge.start("film");
   await assert.rejects(
     edge.license(id, token, [Buffer.alloc(16, 1).toString("base64url")]),
+    { name: "ServiceUnavailableException", message: "VOD_UNAVAILABLE" },
   );
   assert.equal(read, 0);
   for (const rightsId of [

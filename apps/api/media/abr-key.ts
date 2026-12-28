@@ -54,6 +54,7 @@ export async function readEncrypted(digest: string, file: string) {
   const bytes = await readFile(join(directory(digest), file));
   if (file === "manifest.mpd") requireStatic(bytes.toString("utf8"));
   if (file.startsWith("seg-")) requireEncryptionInfo(bytes);
+  await verifyFile(digest, file, bytes);
   return bytes;
 }
 async function verifyFile(digest: string, file: string, bytes: Buffer) {
@@ -63,15 +64,7 @@ async function verifyFile(digest: string, file: string, bytes: Buffer) {
   if (hashes[file] !== createHash("sha256").update(bytes).digest("hex"))
     throw Error("VOD_INTEGRITY");
 }
-export async function checkedEncrypted(digest: string, file: string) {
-  const bytes = await readEncrypted(digest, file);
-  await verifyFile(digest, file, bytes);
-  return bytes;
-}
 export async function readKey(digest: string) {
-  return parseKey(await readFile(join(directory(digest), "key.json")));
-}
-export async function checkedKey(digest: string) {
   const bytes = await readFile(join(directory(digest), "key.json"));
   await verifyFile(digest, "key.json", bytes);
   return parseKey(bytes);
