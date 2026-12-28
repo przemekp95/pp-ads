@@ -1,4 +1,4 @@
-import { checkReceipts } from "./hls-receipts.mjs";
+import { checkReceipts, checkTimeline } from "./hls-receipts.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch();
@@ -79,8 +79,7 @@ try {
     data.breaks.map((x) => x.position),
     expected,
   );
-  assert.equal(segments.length, offline ? 6 : 21);
-  assert.ok(segments.every((s) => s === 200));
+
   assert.deepEqual(
     data.breaks.map(({ start, end }) => [start, end]),
     offline
@@ -92,10 +91,7 @@ try {
         ],
   );
   const intervals = await rendered.evaluate((seen) => [...seen]);
-  assert.deepEqual(
-    intervals,
-    Array.from({ length: segments.length }, (_, i) => i),
-  );
+  const count = checkTimeline(offline ? 6 : 21, intervals, segments);
   console.log("Presented frames in", intervals.length, "two-second intervals");
   const settled = await page
     .waitForFunction(
@@ -144,7 +140,7 @@ try {
   }
   console.log(
     "HLS",
-    segments.length,
+    count,
     "segments",
     confirmed.length,
     "confirmed",
