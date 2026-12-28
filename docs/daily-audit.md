@@ -17,3 +17,27 @@ Po kompilacji użyj `node scripts/finance.mjs` dla lokalnego użytkownika PP_DEM
 - Action=statement z campaign i day odczytuje utrwalony dokument, czas zamknięcia, sumę korekt i kwotę netto. Po utracie odpowiedzi sprawdź stan przed ponowieniem. Próba `node tests/period-oracle.mjs` korzysta z osobnej bazy RAM i historycznej syntetycznej doby zmiany czasu.
 
 Dostęp do CLI wymaga prywatnych danych logowania do bazy. To próba techniczna bez odrębnych produkcyjnych ról finansowych i bez dowodu zatwierdzenia przez niezależne osoby. Nie wykonuje płatności.
+
+## Rozstrzyganie zdarzeń do kontroli
+
+W Development kontroler może wyłącznie **wykluczyć zgłoszenie bez naliczenia**. Dotyczy to na przykład spóźnionej pierwszej klatki po zwolnieniu rezerwacji. Zapis nie zmienia pierwotnego werdyktu, stanu rezerwacji, obciążenia ani przychodu. Jeżeli sprawa wymaga dalszego badania, pozostaw ją otwartą. Uzgodnienie wymaga rozstrzygnięcia każdego zgłoszenia i spełnienia wszystkich dotychczasowych kontroli.
+
+Przed aktualizacją zatrzymaj zapisy w wydzielonej bazie syntetycznej. Uruchom migrację Ads i polecenie finansowe init. Migracja odtwarzacza dodaje pustą tabelę ad_review_exclusion i blokady zmian oraz kasowania wykluczeń i oryginalnych zgłoszeń review. Nie przepisuje zdarzeń. Sprawdź liczbę pierwotnych wpisów przed i po. DDL Oracle zatwierdza kolejne kroki osobno, więc po przerwaniu dokończ migrację przed startem operatora. Starsza aplikacja nadal widzi review i zachowuje blokadę. Przy wycofaniu wersji pozostaw tabelę i historię.
+
+1. Oddzielny kontroler przechowuje klucz prywatny Ed25519 poza procesami Ads i operatora. Administrator ustawia zaufany klucz **publiczny** w FINANCE_REVIEW_PUBLIC_KEY w obu procesach. Format to DER SubjectPublicKeyInfo zakodowany standardowym Base64 w jednej linii. Nie używaj klucza raportowego ani klucza zatwierdzającego korekty. Klucz publiczny nie pochodzi ze zgłoszenia.
+2. Operator przekazuje do scripts/finance.mjs JSON z action=reviews, campaign i day. Każdy element result zawiera event, uzasadnienie reason, podpis proof, czas zapisu recordedMs i wynik bieżącej weryfikacji excluded. Porównaj oryginalny sygnał, czas, powód flag i księgę. Historia dotyczy jednej kampanii pp-solutions i doby rezerwacji.
+3. Po niezależnym sprawdzeniu kontroler podpisuje dokładne bajty zwrócone przez funkcję reviewMessage(event, reason) z dist/apps/api/ads/period-review.js. Uzasadnienie jest wymagane, do 256 jednostek UTF-16. Format to UTF-8 z JSON.stringify tablicy poniżej, bez odstępów i końcowego znaku nowej linii. Podpis Ed25519 ma postać 128 małych znaków hex.
+
+```js
+[
+  "pp-ads.review.exclude.v1", event.tenant, event.campaign, event.day,
+  event.eventId, event.occurrence, event.eventType, event.source, event.mode,
+  event.atMs, event.receivedMs, event.mediaMs, event.eventFrames,
+  event.automated, event.flag, reason
+]
+```
+
+4. Operator przekazuje action=exclude, campaign, day, eventId, reason oraz proof przez stdin. Polecenie ponownie odczytuje zdarzenie z bazy i akceptuje tylko zgodny podpis. Identyczne ponowienie zwraca duplicate=true. Zmiana rozstrzygnięcia lub nowe wykluczenie po zamknięciu kończy się odmową. Po utracie odpowiedzi odczytaj reviews.
+5. Odczytaj ponownie raport. Kolumna reviews liczy zgłoszenia bez pozytywnie zweryfikowanego wykluczenia. Oryginały pozostają dostępne przez reviews. Brak przypiętego klucza, zły klucz lub niezgodność podpisu ponownie blokują uzgodnienie przy takim zgłoszeniu. Wersja CSV pozostaje zgodna. Po zamknięciu statement zachowuje zamrożony stan nawet przy późniejszej zmianie widoku bieżącego.
+
+Próba `node tests/period-oracle.mjs` generuje oddzielną parę testową w pamięci. Środowisko lokalne ma jeden zaufany klucz kontrolera. Zachowaj jego publiczną część do weryfikacji historii. Brak automatycznej rotacji i potwierdzenia tożsamości człowieka. Administrator środowiska kontroluje przypięcie klucza. Próba nie dowodzi niezależności organizacyjnej, uprawnień produkcyjnych ani uzgodnienia z rzeczywistą księgowością.

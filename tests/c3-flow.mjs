@@ -186,9 +186,13 @@ async function exercise(
       summary: (id) => ledger.summary(id),
     });
     let guarded;
-    const mod = new Moderation(directory, {
-      consume: (...args) => guarded?.consume(...args) ?? false,
-    });
+    const mod = new Moderation(
+      directory,
+      {
+        consume: (...args) => guarded?.consume(...args) ?? false,
+      },
+      files,
+    );
     q.reprice(a.operator, scope, 2000);
     const version = await step(page, "Zgłoś spot", () => {
       files.put(a.campaign, creative.id, spot);

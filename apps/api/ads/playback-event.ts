@@ -1,3 +1,4 @@
+import { provisionReviews } from "./period-review.js";
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import type db from "oracledb";
 import type { Signed } from "../../../packages/contracts/break.js";
@@ -63,6 +64,7 @@ export async function migratePlayback(c: db.Connection) {
   await create(
     "create index if not exists ad_playback_hold on ad_playback_event(occurrence,event_type,verdict)",
   );
+  await provisionReviews(create);
 }
 export function unpack(input: Signed, expected?: string) {
   const now = Date.now();

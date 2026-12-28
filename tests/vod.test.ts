@@ -55,6 +55,9 @@ test("VOD guards warm ciphertext, renewal, exact expiry and key exchange", async
   await assert.rejects(edge.get(id, token, "../secret"));
   await assert.rejects(edge.get(id, token, "master.m3u8"));
   await assert.rejects(edge.license(id, token, ["wrong"]));
+  await assert.rejects(
+    edge.license(id, token, [Buffer.alloc(16, 2).toString("base64url")]),
+  );
   const jwk = await edge.license(id, token, [
     Buffer.alloc(16, 1).toString("base64url"),
   ]);
@@ -112,7 +115,9 @@ test("VOD rejects release profile changes and license outages without reading an
     () => 1,
   );
   const { id, token } = await edge.start("film");
-  await assert.rejects(edge.license(id, token, ["key"]));
+  await assert.rejects(
+    edge.license(id, token, [Buffer.alloc(16, 1).toString("base64url")]),
+  );
   assert.equal(read, 0);
   for (const rightsId of [
     "pp/other/eme",
@@ -124,7 +129,57 @@ test("VOD rejects release profile changes and license outages without reading an
     await assert.rejects(edge.start("film"));
     await assert.rejects(edge.renew(id, token));
     await assert.rejects(edge.get(id, token, "manifest.mpd"));
-    await assert.rejects(edge.license(id, token, ["key"]));
+    await assert.rejects(
+      edge.license(id, token, [Buffer.alloc(16, 1).toString("base64url")]),
+    );
   }
   assert.deepEqual({ read, keys }, { read: 0, keys: 1 });
+});
+
+test("one VOD session selects only its authorized period keys and rechecks revocation during lookup", async () => {
+  const grant = {
+    rightsId: "pp/film/eme",
+    release: "v1",
+    digest: "one",
+    from: 0,
+    until: 5000,
+    territory: "PL",
+    device: "web",
+    mode: "vod",
+    avod: true,
+    origin: "synthetic",
+  };
+  const ids = [1, 2, 3].map((n) => Buffer.alloc(16, n).toString("base64url"));
+  let active = true,
+    reads = 0;
+  const edge = new VodEdge(
+    async () => (active ? grant : undefined),
+    async () => Buffer.from("data"),
+    async (digest, kid: string) => {
+      reads++;
+      assert.equal(digest, "one");
+      const n = ids.indexOf(kid);
+      if (n === 2) active = false;
+      return {
+        kid: Buffer.alloc(16, n + 1).toString("hex"),
+        key: Buffer.alloc(16, n + 10).toString("hex"),
+      };
+    },
+    () => 1,
+  );
+  const { id, token } = await edge.start("film");
+  const license = (kids: string[]) => edge.license(id, token, kids);
+  await assert.rejects(license(ids.slice(0, 2)));
+  await assert.rejects(license(["bad"]));
+  await assert.rejects(license(["x".repeat(22)]));
+  assert.equal(reads, 0);
+  for (const kid of ids.slice(0, 2)) {
+    const response = await license([kid]);
+    assert.equal(response.keys.length, 1);
+    assert.equal(response.keys[0].kid, kid);
+  }
+  await assert.rejects(license([ids[2]]));
+  await assert.rejects(edge.renew(id, token));
+  await assert.rejects(license([ids[0]]));
+  assert.equal(reads, 3);
 });

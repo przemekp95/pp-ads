@@ -1,4 +1,6 @@
-// In-memory C1 pilot. register, staff, confirmAddress and accept are trusted
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { staffFactors } from "./staff.js";
+// In-memory C1 pilot. register and accept are trusted
 // fixture inputs standing in for identity-provider events. Never bind to HTTP.
 declare const sessionBrand: unique symbol;
 declare const inviteBrand: unique symbol;
@@ -49,6 +51,8 @@ type Audit = Readonly<{
 type Ticket = { tenant: string; user: string; role: Employee; until: number };
 type Company = {
   address: boolean;
+  challenge?: { owner: Principal; created: number; code: Buffer };
+  letter?: Readonly<{ to: string; code: string }>;
   approved: Set<Approval>;
   required: string;
   accepted?: string;
@@ -91,7 +95,7 @@ export class CompanyDirectory {
     this.#record(tenant, user, action, false);
     throw new Error("Access denied");
   }
-  #grant(tenant: string, user: string, role: Role) {
+  #add(tenant: string, user: string, role: Role) {
     const company = this.#companies.get(tenant);
     if (
       !company ||
@@ -108,7 +112,7 @@ export class CompanyDirectory {
     });
     company.members.set(user, principal);
     this.#record(tenant, user, "grant", true, role);
-    return this.#open(principal);
+    return principal;
   }
   #open(actor: Principal): Session {
     const session = Object.freeze({}) as Session;
@@ -135,12 +139,9 @@ export class CompanyDirectory {
       history: [],
     });
     this.#record(tenant, ownerUser, "register", true);
-    return this.#grant(tenant, ownerUser, "owner");
-  }
-  staff(tenant: string, user: string, role: Staff, mfa: boolean): Session {
-    if (mfa !== true || !staffRole(role))
-      this.#deny(tenant, valid(user) ? user : "", "staff");
-    return this.#grant(tenant, user, role);
+    const owner = this.#open(this.#add(tenant, ownerUser, "owner"));
+    this.requestAddress(owner);
+    return owner;
   }
   ready(tenant: string): boolean {
     const c = this.#companies.get(tenant);
@@ -183,9 +184,37 @@ export class CompanyDirectory {
     this.#record(tenant, user, action, true);
     return actor;
   }
-  confirmAddress(owner: Session) {
-    const { tenant, user } = this.authorize(owner, "owner");
-    this.#companies.get(tenant)!.address = true;
+  requestAddress(session: Session) {
+    const owner = this.authorize(session, "owner");
+    const { tenant, user } = owner;
+    const c = this.#companies.get(tenant) ?? this.#deny();
+    if (c.address) this.#deny(tenant, user, "requestAddress");
+    const code = randomBytes(32);
+    c.challenge = { owner, created: this.#now(), code };
+    c.letter = Object.freeze({
+      to: `${user}@${tenant}.invalid`,
+      code: code.toString("hex"),
+    });
+    this.#record(tenant, user, "requestAddress", true);
+  }
+  confirmAddress(session: Session, code: string) {
+    const owner = this.authorize(session, "owner");
+    const { tenant, user } = owner;
+    const c = this.#companies.get(tenant) ?? this.#deny();
+    const current = c.challenge;
+    const age = this.#now() - (current?.created ?? NaN);
+    if (
+      !current ||
+      current.owner !== owner ||
+      !(age >= 0 && age < 600000) ||
+      typeof code !== "string" ||
+      !/^[a-f0-9]{64}$/.test(code) ||
+      !timingSafeEqual(current.code, Buffer.from(code, "hex"))
+    )
+      this.#deny(tenant, user, "confirmAddress");
+    delete c.challenge;
+    delete c.letter;
+    c.address = true;
     this.#record(tenant, user, "confirmAddress", true);
   }
   approve(operator: Session, check: Approval, approved: boolean) {
@@ -256,7 +285,7 @@ export class CompanyDirectory {
       this.#deny(tenant, valid(user) ? user : "", "accept");
     c.pending.delete(user);
     this.#record(tenant, user, "accept", true, role);
-    return this.#grant(tenant, user, role);
+    return this.#open(this.#add(tenant, user, role));
   }
   remove(owner: Session, target: string) {
     const { tenant, user } = this.authorize(owner, "owner");
@@ -271,12 +300,71 @@ export class CompanyDirectory {
     return Object.freeze([...this.#companies.get(tenant)!.history]);
   }
 
-  // Only the trusted test harness receives these capabilities. Neither accepts
-  // a caller-supplied tenant, subject or replacement membership.
+  // The trusted harness can provision staff only when creating a fresh tenant.
+  // Never expose enrollment, signing or revocation controls to the client.
+  static registrationFixture(
+    tenant: string,
+    directory: CompanyDirectory,
+    founder = "owner",
+  ) {
+    const owner = directory.register(tenant, founder);
+    const members =
+      directory.#companies.get(tenant)?.members ?? directory.#deny();
+    function enroll(user: string, role: Staff) {
+      if (!staffRole(role)) return directory.#deny(tenant, "", "staff");
+      const { password, sign, verifier } = staffFactors(directory.#now);
+      const actor = directory.#add(tenant, user, role);
+      const current = () => members.get(user) === actor;
+      const auth = Object.freeze({
+        begin(value: string) {
+          const challenge = current() && verifier.begin(value);
+          if (!challenge)
+            return directory.#deny(tenant, user, "staffChallenge");
+          directory.#record(tenant, user, "staffChallenge", true, role);
+          return challenge;
+        },
+        finish(signature: string) {
+          if (!current() || !verifier.finish(signature))
+            return directory.#deny(tenant, user, "staffVerify");
+          directory.#record(tenant, user, "staffVerify", true, role);
+          return directory.#open(actor);
+        },
+      });
+      return Object.freeze({
+        auth,
+        password,
+        sign,
+        login: () => auth.finish(sign(auth.begin(password()))),
+        revoke() {
+          if (!current()) return directory.#deny(tenant, user, "revokeStaff");
+          members.delete(user);
+          directory.#record(tenant, user, "revokeStaff", true, role);
+        },
+      });
+    }
+    const mailbox = Object.freeze({
+      take() {
+        const c = directory.#companies.get(tenant) ?? directory.#deny();
+        if (!c.letter) throw Error("Empty test mailbox");
+        const message = c.letter;
+        delete c.letter;
+        return message;
+      },
+    });
+    return { owner, enroll, mailbox };
+  }
   static fixture(tenant = "alpha", directory = new CompanyDirectory()) {
-    const owner = directory.register(tenant, "owner");
-    const operator = directory.staff(tenant, "operator", "operator", true);
-    directory.confirmAddress(owner);
+    const { owner, enroll, mailbox } = CompanyDirectory.registrationFixture(
+      tenant,
+      directory,
+    );
+    const staff = Object.freeze({
+      operator: enroll("operator", "operator"),
+      moderator: enroll("moderator", "moderator"),
+      refund: enroll("refund", "refund"),
+    });
+    const operator = staff.operator.login();
+    directory.confirmAddress(owner, mailbox.take().code);
     for (const check of checks) directory.approve(operator, check, true);
     directory.acceptTerms(owner, "local-v1");
     const join = (role: Employee) =>
@@ -287,11 +375,12 @@ export class CompanyDirectory {
       campaign: join("campaign"),
       finance: join("finance"),
       reader: join("reader"),
-      moderator: directory.staff(tenant, "moderator", "moderator", true),
-      refund: directory.staff(tenant, "refund", "refund", true),
+      moderator: staff.moderator.login(),
+      refund: staff.refund.login(),
     };
 
-    const members = directory.#companies.get(tenant)!.members;
+    const members =
+      directory.#companies.get(tenant)?.members ?? directory.#deny();
     const bound = new Map(
       [...members.values()].map((member) => [member.role, member]),
     );
@@ -305,9 +394,11 @@ export class CompanyDirectory {
       tenant,
       directory,
       ...sessions,
-      signIn(role: Role, mfa = false): Session {
+      staff,
+      enroll,
+      signIn(role: Role): Session {
         const actor = original(role, "signIn");
-        if (staffRole(actor.role) && mfa !== true)
+        if (staffRole(actor.role))
           directory.#deny(tenant, actor.user, "signIn");
         directory.#record(tenant, actor.user, "signIn", true, actor.role);
         return directory.#open(actor);
@@ -316,8 +407,7 @@ export class CompanyDirectory {
         const actor = original(role, "revokeStaff");
         if (!staffRole(actor.role))
           directory.#deny(tenant, actor.user, "revokeStaff");
-        members.delete(actor.user);
-        directory.#record(tenant, actor.user, "revokeStaff", true, role);
+        staff[role].revoke();
       },
     };
   }

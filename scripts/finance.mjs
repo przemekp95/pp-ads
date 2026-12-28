@@ -30,6 +30,8 @@ if (
 )
   throw Error("Invalid finance approval key");
 
+const { reviewHistory, excludeReview } =
+  await import("../dist/apps/api/ads/period-review.js");
 const { closeDay, closedStatement, provisionPeriods, reverseClosed } =
   await import("../dist/apps/api/ads/period-close.js");
 const { oracleMillis } = await import("../dist/apps/api/ads/clock.js");
@@ -71,6 +73,8 @@ try {
   } else if (action === "audit")
     result = await readDaily(c, campaign, "pp-solutions", day);
   else if (action === "init") await provisionPeriods(c);
+  else if (action === "reviews") result = await reviewHistory(c, campaign, day);
+  else if (action === "exclude") result = await excludeReview(c, input);
   else if (action === "statement")
     result = await closedStatement(c, campaign, day);
   else if (action === "close") result = await closeDay(c, campaign, day);
