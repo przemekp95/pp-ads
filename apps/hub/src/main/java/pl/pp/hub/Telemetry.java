@@ -22,7 +22,7 @@ class Telemetry extends OncePerRequestFilter {
     private final LongAdder[] counts = {new LongAdder(), new LongAdder(), new LongAdder(),
             new LongAdder(), new LongAdder()};
 
-    private String id(int size) {
+    String id(int size) {
         byte[] bytes = new byte[size];
         do {
             random.nextBytes(bytes);
@@ -55,6 +55,7 @@ class Telemetry extends OncePerRequestFilter {
         String flags = valid ? parent.group(2) : "00";
         response.setHeader("X-Request-Id", trace);
         String span = id(8);
+        request.setAttribute(Context.class.getName(), new Context(trace, span, flags));
         response.setHeader("traceparent", "00-" + trace + "-" + span + "-" + flags);
         boolean timed = "1".equals(proof) && "1".equals(tempo) && "01".equals(flags);
         var started = timed ? java.time.Instant.now() : null;
@@ -63,12 +64,7 @@ class Telemetry extends OncePerRequestFilter {
             chain.doFilter(request, response);
             completed = true;
         } finally {
-            if (started != null) {
-                var ended = java.time.Instant.now();
-                long startNs = started.getEpochSecond() * 1_000_000_000L + started.getNano();
-                long endNs = ended.getEpochSecond() * 1_000_000_000L + ended.getNano();
-                System.out.printf("PP_TIME %s %s %d %d%n", trace, span, startNs, endNs);
-            }
+            timing(trace, span, started);
             int status = completed ? response.getStatus() / 100 : 5;
             if ("1".equals(proof) && "01".equals(flags)) {
                 System.out.println("{\"service\":\"hub\",\"kind\":\"server\",\"trace\":\"" + trace
@@ -77,5 +73,15 @@ class Telemetry extends OncePerRequestFilter {
             }
             if (status >= 1 && status <= 5) counts[status-1].increment();
         }
+    }
+
+    record Context(String trace, String span, String flags) {}
+
+    static void timing(String trace, String span, java.time.Instant started) {
+        if (started == null) return;
+        var ended = java.time.Instant.now();
+        long startNs = started.getEpochSecond() * 1_000_000_000L + started.getNano();
+        long endNs = ended.getEpochSecond() * 1_000_000_000L + ended.getNano();
+        System.out.printf("PP_TIME %s %s %d %d%n", trace, span, startNs, endNs);
     }
 }
