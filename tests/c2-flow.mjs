@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -46,14 +47,16 @@ async function exercise(c, provider) {
     canCharge: () => recovery.canCharge(),
     summary: callbacks.summary,
   });
-  const gate = new Moderation(a.directory, quotes);
+  const sample = Buffer.from("synthetic unit test spot");
+  const pin = createHash("sha256").update(sample).digest("hex");
+  const gate = new Moderation(a.directory, quotes, { read: () => sample }, pin);
   const scope = {
     placement: "pre-roll",
     format: "video",
     period: "day",
     targeting: "all",
   };
-  const creative = sampleCreative(scope);
+  const creative = { ...sampleCreative(scope), spot: pin };
   const version = gate.submit(a.campaign, creative);
   gate.review(a.moderator, creative.id, version, true, "ok");
   assert.equal(recovery.canCharge(), false);

@@ -1,3 +1,4 @@
+import { reviewTrial } from "./period-review.mjs";
 import {
   auditDay,
   watchDays,
@@ -183,6 +184,7 @@ try {
       debit: report.debit,
       correction: -20000,
       deliveries,
+      reviews: await reviewTrial(),
       balance: report.balance,
     }),
   );
