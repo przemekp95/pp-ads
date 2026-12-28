@@ -2,12 +2,18 @@
 
 **Przed aktualizacją istniejącej bazy** przeczytaj [procedurę migracji Oracle](docs/oracle-normalization.md). Pierwszy start Ads zmienia schemat rewizji. Wymaga kopii i zatrzymania starszych procesów.
 
-Prywatne monorepo PP Solutions P.S.A. dla platformy reklamowej, VOD i kanału OTT 24/7. Działa lokalne demo CSAI z księgowaniem w Oracle. Obowiązuje [rejestr D0](docs/D0.md). Sprzedaż pozostaje zablokowana.
+Monorepo PP Solutions P.S.A. dla platformy reklamowej, VOD i kanału OTT 24/7. Działa lokalne demo CSAI z księgowaniem w Oracle. Obowiązuje [rejestr D0](docs/D0.md). Sprzedaż pozostaje zablokowana.
 [Integracja usług i rozliczenia](docs/ness.md) · [Architecture (EN)](docs/service-architecture.md) · [D15](docs/adr/0003-hybrid.md). Pełna bramka wymaga również JDK 17, Maven 3.9 i wolnego portu 18093.
 
 [Plan i warunki wydania](PLAN.md) · [Projekt](https://github.com/users/przemekp95/projects/3/views/1) · [Zadania](https://github.com/przemekp95/pp-ads/issues) · [Kamienie milowe](https://github.com/przemekp95/pp-ads/milestones)
 
 Zacznij od [lokalnego środowiska](https://github.com/przemekp95/pp-ads/issues/1) oraz [decyzji produktowych](https://github.com/przemekp95/pp-ads/issues/5). Przed zamknięciem zadania dołącz wynik weryfikacji i dowody bez danych klientów. Wdrożenie i sprzedaż wymagają odrębnych autoryzacji.
+
+## Public CI
+
+[Public verification](https://github.com/przemekp95/pp-ads/actions/workflows/public.yml) uruchamia `./.codex/verify` dla PR do main i po zmianie main. Każde zadanie działa na standardowym runnerze GitHub Ubuntu 24.04, z prawem odczytu kodu, bez sekretów projektu, zdalnej pamięci podręcznej i publikacji artefaktów. PR z forka wymaga zatwierdzenia przebiegu przez opiekuna. Przed zatwierdzeniem należy sprawdzić zmiany workflow i uruchamianych skryptów.
+
+Weryfikacja obejmuje statyczną kontrolę kodu, zależności, testy i budowanie. Testy integracyjne Oracle i Chromium wymagają osobnego, zaufanego środowiska. Prywatne profile VM pozostają wyłączone. Nigdy nie podłączaj do publicznego repozytorium lokalnego runnera.
 
 ## Uruchomienie lokalne
 
