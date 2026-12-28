@@ -155,3 +155,27 @@ test("C1 unavailable companies cannot use cached objects or issue exports and gr
     assert.throws(() => store.enqueue(x.campaign, "same"));
   }
 });
+
+test("logout invalidates warm cache access, queue and session links even after a fresh login", (t) => {
+  const { a, b, directory, store } = fixture(t);
+  for (const x of [a, b]) {
+    store.put(x.campaign, "same", Buffer.from(x.tenant));
+    store.enqueue(x.campaign, "same");
+  }
+  const token = store.grant(a.campaign, "same");
+  assert.equal(store.download(a.campaign, token).toString(), a.tenant);
+  directory.logout(a.campaign);
+  const active = a.signIn("campaign");
+  for (const op of [
+    () => store.report(a.campaign),
+    () => store.read(a.campaign, "same"),
+    () => store.put(a.campaign, "new", Buffer.from("x")),
+    () => store.download(a.campaign, token),
+    () => store.download(active, token),
+    () => store.download(b.campaign, token),
+    () => store.consume(a.owner, "same"),
+  ])
+    assert.throws(op);
+  assert.equal(store.consume(b.owner, "same").toString(), b.tenant);
+  assert.equal(store.read(active, "same").toString(), a.tenant);
+});

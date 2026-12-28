@@ -32,6 +32,8 @@ const permissions: Record<Role, readonly Action[]> = {
   moderator: ["moderate", "read"],
   refund: ["refund", "read"],
 };
+const staffRole = (role: Role): role is Staff =>
+  role === "operator" || role === "moderator" || role === "refund";
 const employee = (role: Role) =>
   role === "campaign" || role === "reader" || role === "finance";
 const valid = (value: string) =>
@@ -57,7 +59,10 @@ type Company = {
 
 export class CompanyDirectory {
   readonly #companies = new Map<string, Company>();
-  readonly #sessions = new WeakMap<Session, Principal>();
+  readonly #sessions = new WeakMap<
+    Session,
+    { actor: Principal; active: boolean }
+  >();
   readonly #tickets = new WeakMap<Invitation, Ticket>();
   readonly #now: () => number;
   #epoch = 0;
@@ -101,11 +106,22 @@ export class CompanyDirectory {
       role,
       epoch: ++this.#epoch,
     });
-    const session = Object.freeze({}) as Session;
     company.members.set(user, principal);
-    this.#sessions.set(session, principal);
     this.#record(tenant, user, "grant", true, role);
+    return this.#open(principal);
+  }
+  #open(actor: Principal): Session {
+    const session = Object.freeze({}) as Session;
+    this.#sessions.set(session, { actor, active: true });
     return session;
+  }
+  logout(session: Session) {
+    const grant = this.#sessions.get(session);
+    if (!grant) this.#deny();
+    if (!grant.active) return;
+    grant.active = false;
+    const { tenant, user } = grant.actor;
+    this.#record(tenant, user, "logout", true);
   }
   register(tenant: string, ownerUser: string): Session {
     if (!valid(tenant) || !valid(ownerUser) || this.#companies.has(tenant))
@@ -122,7 +138,7 @@ export class CompanyDirectory {
     return this.#grant(tenant, ownerUser, "owner");
   }
   staff(tenant: string, user: string, role: Staff, mfa: boolean): Session {
-    if (mfa !== true || !["operator", "moderator", "refund"].includes(role))
+    if (mfa !== true || !staffRole(role))
       this.#deny(tenant, valid(user) ? user : "", "staff");
     return this.#grant(tenant, user, role);
   }
@@ -136,10 +152,12 @@ export class CompanyDirectory {
     );
   }
   authorize(session: Session, action: Action): Principal {
-    const actor = this.#sessions.get(session);
-    if (!actor) this.#deny();
+    const grant = this.#sessions.get(session);
+    if (!grant) this.#deny();
+    const { actor } = grant;
     const { tenant, user, role } = actor;
     if (
+      !grant.active ||
       this.#companies.get(tenant)?.members.get(user) !== actor ||
       !permissions[role].includes(action) ||
       (action !== "owner" &&
@@ -252,28 +270,56 @@ export class CompanyDirectory {
     const { tenant } = this.authorize(owner, "owner");
     return Object.freeze([...this.#companies.get(tenant)!.history]);
   }
-}
 
-export function companyFixture(
-  tenant = "alpha",
-  directory = new CompanyDirectory(),
-) {
-  const owner = directory.register(tenant, "owner");
-  const operator = directory.staff(tenant, "operator", "operator", true);
-  directory.confirmAddress(owner);
-  for (const check of checks) directory.approve(operator, check, true);
-  directory.acceptTerms(owner, "local-v1");
-  const join = (role: Employee) =>
-    directory.accept(directory.invite(owner, role, role), role);
-  return {
-    tenant,
-    directory,
-    owner,
-    operator,
-    campaign: join("campaign"),
-    finance: join("finance"),
-    reader: join("reader"),
-    moderator: directory.staff(tenant, "moderator", "moderator", true),
-    refund: directory.staff(tenant, "refund", "refund", true),
-  };
+  // Only the trusted test harness receives these capabilities. Neither accepts
+  // a caller-supplied tenant, subject or replacement membership.
+  static fixture(tenant = "alpha", directory = new CompanyDirectory()) {
+    const owner = directory.register(tenant, "owner");
+    const operator = directory.staff(tenant, "operator", "operator", true);
+    directory.confirmAddress(owner);
+    for (const check of checks) directory.approve(operator, check, true);
+    directory.acceptTerms(owner, "local-v1");
+    const join = (role: Employee) =>
+      directory.accept(directory.invite(owner, role, role), role);
+    const sessions = {
+      owner,
+      operator,
+      campaign: join("campaign"),
+      finance: join("finance"),
+      reader: join("reader"),
+      moderator: directory.staff(tenant, "moderator", "moderator", true),
+      refund: directory.staff(tenant, "refund", "refund", true),
+    };
+
+    const members = directory.#companies.get(tenant)!.members;
+    const bound = new Map(
+      [...members.values()].map((member) => [member.role, member]),
+    );
+    function original(role: Role, action: "signIn" | "revokeStaff") {
+      const actor = bound.get(role);
+      if (!actor || members.get(actor.user) !== actor)
+        return directory.#deny(tenant, actor?.user ?? "", action);
+      return actor;
+    }
+    return {
+      tenant,
+      directory,
+      ...sessions,
+      signIn(role: Role, mfa = false): Session {
+        const actor = original(role, "signIn");
+        if (staffRole(actor.role) && mfa !== true)
+          directory.#deny(tenant, actor.user, "signIn");
+        directory.#record(tenant, actor.user, "signIn", true, actor.role);
+        return directory.#open(actor);
+      },
+      revokeStaff(role: Staff) {
+        const actor = original(role, "revokeStaff");
+        if (!staffRole(actor.role))
+          directory.#deny(tenant, actor.user, "revokeStaff");
+        members.delete(actor.user);
+        directory.#record(tenant, actor.user, "revokeStaff", true, role);
+      },
+    };
+  }
 }
+export const companyFixture = CompanyDirectory.fixture;

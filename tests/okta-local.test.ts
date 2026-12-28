@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
+import { companyFixture } from "../apps/api/c1/company.js";
 import {
   createRemoteJWKSet,
   exportJWK,
@@ -126,5 +127,19 @@ test("local Okta-style OIDC ID-token contract", async (t) => {
       [{ status: "fulfilled", value: login.sub }],
     );
     assert.ok(hits > 0);
+    // The local invitation, not an OIDC group, grants the fixture role.
+    const accepted = outcomes.find((r) => r.status === "fulfilled");
+    assert.ok(accepted?.status === "fulfilled");
+    const a = companyFixture(login.tenant_id);
+    const d = a.directory;
+    const invitation = d.invite(a.owner, login.sub, "reader");
+    const session = d.accept(invitation, accepted.value);
+    assert.equal(d.authorize(session, "read").tenant, login.tenant_id);
+    assert.throws(() => d.authorize(session, "campaign"));
+    d.logout(session);
+    assert.throws(() => d.authorize(session, "read"));
+    d.remove(a.owner, accepted.value);
+    await assert.rejects(accept(token));
+    assert.throws(() => d.accept(invitation, accepted.value));
   });
 });
