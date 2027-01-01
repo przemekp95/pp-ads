@@ -69,7 +69,12 @@ test("first-frame requires live player evidence and a plausible media clock, qua
     { mode: "ssai" },
   ])
     assert.ok(classify({ ...frame, ...invalid }, snapshot));
-  assert.ok(classify({ ...frame, type: "q1", mediaMs: 2500 }, snapshot));
+  const quarter = { ...frame, type: "q1" as const, mediaMs: 2500 };
+  assert.equal(classify(quarter, snapshot), "before-frame");
+  assert.equal(
+    classify(quarter, { ...snapshot, confirmed: 2000 }),
+    "before-start",
+  );
   assert.ok(classify(frame, { ...snapshot, now: 60000 }));
   assert.ok(classify(frame, { ...snapshot, state: "released" }));
 });

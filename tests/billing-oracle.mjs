@@ -129,14 +129,15 @@ try {
     "before-start",
   );
   const started = Date.now();
-  for (const [type, mediaMs] of [
+  const stages = [
     ["start", 0],
     ["click", 50],
     ["q1", 2500],
     ["q2", 5000],
     ["q3", 7500],
     ["complete", 9900],
-  ]) {
+  ];
+  for (const [type, mediaMs] of stages) {
     await new Promise((resolve) =>
       setTimeout(resolve, Math.max(0, started + mediaMs - Date.now())),
     );
@@ -182,7 +183,8 @@ try {
         "select event_type,count(*) from ad_playback_event where verdict='accepted' group by event_type order by 1",
       )
     ).rows;
-    assert.ok(counts.some(([type, n]) => type === "first-frame" && n === 1));
+    const accepted = new Map(counts);
+    for (const [type] of stages) assert.equal(accepted.get(type), 1, type);
     assert.equal(
       (
         await c.execute(
