@@ -62,7 +62,8 @@ test("invalid markers cannot allocate unbounded or fractional breaks", () => {
 });
 test("one simulated debit per occurrence after an ad frame, none for slate", () => {
   const ledger = createLedger();
-  const [first, second, slate] = ledger.fillBreak(marker, decision);
+  const original = ledger.fillBreak(marker, decision);
+  const [first, , slate] = original;
   assert.deepEqual(ledger.entries(), []);
   assert.equal(ledger.frame(marker, slate), null);
   assert.equal(ledger.frame(marker, { kind: "program" }), null);
@@ -72,11 +73,9 @@ test("one simulated debit per occurrence after an ad frame, none for slate", () 
   assert.equal(entry.markerId, marker.id);
   assert.equal(entry.decisionId, decision.id);
   assert.equal(entry.units, 1);
-  for (const segment of [
-    first,
-    second,
-    ...ledger.fillBreak(marker, { ...decision, id: "changed" }),
-  ])
+  const replay = ledger.fillBreak(marker, { ...decision, id: "changed" });
+  assert.equal(replay, original);
+  for (const segment of replay)
     assert.equal(ledger.frame(marker, segment), null);
   const next = { id: "out:2", startMs: 10000, endMs: 16000 };
   const another = ledger.frame(next, ledger.fillBreak(next, decision)[0]);

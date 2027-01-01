@@ -48,7 +48,7 @@ node --check tests/showcase-english.mjs
 node --test infra/fast/language.test.mjs
 npm --prefix infra/fast ci --ignore-scripts --no-audit --no-fund
 npm --prefix infra/fast audit --audit-level=low
-node --test infra/fast/scte.test.mjs infra/fast/breaks.test.mjs infra/fast/breaks-matrix.test.mjs infra/fast/live-ads.test.mjs infra/fast/archive.test.mjs
+node --test infra/fast/scte.test.mjs infra/fast/breaks.test.mjs infra/fast/breaks-matrix.test.mjs infra/fast/live-ads.test.mjs infra/fast/fast-times.test.mjs infra/fast/archive.test.mjs
 node --test infra/fast/channel.test.mjs infra/fast/broadcast.test.mjs infra/fast/schedule.test.mjs infra/mediacms/adapter.test.mjs
 if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
     node --test --test-concurrency=1 infra/fast/control.test.mjs infra/fast/playout.test.mjs infra/fast/playout-route.test.mjs infra/fast/probe.test.mjs infra/fast/replay.test.mjs
