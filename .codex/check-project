@@ -25,7 +25,7 @@ gitleaks git --redact --no-banner --staged .
 python3 -B ./.codex/check-adrs.py
 (cd tests/load/d15 && python3 -B -m unittest test_endurance test_kube_steps test_high_steps test_soak_capture test_settle_jmx test_steady)
 (cd infra/observability && python3 -B -m unittest test_decisions)
-node --test tests/collector.test.mjs tests/trace-proof.test.mjs tests/hls-receipts.test.mjs infra/tempo/*.test.mjs
+node --test tests/*.test.mjs infra/tempo/*.test.mjs
 node --test tests/load/d15/confirm.test.mjs tests/load/d15/oracle-probe.test.mjs
 ./.codex/audit-dependencies
 for check in lint format:check typecheck test build; do
@@ -46,7 +46,6 @@ bash -n scripts/showcase.sh
 node --check tests/demo-ui.mjs
 node --check tests/showcase-english.mjs
 node --test infra/fast/language.test.mjs
-node --test tests/showcase.test.mjs tests/showcase-monitor.test.mjs tests/demo-campaign.test.mjs tests/presented.test.mjs
 npm --prefix infra/fast ci --ignore-scripts --no-audit --no-fund
 npm --prefix infra/fast audit --audit-level=low
 node --test infra/fast/scte.test.mjs infra/fast/breaks.test.mjs infra/fast/breaks-matrix.test.mjs infra/fast/live-ads.test.mjs infra/fast/archive.test.mjs
